@@ -15,7 +15,10 @@ S15P11E204/
 │   ├── README.md                 # 백엔드 개발 가이드 · 실행 방법
 │   ├── pom.xml
 │   └── src/
-├── frontend/                     # 프론트엔드 (예정)
+├── frontend/                     # 프론트엔드 (React 19 / TypeScript / Vite)
+│   ├── CLAUDE.md                 # 프론트엔드 개발 규칙 (필독)
+│   ├── README.md                 # 프론트엔드 개발 가이드 · 실행 방법
+│   └── src/
 └── 공통 - Sub PJT 1 중간 평가/      # 팀 공통 문서
 ```
 
@@ -26,7 +29,7 @@ S15P11E204/
 | 파트 | 스택 |
 |------|------|
 | Backend | Java 17 · Spring Boot 3 · Maven · MyBatis · MySQL · Redis · AWS SQS · JWT |
-| Frontend | (예정) |
+| Frontend | React 19 · TypeScript · Vite · TanStack Query · Zustand · axios · STOMP(WebSocket) |
 | Infra | ALB · WAS · CDN / Vercel |
 
 ## 브랜치 전략
@@ -46,6 +49,7 @@ git checkout -b feature/{도메인}
 ## 개발 시작하기
 
 - **백엔드**: [`backend/README.md`](backend/README.md)의 "개발 시작 전 필독" 순서를 따르세요.
+- **프론트엔드**: [`frontend/README.md`](frontend/README.md)를 따르세요.
 - 민감정보(DB 비밀번호, JWT secret, AWS 키)는 절대 커밋하지 않습니다. 로컬 설정 파일 / 환경변수로만 주입합니다.
 
 ## 설계 문서
