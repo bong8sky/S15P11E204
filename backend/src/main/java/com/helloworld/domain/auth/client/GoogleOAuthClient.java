@@ -5,12 +5,15 @@ import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+
+import java.time.Duration;
 
 /**
  * 구글 OAuth 연동 클라이언트.
@@ -28,7 +31,11 @@ public class GoogleOAuthClient {
 
     public GoogleOAuthClient(GoogleOAuthProperties props, RestClient.Builder restClientBuilder) {
         this.props = props;
-        this.restClient = restClientBuilder.build();
+        // 구글 응답 지연 시 워커 스레드가 무한정 묶이지 않도록 타임아웃 지정
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(3));
+        factory.setReadTimeout(Duration.ofSeconds(5));
+        this.restClient = restClientBuilder.requestFactory(factory).build();
     }
 
     /** 인가 코드로 사용자 정보를 얻는다. (토큰 교환 → userinfo 조회) */

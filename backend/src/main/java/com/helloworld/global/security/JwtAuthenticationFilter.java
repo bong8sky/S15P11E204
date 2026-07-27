@@ -38,18 +38,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                     FilterChain filterChain) throws ServletException, IOException {
         String token = resolveToken(request);
 
-        if (token != null && jwtTokenProvider.validate(token)) {
-            Long userId = jwtTokenProvider.getUserId(token);
-            String role = jwtTokenProvider.getRole(token);
+        if (token != null) {
+            // 토큰을 한 번만 파싱·검증한다. 유효한 Access 토큰이 아니면(만료/위조/Refresh) null.
+            LoginUser principal = jwtTokenProvider.parseAccessToken(token);
+            if (principal != null) {
+                UsernamePasswordAuthenticationToken authentication =
+                        new UsernamePasswordAuthenticationToken(
+                                principal, null,
+                                List.of(new SimpleGrantedAuthority("ROLE_" + principal.role())));
+                authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 
-            LoginUser principal = new LoginUser(userId, role);
-            UsernamePasswordAuthenticationToken authentication =
-                    new UsernamePasswordAuthenticationToken(
-                            principal, null,
-                            List.of(new SimpleGrantedAuthority("ROLE_" + role)));
-            authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-
-            SecurityContextHolder.getContext().setAuthentication(authentication);
+                SecurityContextHolder.getContext().setAuthentication(authentication);
+            }
         }
 
         filterChain.doFilter(request, response);

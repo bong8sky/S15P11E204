@@ -63,8 +63,10 @@ public class AuthService {
     /**
      * 소셜 로그인(구글). 인가 코드로 구글 사용자를 조회해 (auth_provider, social_id)로 회원을 찾고,
      * 없으면 자동 가입(is_new=true), 있으면 로그인한다. 어느 쪽이든 우리 서비스의 토큰을 발급한다.
+     *
+     * @Transactional을 쓰지 않는다: 신규 가입은 단일 insertUser(그 자체로 원자적)뿐이고,
+     * 외부 HTTP 호출(구글)을 트랜잭션 안에서 수행하면 DB 커넥션을 네트워크 대기 동안 점유하게 되기 때문.
      */
-    @Transactional
     public SocialLoginResult socialLogin(String provider, SocialLoginRequest request) {
         if (!GOOGLE_PROVIDER.equalsIgnoreCase(provider)) {
             throw new BusinessException(ErrorCode.COMMON_INVALID_PARAM, "지원하지 않는 소셜 로그인입니다.");
@@ -101,7 +103,9 @@ public class AuthService {
 
     /** Refresh Token으로 새 Access Token 발급. */
     public String reissue(String refreshToken) {
-        if (refreshToken == null || !jwtTokenProvider.validate(refreshToken)) {
+        // 유효한 Refresh 토큰만 허용 (Access 토큰을 재발급에 오용하는 것 차단)
+        if (refreshToken == null || !jwtTokenProvider.validate(refreshToken)
+                || !jwtTokenProvider.isRefreshToken(refreshToken)) {
             throw new BusinessException(ErrorCode.AUTH_UNAUTHORIZED);
         }
         Long userId = jwtTokenProvider.getUserId(refreshToken);
