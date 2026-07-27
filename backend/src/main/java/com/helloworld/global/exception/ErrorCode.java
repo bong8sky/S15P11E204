@@ -19,6 +19,8 @@ public enum ErrorCode {
     AUTH_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "AUTH_001", "인증 정보가 유효하지 않거나 만료되었습니다."),
     AUTH_FORBIDDEN(HttpStatus.FORBIDDEN, "AUTH_002", "접근 권한이 없습니다."),
     AUTH_INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "AUTH_003", "이메일 또는 비밀번호가 일치하지 않습니다."),
+    AUTH_INVALID_SOCIAL_CODE(HttpStatus.UNAUTHORIZED, "AUTH_004", "소셜 인가 코드가 만료되었거나 유효하지 않습니다."),
+    AUTH_SOCIAL_SERVER_ERROR(HttpStatus.BAD_GATEWAY, "AUTH_005", "소셜 로그인 서버 통신에 실패했습니다. 잠시 후 다시 시도해주세요."),
 
     /* 유저 */
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "사용자를 찾을 수 없습니다."),

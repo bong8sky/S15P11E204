@@ -28,8 +28,8 @@ import java.time.Duration;
 @RequiredArgsConstructor
 public class AuthController {
 
-    /** Refresh Token 쿠키 이름 · 경로. 경로를 /api/auth로 좁혀 노출 범위를 제한한다. */
-    private static final String REFRESH_COOKIE_NAME = "refresh_token";
+    /** Refresh Token 쿠키 이름 · 경로. 이름은 API 명세서 기준 refreshToken, 경로는 /api/auth로 좁혀 노출 범위를 제한한다. */
+    private static final String REFRESH_COOKIE_NAME = "refreshToken";
     private static final String REFRESH_COOKIE_PATH = "/api/auth";
 
     private final AuthService authService;
