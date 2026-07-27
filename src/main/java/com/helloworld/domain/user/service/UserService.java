@@ -1,0 +1,57 @@
+package com.helloworld.domain.user.service;
+
+import com.helloworld.domain.user.dto.request.UserCreateRequest;
+import com.helloworld.domain.user.dto.response.UserResponse;
+import com.helloworld.domain.user.entity.User;
+import com.helloworld.domain.user.mapper.UserMapper;
+import com.helloworld.global.exception.BusinessException;
+import com.helloworld.global.exception.ErrorCode;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 회원 비즈니스 로직. 트랜잭션 경계는 이 계층에만 둔다.
+ * Controller는 이 Service만 호출하고, 이 Service는 Mapper만 호출한다.
+ */
+@Service
+@RequiredArgsConstructor
+public class UserService {
+
+    private final UserMapper userMapper;
+    private final PasswordEncoder passwordEncoder;
+
+    /** 회원 가입 */
+    @Transactional
+    public UserResponse register(UserCreateRequest request) {
+        // 이메일 중복 검증
+        if (userMapper.existsByEmail(request.getEmail())) {
+            throw new BusinessException(ErrorCode.USER_DUPLICATE_EMAIL);
+        }
+
+        User user = User.builder()
+                .authProvider("LOCAL")
+                .email(request.getEmail())
+                .password(passwordEncoder.encode(request.getPassword())) // 단방향 해싱
+                .nickname(request.getNickname())
+                .build();
+
+        userMapper.insertUser(user); // insert 후 user.userId 채워짐
+        return UserResponse.from(user);
+    }
+
+    /** 회원 단건 조회 */
+    @Transactional(readOnly = true)
+    public UserResponse getUser(Long userId) {
+        User user = userMapper.selectById(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
+        return UserResponse.from(user);
+    }
+
+    /** 이메일 중복 여부 */
+    @Transactional(readOnly = true)
+    public boolean isEmailAvailable(String email) {
+        return !userMapper.existsByEmail(email);
+    }
+}
