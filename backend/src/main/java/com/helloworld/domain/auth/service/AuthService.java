@@ -40,9 +40,12 @@ public class AuthService {
     /** 소셜 로그인 결과. 토큰 + 회원 식별자 + 신규 여부(프론트 라우팅용). */
     public record SocialLoginResult(String accessToken, String refreshToken, Long userId, boolean isNew) {}
 
+    /** 로그인 결과. 토큰 + 응답에 내려줄 회원 정보. */
+    public record LoginResult(String accessToken, String refreshToken, Long userId, String email) {}
+
     /** 이메일 로그인. 실패 사유(회원없음/비번불일치)를 구분하지 않고 동일 에러로 응답한다(계정 존재 노출 방지). */
     @Transactional(readOnly = true)
-    public AuthTokens login(LoginRequest request) {
+    public LoginResult login(LoginRequest request) {
         User user = userMapper.selectByEmail(request.getEmail())
                 .orElseThrow(() -> new BusinessException(ErrorCode.AUTH_INVALID_CREDENTIALS));
 
@@ -52,7 +55,9 @@ public class AuthService {
             throw new BusinessException(ErrorCode.AUTH_INVALID_CREDENTIALS);
         }
 
-        return issueTokens(user);
+        AuthTokens tokens = issueTokens(user);
+        return new LoginResult(tokens.accessToken(), tokens.refreshToken(),
+                user.getUserId(), user.getEmail());
     }
 
     /**

@@ -42,11 +42,13 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<TokenResponse>> login(
             @Valid @RequestBody LoginRequest request) {
-        AuthService.AuthTokens tokens = authService.login(request);
+        AuthService.LoginResult result = authService.login(request);
 
-        TokenResponse body = TokenResponse.of(tokens.accessToken(), jwtTokenProvider.getAccessTokenValidityMs());
+        TokenResponse body = TokenResponse.of(
+                result.accessToken(), jwtTokenProvider.getAccessTokenValidityMs(),
+                result.userId(), result.email());
         ResponseCookie refreshCookie = buildRefreshCookie(
-                tokens.refreshToken(), jwtTokenProvider.getRefreshTokenValidityMs() / 1000);
+                result.refreshToken(), jwtTokenProvider.getRefreshTokenValidityMs() / 1000);
 
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, refreshCookie.toString())
