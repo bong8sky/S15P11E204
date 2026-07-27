@@ -1,6 +1,8 @@
 package com.helloworld.domain.auth.controller;
 
 import com.helloworld.domain.auth.dto.request.LoginRequest;
+import com.helloworld.domain.auth.dto.request.SocialLoginRequest;
+import com.helloworld.domain.auth.dto.response.SocialLoginResponse;
 import com.helloworld.domain.auth.dto.response.TokenResponse;
 import com.helloworld.domain.auth.service.AuthService;
 import com.helloworld.global.common.ApiResponse;
@@ -11,6 +13,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -48,6 +51,24 @@ public class AuthController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, refreshCookie.toString())
                 .body(ApiResponse.success("로그인에 성공하였습니다.", body));
+    }
+
+    /** 소셜 로그인 (구글). 인가 코드로 로그인/자동가입 후 우리 서비스 토큰 발급 */
+    @PostMapping("/social/{provider}")
+    public ResponseEntity<ApiResponse<SocialLoginResponse>> socialLogin(
+            @PathVariable("provider") String provider,
+            @Valid @RequestBody SocialLoginRequest request) {
+        AuthService.SocialLoginResult result = authService.socialLogin(provider, request);
+
+        SocialLoginResponse body = SocialLoginResponse.of(
+                result.accessToken(), jwtTokenProvider.getAccessTokenValidityMs(),
+                result.userId(), result.isNew());
+        ResponseCookie refreshCookie = buildRefreshCookie(
+                result.refreshToken(), jwtTokenProvider.getRefreshTokenValidityMs() / 1000);
+
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, refreshCookie.toString())
+                .body(ApiResponse.success("소셜 로그인에 성공하였습니다.", body));
     }
 
     /** 토큰 재발급 (Refresh 쿠키로 새 Access 발급) */

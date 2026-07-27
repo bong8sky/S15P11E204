@@ -22,3 +22,12 @@ spring.cloud.aws:
   credentials:
     access-key: your-access-key
     secret-key: your-secret-key
+
+# 소셜 로그인(구글) - 구글 클라우드 콘솔에서 발급받은 값을 채운다 (커밋 금지)
+# application.yml에는 두지 않고 이 로컬 설정에서만 관리한다.
+oauth:
+  google:
+    client-id: your-google-client-id
+    client-secret: your-google-client-secret
+    token-uri: https://oauth2.googleapis.com/token
+    userinfo-uri: https://www.googleapis.com/oauth2/v3/userinfo
