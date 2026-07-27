@@ -34,8 +34,7 @@ public class UserService {
                 .authProvider("LOCAL")
                 .email(request.getEmail())
                 .password(passwordEncoder.encode(request.getPassword())) // 단방향 해싱
-                .nickname(request.getNickname())
-                .build();
+                .build(); // 닉네임은 이후 '프로필 생성' 단계에서 설정 (가입 시엔 email+password만)
 
         userMapper.insertUser(user); // insert 후 user.userId 채워짐
         return UserResponse.from(user);
