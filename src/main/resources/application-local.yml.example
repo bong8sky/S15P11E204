@@ -1,0 +1,24 @@
+# 이 파일을 복사해 application-local.yml 로 만들어 실제 값을 채운다.
+# application-local.yml 은 .gitignore 대상 (민감정보 커밋 금지).
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:3306/helloworld?serverTimezone=UTC&characterEncoding=UTF-8
+    username: root
+    password: your-local-db-password
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
+jwt:
+  secret: local-dev-secret-please-change-this-to-a-long-random-string
+
+# AWS SQS (로컬은 LocalStack 등 사용 시)
+spring.cloud.aws:
+  region:
+    static: ap-northeast-2
+  credentials:
+    access-key: your-access-key
+    secret-key: your-secret-key

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!-- namespace는 Mapper 인터페이스의 FQCN과 정확히 일치해야 한다 -->
+<mapper namespace="com.helloworld.domain.user.mapper.UserMapper">
+
+    <!-- SELECT * 대신 필요한 컬럼 명시. DB snake_case ↔ Java camelCase 자동 매핑 -->
+    <select id="selectById" resultType="com.helloworld.domain.user.entity.User">
+        SELECT user_id, auth_provider, social_id, login_id, email,
+               nickname, profile_image_url, github_username,
+               exp_point, level, role, created_at, updated_at
+        FROM users
+        WHERE user_id = #{userId}
+    </select>
+
+    <select id="selectByEmail" resultType="com.helloworld.domain.user.entity.User">
+        SELECT user_id, auth_provider, social_id, login_id, password, email,
+               nickname, profile_image_url, github_username,
+               exp_point, level, role, created_at, updated_at
+        FROM users
+        WHERE email = #{email}
+    </select>
+
+    <select id="existsByEmail" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM users WHERE email = #{email}
+        )
+    </select>
+
+    <!-- useGeneratedKeys로 생성된 PK를 user.userId에 채워준다 -->
+    <insert id="insertUser" useGeneratedKeys="true" keyProperty="userId">
+        INSERT INTO users (
+            auth_provider, social_id, login_id, password, email,
+            nickname, profile_image_url, github_username,
+            exp_point, level, role, created_at, updated_at
+        ) VALUES (
+            #{authProvider}, #{socialId}, #{loginId}, #{password}, #{email},
+            #{nickname}, #{profileImageUrl}, #{githubUsername},
+            0, 1, 'USER', NOW(), NOW()
+        )
+    </insert>
+
+</mapper>
