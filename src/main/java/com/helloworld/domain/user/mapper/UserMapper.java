@@ -1,0 +1,26 @@
+package com.helloworld.domain.user.mapper;
+
+import com.helloworld.domain.user.entity.User;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+import java.util.Optional;
+
+/**
+ * User DB 접근 (MyBatis). SQL은 resources/mapper/user/UserMapper.xml 에 작성.
+ * namespace가 이 인터페이스 FQCN과 일치해야 한다.
+ */
+@Mapper
+public interface UserMapper {
+
+    // 단건 조회
+    Optional<User> selectById(@Param("userId") Long userId);
+
+    Optional<User> selectByEmail(@Param("email") String email);
+
+    // 이메일 존재 여부 (중복 확인)
+    boolean existsByEmail(@Param("email") String email);
+
+    // 등록
+    int insertUser(User user);
+}

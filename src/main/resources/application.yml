@@ -1,0 +1,25 @@
+spring:
+  profiles:
+    active: local        # 기본 프로파일 (실행 환경에 맞게 override)
+
+  jackson:
+    property-naming-strategy: SNAKE_CASE   # JSON 필드 snake_case 전역 변환 (규약)
+    default-property-inclusion: non_null
+
+# MyBatis 설정
+mybatis:
+  mapper-locations: classpath:mapper/**/*.xml
+  type-aliases-package: com.helloworld.domain
+  configuration:
+    map-underscore-to-camel-case: true     # DB snake_case ↔ Java camelCase 자동 매핑
+
+# Swagger
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+# JWT (값은 프로파일/환경변수에서 주입. 여기 기본값은 로컬 개발용 placeholder)
+jwt:
+  secret: ${JWT_SECRET:local-dev-secret-please-change-this-to-a-long-random-string}
+  access-token-validity-ms: 1800000        # 30분
+  refresh-token-validity-ms: 1209600000    # 14일

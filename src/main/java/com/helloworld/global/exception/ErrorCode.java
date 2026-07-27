@@ -1,0 +1,50 @@
+package com.helloworld.global.exception;
+
+import lombok.Getter;
+import org.springframework.http.HttpStatus;
+
+/**
+ * 전역 에러 코드. (HTTP status, code 문자열, 기본 메시지)
+ * 접두어 규약: AUTH_, USER_, POST_, COMMENT_, SEARCH_, COMMON_
+ * 새 에러가 필요하면 여기에 추가한다. Controller/Service에서 문자열 코드를 직접 만들지 않는다.
+ */
+@Getter
+public enum ErrorCode {
+
+    /* 공통 */
+    COMMON_INVALID_PARAM(HttpStatus.BAD_REQUEST, "COMMON_INVALID_PARAM", "잘못된 요청입니다."),
+    COMMON_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "COMMON_SERVER_ERROR", "서버 내부 오류가 발생했습니다."),
+
+    /* 인증 */
+    AUTH_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "AUTH_001", "인증 정보가 유효하지 않거나 만료되었습니다."),
+    AUTH_FORBIDDEN(HttpStatus.FORBIDDEN, "AUTH_002", "접근 권한이 없습니다."),
+    AUTH_INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "AUTH_003", "이메일 또는 비밀번호가 일치하지 않습니다."),
+
+    /* 유저 */
+    USER_NOT_FOUND(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "사용자를 찾을 수 없습니다."),
+    USER_DUPLICATE_EMAIL(HttpStatus.CONFLICT, "USER_DUPLICATE_EMAIL", "이미 가입된 이메일입니다."),
+
+    /* 게시물 */
+    POST_NOT_FOUND(HttpStatus.NOT_FOUND, "POST_NOT_FOUND", "게시물을 찾을 수 없습니다."),
+    POST_FORBIDDEN(HttpStatus.FORBIDDEN, "POST_FORBIDDEN", "접근 권한이 없는 게시물입니다."),
+
+    /* 댓글 */
+    COMMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "COMMENT_NOT_FOUND", "존재하지 않는 댓글입니다."),
+
+    /* 팔로우 */
+    CANNOT_FOLLOW_SELF(HttpStatus.BAD_REQUEST, "CANNOT_FOLLOW_SELF", "자기 자신은 팔로우할 수 없습니다."),
+
+    /* 검색 */
+    SEARCH_EMPTY_KEYWORD(HttpStatus.BAD_REQUEST, "SEARCH_EMPTY_KEYWORD", "검색어를 입력해주세요."),
+    SEARCH_KEYWORD_TOO_SHORT(HttpStatus.BAD_REQUEST, "SEARCH_KEYWORD_TOO_SHORT", "두 글자 이상 입력해주세요.");
+
+    private final HttpStatus status;
+    private final String code;
+    private final String message;
+
+    ErrorCode(HttpStatus status, String code, String message) {
+        this.status = status;
+        this.code = code;
+        this.message = message;
+    }
+}
