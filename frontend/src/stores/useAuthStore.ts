@@ -30,7 +30,7 @@ interface AuthState {
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
-  accessToken: 'dev',
+  accessToken: null,
   isBootstrapping: false,
 
   setAccessToken: (token) => set({ accessToken: token }),
