@@ -22,6 +22,16 @@
         WHERE email = #{email}
     </select>
 
+    <!-- 소셜 계정 조회 (password 불필요) -->
+    <select id="selectBySocial" resultType="com.helloworld.domain.user.entity.User">
+        SELECT user_id, auth_provider, social_id, login_id, email,
+               nickname, profile_image_url, github_username,
+               exp_point, level, role, created_at, updated_at
+        FROM users
+        WHERE auth_provider = #{authProvider}
+          AND social_id = #{socialId}
+    </select>
+
     <select id="existsByEmail" resultType="boolean">
         SELECT EXISTS (
             SELECT 1 FROM users WHERE email = #{email}

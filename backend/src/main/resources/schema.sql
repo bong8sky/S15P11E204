@@ -29,7 +29,7 @@ CREATE TABLE users (
     login_id           VARCHAR(50)  NULL,
     password           VARCHAR(255) NULL COMMENT '암호화 저장',
     email              VARCHAR(100) NULL,
-    nickname           VARCHAR(30)  NOT NULL COMMENT '서비스 내 닉네임 (검색 대상)',
+    nickname           VARCHAR(30)  NULL COMMENT '닉네임 (프로필 생성 단계에서 설정, 검색 대상). UNIQUE 유지',
     profile_image_url  VARCHAR(500) NULL,
     github_username    VARCHAR(100) NULL COMMENT '잔디 연동용',
     exp_point          INT          NOT NULL DEFAULT 0,
@@ -42,7 +42,7 @@ CREATE TABLE users (
     UNIQUE KEY uk_users_login_id (login_id),
     UNIQUE KEY uk_users_nickname (nickname),
     UNIQUE KEY uk_users_github_username (github_username),
-    KEY idx_users_email (email)
+    UNIQUE KEY uk_users_email (email)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 태그 마스터 (기술/포지션/도메인)

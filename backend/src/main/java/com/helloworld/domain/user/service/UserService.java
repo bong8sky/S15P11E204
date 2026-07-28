@@ -6,6 +6,7 @@ import com.helloworld.domain.user.entity.User;
 import com.helloworld.domain.user.mapper.UserMapper;
 import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
+import com.helloworld.global.util.EmailLoginGuide;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -25,17 +26,18 @@ public class UserService {
     /** 회원 가입 */
     @Transactional
     public UserResponse register(UserCreateRequest request) {
-        // 이메일 중복 검증
-        if (userMapper.existsByEmail(request.getEmail())) {
-            throw new BusinessException(ErrorCode.USER_DUPLICATE_EMAIL);
+        // 이메일 중복 검증 — 기존 계정의 가입 수단에 맞는 로그인 방법을 안내한다.
+        User existing = userMapper.selectByEmail(request.getEmail()).orElse(null);
+        if (existing != null) {
+            throw new BusinessException(ErrorCode.USER_DUPLICATE_EMAIL,
+                    EmailLoginGuide.messageFor(existing.getAuthProvider()));
         }
 
         User user = User.builder()
                 .authProvider("LOCAL")
                 .email(request.getEmail())
                 .password(passwordEncoder.encode(request.getPassword())) // 단방향 해싱
-                .nickname(request.getNickname())
-                .build();
+                .build(); // 닉네임은 이후 '프로필 생성' 단계에서 설정 (가입 시엔 email+password만)
 
         userMapper.insertUser(user); // insert 후 user.userId 채워짐
         return UserResponse.from(user);

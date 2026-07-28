@@ -1,22 +1,34 @@
 package com.helloworld.global.config;
 
+import com.helloworld.global.security.JwtAuthenticationEntryPoint;
+import com.helloworld.global.security.JwtAuthenticationFilter;
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
- * Spring Security 기본 설정.
+ * Spring Security 설정.
  * - REST API이므로 세션 사용 안 함(STATELESS), CSRF 비활성.
- * - 인증/인가 세부 규칙(JWT 필터 등)은 auth 도메인 구현 시 확장.
- * - 지금은 개발 편의를 위해 대부분 허용. TODO: 실제 인가 규칙 적용.
+ * - JWT 인증 필터를 UsernamePasswordAuthenticationFilter 앞에 둔다.
+ * - 인증 실패(401)는 JwtAuthenticationEntryPoint가 ApiResponse 에러 포맷으로 반환.
+ *
+ * 공개 URL 화이트리스트 외에는 모두 인증 필요.
+ * 각 도메인에서 공개해야 할 GET 엔드포인트(예: 공개 피드 조회)가 있으면 이 화이트리스트에 추가한다.
  */
 @Configuration
+@RequiredArgsConstructor
 public class SecurityConfig {
+
+    private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
@@ -25,14 +37,21 @@ public class SecurityConfig {
                 .cors(cors -> {}) // WebConfig의 CORS 설정 사용
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        // 문서·헬스체크·인증/회원가입은 공개
-                        .requestMatchers(
-                                "/swagger-ui/**", "/v3/api-docs/**",
-                                "/api/auth/**", "/api/users/check-email"
-                        ).permitAll()
-                        // TODO: 나머지는 인증 필요로 전환. 지금은 개발 편의상 허용
-                        .anyRequest().permitAll()
-                );
+                        // 문서
+                        .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
+                        // 인증/토큰 (로그인·재발급 등)
+                        .requestMatchers("/api/auth/**").permitAll()
+                        // 회원가입 · 이메일 중복확인 (비로그인 허용)
+                        .requestMatchers(HttpMethod.POST, "/api/users").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/users/check-email").permitAll()
+                        // 그 외 모든 요청은 인증 필요
+                        .anyRequest().authenticated()
+                )
+                // 인증 없이 보호 URL 접근 시 401(AUTH_001)
+                .exceptionHandling(ex -> ex.authenticationEntryPoint(jwtAuthenticationEntryPoint))
+                // JWT 필터를 표준 로그인 필터 앞에 배치
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+
         return http.build();
     }
 
