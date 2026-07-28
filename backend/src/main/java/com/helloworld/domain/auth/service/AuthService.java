@@ -84,12 +84,12 @@ public class AuthService {
             user = existing.get();
             isNew = false;
         } else {
-            // 신규 회원: 구글 name은 저장하지 않는다(정책). 닉네임은 이후 '프로필 생성'에서 설정.
+            // 신규 회원: 구글 name·picture는 저장하지 않는다(정책).
+            // 닉네임·프로필 이미지는 이후 '프로필 생성' 단계에서 설정한다.
             user = User.builder()
                     .authProvider("GOOGLE")
                     .socialId(info.sub())
                     .email(info.email())
-                    .profileImageUrl(info.picture())
                     .nickname(null)          // 프로필 생성 단계에서 채움 (nickname NULL 허용 전제)
                     .build();
             userMapper.insertUser(user);     // insert 후 userId 채워짐
