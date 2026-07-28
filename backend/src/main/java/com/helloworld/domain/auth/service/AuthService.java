@@ -8,6 +8,7 @@ import com.helloworld.domain.user.mapper.UserMapper;
 import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
 import com.helloworld.global.security.JwtTokenProvider;
+import com.helloworld.global.util.EmailLoginGuide;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -84,6 +85,13 @@ public class AuthService {
             user = existing.get();
             isNew = false;
         } else {
+            // 이메일 충돌 차단(정책 B): 같은 이메일로 이미 가입된 계정이 있으면 소셜 자동가입을 막고,
+            // 기존 계정의 가입 수단에 맞는 로그인 방법을 안내한다. (email UNIQUE 위반 500 전에 명확한 409)
+            User conflict = userMapper.selectByEmail(info.email()).orElse(null);
+            if (conflict != null) {
+                throw new BusinessException(ErrorCode.AUTH_SOCIAL_EMAIL_CONFLICT,
+                        EmailLoginGuide.messageFor(conflict.getAuthProvider()));
+            }
             // 신규 회원: 구글 name·picture는 저장하지 않는다(정책).
             // 닉네임·프로필 이미지는 이후 '프로필 생성' 단계에서 설정한다.
             user = User.builder()
