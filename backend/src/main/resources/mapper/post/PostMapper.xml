@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!--
+  [학습 포인트] MyBatis Mapper XML
+   - namespace는 Mapper 인터페이스의 FQCN(패키지+클래스명)과 정확히 일치해야 한다.
+     이 매핑으로 "인터페이스 메서드 이름(id)" ↔ "아래 SQL"이 연결된다.
+   - #{...} : PreparedStatement 파라미터 바인딩. 값이 SQL 구조와 분리되어 SQL Injection 안전.
+              (반대로 ${...}는 문자열을 그대로 끼워넣어 위험 → 규약상 금지)
+   - 파라미터 이름은 Mapper 인터페이스의 @Param("...") 또는 객체의 필드명(getter)을 따른다.
+-->
+<mapper namespace="com.helloworld.domain.post.mapper.PostMapper">
+
+    <!--
+      게시물 등록.
+      [학습 포인트] useGeneratedKeys="true" keyProperty="postId"
+       - INSERT 실행 후 DB가 만든 AUTO_INCREMENT 값(post_id)을 파라미터 객체의 postId 필드에 되채운다.
+       - 덕분에 Service가 insert 직후 post.getPostId()로 방금 만든 PK를 알 수 있다.
+      view_count/like_count/comment_count/is_public/시간 컬럼은 넣지 않음 → 테이블의 DEFAULT 값 사용.
+    -->
+    <insert id="insertPost" useGeneratedKeys="true" keyProperty="postId">
+        INSERT INTO posts (
+            user_id, post_type, content, thumbnail_url,
+            github_url, project_link, ai_summary,
+            created_at, updated_at
+        ) VALUES (
+            #{userId}, #{postType}, #{content}, #{thumbnailUrl},
+            #{githubUrl}, #{projectLink}, #{aiSummary},
+            NOW(), NOW()
+        )
+    </insert>
+
+    <!--
+      미디어 일괄 등록.
+      [학습 포인트] <foreach> : 리스트를 반복해 동적 SQL을 만든다.
+       - collection="medias" 는 @Param("medias") List, item="m"은 각 요소.
+       - separator=","로 (…),(…),(…) 형태의 다중 VALUES가 되어, INSERT 1번으로 N행 삽입(성능↑).
+    -->
+    <insert id="insertPostMedias">
+        INSERT INTO post_medias (post_id, media_type, media_url, display_order, created_at)
+        VALUES
+        <foreach collection="medias" item="m" separator=",">
+            (#{m.postId}, #{m.mediaType}, #{m.mediaUrl}, #{m.displayOrder}, NOW())
+        </foreach>
+    </insert>
+
+    <!--
+      태그 find-or-create (1/2): 없으면 삽입.
+      [학습 포인트] INSERT IGNORE
+       - tags.tag_name에 UNIQUE 제약이 있어, 이미 있는 태그면 IGNORE가 중복 오류를 무시한다.
+       - 여러 요청이 같은 태그를 동시에 만들어도 안전(동시성). 이후 SELECT로 항상 id를 얻는다.
+    -->
+    <insert id="insertTagIfAbsent">
+        INSERT IGNORE INTO tags (tag_type, tag_name)
+        VALUES ('TECH', #{tagName})
+    </insert>
+
+    <select id="selectTagIdByName" resultType="long">
+        SELECT tag_id
+        FROM tags
+        WHERE tag_name = #{tagName}
+    </select>
+
+    <!-- 게시물-태그 연결 일괄 등록 -->
+    <insert id="insertPostTags">
+        INSERT INTO post_tags (post_id, tag_id)
+        VALUES
+        <foreach collection="tagIds" item="tagId" separator=",">
+            (#{postId}, #{tagId})
+        </foreach>
+    </insert>
+
+</mapper>
