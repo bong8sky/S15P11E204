@@ -1,0 +1,76 @@
+import { createBrowserRouter } from 'react-router-dom'
+
+import AppLayout from '@/components/AppLayout'
+import { ProtectedRoute, PublicOnlyRoute } from '@/components/RouteGuards'
+import FollowListModal from '@/features/profile/components/FollowListModal'
+
+import LoginPage from '@/pages/LoginPage'
+import SignupPage from '@/pages/SignupPage'
+import PasswordResetPage from '@/pages/PasswordResetPage'
+import OAuthCallbackPage from '@/pages/OAuthCallbackPage'
+import FeedPage from '@/pages/FeedPage'
+import PostDetailPage from '@/pages/PostDetailPage'
+import SearchPage from '@/pages/SearchPage'
+import ProfilePage from '@/pages/ProfilePage'
+import ProfileSettingsPage from '@/pages/ProfileSettingsPage'
+import GithubConnectPage from '@/pages/GithubConnectPage'
+import ChatListPage from '@/pages/ChatListPage'
+import ChatRoomPage from '@/pages/ChatRoomPage'
+import NotificationsPage from '@/pages/NotificationsPage'
+import NotFoundPage from '@/pages/NotFoundPage'
+
+/**
+ * 화면 URL 정의.
+ *
+ * API 엔드포인트와는 다른 층이다 — 여기 있는 주소는 사용자가 주소창에서 보고 공유하는 것이고,
+ * `/api/...`는 그 화면이 데이터를 받으려고 부르는 주소다. 배포 시 nginx가 `/api` 접두어로 둘을 가른다.
+ * 리소스 이름(posts/users/chat)만 API와 맞춰 대응이 눈에 보이게 했다.
+ *
+ * 결정 사항:
+ *  - 내 프로필도 /users/:userId를 쓴다. 사이드바는 /users/me로 보내고 ProfilePage가 'me'를 내 ID로 해석한다.
+ *  - 게시물 작성 모달에는 URL을 주지 않는다 (뒤로가기로 작성 중 내용이 날아가는 게 더 나쁨).
+ *  - 팔로워/팔로잉 모달은 자식 라우트다 — 프로필이 마운트된 채로 위에 얹히고, 뒤로가기로 닫힌다.
+ */
+export const router = createBrowserRouter([
+  {
+    element: <PublicOnlyRoute />,
+    children: [
+      { path: '/login', element: <LoginPage /> },
+      { path: '/signup', element: <SignupPage /> },
+      { path: '/password/reset', element: <PasswordResetPage /> },
+      { path: '/oauth/callback/google', element: <OAuthCallbackPage /> },
+    ],
+  },
+
+  {
+    element: <ProtectedRoute />,
+    children: [
+      // 사이드바가 있는 화면들
+      {
+        element: <AppLayout />,
+        children: [
+          { path: '/', element: <FeedPage /> },
+          { path: '/posts/:postId', element: <PostDetailPage /> },
+          { path: '/search', element: <SearchPage /> },
+          {
+            path: '/users/:userId',
+            element: <ProfilePage />,
+            children: [
+              { path: 'followers', element: <FollowListModal tab="followers" /> },
+              { path: 'following', element: <FollowListModal tab="following" /> },
+            ],
+          },
+          { path: '/chat', element: <ChatListPage /> },
+          { path: '/chat/:roomId', element: <ChatRoomPage /> },
+          { path: '/notifications', element: <NotificationsPage /> },
+        ],
+      },
+
+      // 온보딩·설정은 셸 없이 단독 화면 (가입 직후 사이드바를 쓸 수 없는 상태라서)
+      { path: '/settings/profile', element: <ProfileSettingsPage /> },
+      { path: '/settings/github', element: <GithubConnectPage /> },
+    ],
+  },
+
+  { path: '*', element: <NotFoundPage /> },
+])

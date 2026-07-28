@@ -17,7 +17,7 @@ public class UserResponse {
     private String email;
     private String nickname;
     private String profileImageUrl;
-    private Integer level;
+    // exp_point/level 컬럼은 유지하되 응답에는 노출하지 않는다(레벨 기능 미사용).
 
     public static UserResponse from(User user) {
         return UserResponse.builder()
@@ -25,7 +25,6 @@ public class UserResponse {
                 .email(user.getEmail())
                 .nickname(user.getNickname())
                 .profileImageUrl(user.getProfileImageUrl())
-                .level(user.getLevel())
                 .build();
     }
 }

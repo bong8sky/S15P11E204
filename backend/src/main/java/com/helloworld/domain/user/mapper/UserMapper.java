@@ -18,6 +18,10 @@ public interface UserMapper {
 
     Optional<User> selectByEmail(@Param("email") String email);
 
+    // 소셜 계정 조회 (auth_provider + social_id)
+    Optional<User> selectBySocial(@Param("authProvider") String authProvider,
+                                  @Param("socialId") String socialId);
+
     // 이메일 존재 여부 (중복 확인)
     boolean existsByEmail(@Param("email") String email);
 
