@@ -3,8 +3,18 @@ export interface LoginRequest {
   password: string
 }
 
+/** 로그인 응답 회원 요약. 비밀번호 등 민감정보는 서버가 내려주지 않는다. */
+export interface LoginUser {
+  user_id: number
+  email: string
+}
+
 export interface LoginResponse {
   access_token: string
+  token_type: string
+  /** Access Token 만료까지 남은 초. 만료 전 선제 재발급을 붙일 때 쓸 값. */
+  expires_in: number
+  user: LoginUser
 }
 
 export interface SignupRequest {
@@ -15,4 +25,9 @@ export interface SignupRequest {
 export interface SignupResponse {
   user_id: number
   email: string
+}
+
+/** GET /api/users/check-email 의 data. 중복이어도 200이고 판정은 이 필드에 있다. */
+export interface EmailAvailabilityResponse {
+  is_available: boolean
 }

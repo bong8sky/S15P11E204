@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import axios from 'axios'
 import { useCheckEmailAvailability, useSignup } from '../hooks'
-import type { ApiErrorResponse } from '@/api/types'
+import { getErrorMessage } from '@/api/errors'
 
+/** 백엔드 UserCreateRequest의 @Size(min = 8)과 같은 값. 한쪽만 바꾸면 조용히 어긋난다. */
 const MIN_PASSWORD_LENGTH = 8
 
 type EmailCheckResult = 'idle' | 'available' | 'duplicate'
@@ -24,21 +24,23 @@ function SignupForm() {
     password.length > 0 && password.length < MIN_PASSWORD_LENGTH
   const isPasswordMismatch =
     passwordConfirm.length > 0 && password !== passwordConfirm
+  // 중복 확인을 통과해야 가입할 수 있다. 이게 없으면 "이미 가입된 이메일입니다"가
+  // 떠 있는 상태에서도 버튼이 눌려 중복 확인 버튼의 존재 이유가 사라진다.
   const canSubmit =
-    email.length > 0 &&
+    emailCheckResult === 'available' &&
     password.length >= MIN_PASSWORD_LENGTH &&
     password === passwordConfirm
 
   function handleCheckEmail() {
+    setErrorMessage('')
     checkEmail(email, {
-      onSuccess: () => setEmailCheckResult('available'),
-      onError: (error) => {
-        if (axios.isAxiosError(error) && error.response?.status === 409) {
-          setEmailCheckResult('duplicate')
-        } else {
-          setEmailCheckResult('idle')
-          setErrorMessage('이메일 중복 확인에 실패했습니다.')
-        }
+      // 중복이어도 200이라 성공 콜백으로 온다. 판정은 응답 body의 is_available.
+      onSuccess: (isAvailable) =>
+        setEmailCheckResult(isAvailable ? 'available' : 'duplicate'),
+      // 여기로 오는 건 네트워크 끊김·서버 오류 등 진짜 실패뿐이다.
+      onError: () => {
+        setEmailCheckResult('idle')
+        setErrorMessage('이메일 중복 확인에 실패했습니다.')
       },
     })
   }
@@ -49,13 +51,13 @@ function SignupForm() {
     mutate(
       { email, password },
       {
-        onSuccess: () => navigate('/login'),
-        onError: (error) => {
-          const message = axios.isAxiosError<ApiErrorResponse>(error)
-            ? error.response?.data.message
-            : undefined
-          setErrorMessage(message ?? '회원가입에 실패했습니다.')
-        },
+        // 명세상 가입 직후엔 프로필 설정(/settings/profile) 온보딩이지만, 회원가입 응답에는
+        // 토큰이 없어 아직 미인증 상태다. /settings/profile은 ProtectedRoute 안이라
+        // 지금 보내봐야 /login으로 튕긴다. 온보딩으로 바로 이으려면 가입 응답에 토큰을
+        // 포함하거나 가입 후 자동 로그인을 하도록 팀과 정해야 한다.
+        onSuccess: () => navigate('/login', { replace: true }),
+        onError: (error) =>
+          setErrorMessage(getErrorMessage(error, '회원가입에 실패했습니다.')),
       },
     )
   }
@@ -70,6 +72,8 @@ function SignupForm() {
           <input
             id="email"
             type="email"
+            autoComplete="email"
+            required
             placeholder="example@email.com"
             value={email}
             onChange={(e) => {
@@ -105,7 +109,9 @@ function SignupForm() {
         <input
           id="password"
           type="password"
-          placeholder="8자 이상 입력해주세요"
+          autoComplete="new-password"
+          required
+          placeholder={`${MIN_PASSWORD_LENGTH}자 이상 입력해주세요`}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           className="border-line rounded-lg border px-3 py-2 text-sm"
@@ -127,6 +133,8 @@ function SignupForm() {
         <input
           id="passwordConfirm"
           type="password"
+          autoComplete="new-password"
+          required
           value={passwordConfirm}
           onChange={(e) => setPasswordConfirm(e.target.value)}
           className="border-line rounded-lg border px-3 py-2 text-sm"
