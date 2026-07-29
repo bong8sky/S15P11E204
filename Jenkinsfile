@@ -31,13 +31,6 @@ pipeline {
             steps {
                 withCredentials([sshUserPrivateKey(credentialsId: 'ec2-deploy-key', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
                     sh '''
-                        echo "== DEBUG: key file info =="
-                        ls -la "$SSH_KEY"
-                        wc -l "$SSH_KEY"
-                        wc -c "$SSH_KEY"
-                        sed -n '1p;2p;$p' "$SSH_KEY"
-                        echo "== DEBUG end =="
-
                         ssh -o StrictHostKeyChecking=no -i "$SSH_KEY" "$SSH_USER"@localhost '
                             cd ~/S15P11E204-deploy &&
                             git fetch origin develop &&
