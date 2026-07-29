@@ -23,7 +23,7 @@ public class FollowEventPublisher {
     @Value("${app.sqs.enabled:false}")
     private boolean enabled;
 
-    @Value("${app.sqs.follow-queue}")
+    @Value("${app.sqs.follow-queue:helloworld-follow-events}")
     private String queueName;
 
     public void publish(FollowEvent event) {

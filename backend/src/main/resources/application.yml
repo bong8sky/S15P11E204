@@ -23,11 +23,3 @@ jwt:
   secret: ${JWT_SECRET:local-dev-secret-please-change-this-to-a-long-random-string}
   access-token-validity-ms: 1800000        # 30분
   refresh-token-validity-ms: 1209600000    # 14일
-
-# 앱 설정
-app:
-  sqs:
-    # 기본은 off: SQS(LocalStack/ElasticMQ) 없이도 앱이 뜨고 팔로우는 Redis로 동작.
-    # 로컬에서 RDB 비동기 반영까지 켜려면 application-local.yml에서 true로.
-    enabled: ${APP_SQS_ENABLED:false}
-    follow-queue: ${APP_SQS_FOLLOW_QUEUE:helloworld-follow-events}

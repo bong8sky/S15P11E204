@@ -20,7 +20,7 @@ public class FollowEventWorker {
 
     private final FollowService followService;
 
-    @SqsListener("${app.sqs.follow-queue}")
+    @SqsListener("${app.sqs.follow-queue:helloworld-follow-events}")
     public void handle(FollowEvent event) {
         log.debug("팔로우 이벤트 소비: type={}, {}->{}",
                 event.getType(), event.getFollowerId(), event.getFollowingId());
