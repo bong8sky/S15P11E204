@@ -4,6 +4,7 @@ import com.helloworld.domain.follow.domain.FollowUserRow;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -19,4 +20,13 @@ public interface FollowMapper {
 
     /** id 목록으로 프로필 조회 (순서 보장 안 됨 → 서비스에서 재정렬) */
     List<FollowUserRow> selectUsersByIds(@Param("ids") List<Long> ids);
+
+    /** 팔로우 관계 저장 (SQS Worker가 비동기 호출). 이미 있으면 no-op(멱등) */
+    int insertFollow(@Param("followerId") long followerId,
+                     @Param("followingId") long followingId,
+                     @Param("createdAt") LocalDateTime createdAt);
+
+    /** 팔로우 관계 삭제 (hard delete). 없으면 0행(멱등) */
+    int deleteFollow(@Param("followerId") long followerId,
+                     @Param("followingId") long followingId);
 }

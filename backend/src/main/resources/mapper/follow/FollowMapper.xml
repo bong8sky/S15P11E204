@@ -20,4 +20,17 @@
         </foreach>
     </select>
 
+    <!-- 팔로우 관계 저장 (Worker 비동기). UNIQUE(follower_id, following_id)로 멱등 보장 -->
+    <insert id="insertFollow">
+        INSERT INTO follows (follower_id, following_id, created_at)
+        VALUES (#{followerId}, #{followingId}, #{createdAt})
+        ON DUPLICATE KEY UPDATE created_at = created_at
+    </insert>
+
+    <!-- 팔로우 관계 삭제 (hard delete) -->
+    <delete id="deleteFollow">
+        DELETE FROM follows
+        WHERE follower_id = #{followerId} AND following_id = #{followingId}
+    </delete>
+
 </mapper>

@@ -5,6 +5,9 @@ import com.helloworld.domain.follow.dto.response.FollowCountResponse;
 import com.helloworld.domain.follow.dto.response.FollowListResponse;
 import com.helloworld.domain.follow.dto.response.FollowToggleResponse;
 import com.helloworld.domain.follow.dto.response.FollowUserResponse;
+import com.helloworld.domain.follow.event.FollowEvent;
+import com.helloworld.domain.follow.event.FollowEventPublisher;
+import com.helloworld.domain.follow.event.FollowEventType;
 import com.helloworld.domain.follow.mapper.FollowMapper;
 import com.helloworld.domain.follow.repository.FollowRedisRepository;
 import com.helloworld.domain.follow.repository.FollowRedisRepository.ScoredMember;
@@ -15,6 +18,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +39,7 @@ public class FollowService {
 
     private final FollowRedisRepository followRedis;
     private final FollowMapper followMapper;
+    private final FollowEventPublisher followEventPublisher;
 
     /** 팔로우 (followerId = 로그인 사용자, followingId = 대상) */
     public FollowToggleResponse follow(long followerId, long followingId) {
@@ -40,15 +47,33 @@ public class FollowService {
             throw new BusinessException(ErrorCode.CANNOT_FOLLOW_SELF);
         }
         ensureUserExists(followingId);
-        ToggleResult result = followRedis.follow(followerId, followingId, System.currentTimeMillis());
+        long occurredAt = System.currentTimeMillis();
+        ToggleResult result = followRedis.follow(followerId, followingId, occurredAt);
+        // RDB 반영은 비동기: 이벤트만 발행하고 즉시 응답 (Worker가 follows에 INSERT)
+        followEventPublisher.publish(new FollowEvent(FollowEventType.FOLLOW, followerId, followingId, occurredAt));
         return FollowToggleResponse.of(true, result.followerCount());
     }
 
     /** 언팔로우 (멱등: 이미 아니어도 에러 없이 현재 상태 반환) */
     public FollowToggleResponse unfollow(long followerId, long followingId) {
         ensureUserExists(followingId);
+        long occurredAt = System.currentTimeMillis();
         ToggleResult result = followRedis.unfollow(followerId, followingId);
+        followEventPublisher.publish(new FollowEvent(FollowEventType.UNFOLLOW, followerId, followingId, occurredAt));
         return FollowToggleResponse.of(false, result.followerCount());
+    }
+
+    /** SQS Worker가 소비한 이벤트를 RDB(follows)에 반영. 관계 정본은 Redis, 여기는 비동기 백업. */
+    @Transactional
+    public void applyFollowEvent(FollowEvent event) {
+        switch (event.getType()) {
+            case FOLLOW -> {
+                LocalDateTime createdAt = LocalDateTime.ofInstant(
+                        Instant.ofEpochMilli(event.getOccurredAt()), ZoneId.systemDefault());
+                followMapper.insertFollow(event.getFollowerId(), event.getFollowingId(), createdAt);
+            }
+            case UNFOLLOW -> followMapper.deleteFollow(event.getFollowerId(), event.getFollowingId());
+        }
     }
 
     @Transactional(readOnly = true)
