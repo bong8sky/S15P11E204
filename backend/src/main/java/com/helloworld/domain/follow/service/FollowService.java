@@ -49,8 +49,10 @@ public class FollowService {
         ensureUserExists(followingId);
         long occurredAt = System.currentTimeMillis();
         ToggleResult result = followRedis.follow(followerId, followingId, occurredAt);
-        // RDB 반영은 비동기: 이벤트만 발행하고 즉시 응답 (Worker가 follows에 INSERT)
-        followEventPublisher.publish(new FollowEvent(FollowEventType.FOLLOW, followerId, followingId, occurredAt));
+        // 실제 상태 변화(신규 팔로우)일 때만 RDB 반영 이벤트 발행 (멱등 재요청은 불필요한 발행/DB no-op 방지)
+        if (result.changed()) {
+            followEventPublisher.publish(new FollowEvent(FollowEventType.FOLLOW, followerId, followingId, occurredAt));
+        }
         return FollowToggleResponse.of(true, result.followerCount());
     }
 
@@ -59,7 +61,10 @@ public class FollowService {
         ensureUserExists(followingId);
         long occurredAt = System.currentTimeMillis();
         ToggleResult result = followRedis.unfollow(followerId, followingId);
-        followEventPublisher.publish(new FollowEvent(FollowEventType.UNFOLLOW, followerId, followingId, occurredAt));
+        // 실제 관계가 있던 경우에만 삭제 이벤트 발행
+        if (result.changed()) {
+            followEventPublisher.publish(new FollowEvent(FollowEventType.UNFOLLOW, followerId, followingId, occurredAt));
+        }
         return FollowToggleResponse.of(false, result.followerCount());
     }
 
