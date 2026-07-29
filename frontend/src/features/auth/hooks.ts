@@ -3,12 +3,12 @@ import { checkEmailAvailability, login, signup } from './api'
 import { useAuthStore } from '@/stores/useAuthStore'
 
 export function useLogin() {
-  const setAccessToken = useAuthStore((s) => s.setAccessToken)
+  const signIn = useAuthStore((s) => s.signIn)
 
   return useMutation({
     mutationFn: login,
     onSuccess: (data) => {
-      setAccessToken(data.access_token)
+      signIn(data.access_token, data.user.user_id)
     },
   })
 }
