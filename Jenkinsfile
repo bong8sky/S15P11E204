@@ -29,9 +29,9 @@ pipeline {
 
         stage('Deploy to EC2') {
             steps {
-                sshagent(credentials: ['ec2-deploy-key']) {
+                withCredentials([sshUserPrivateKey(credentialsId: 'ec2-deploy-key', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
                     sh '''
-                        ssh -o StrictHostKeyChecking=no ubuntu@localhost '
+                        ssh -o StrictHostKeyChecking=no -i "$SSH_KEY" "$SSH_USER"@localhost '
                             cd ~/S15P11E204-deploy &&
                             git fetch origin develop &&
                             git reset --hard origin/develop &&
