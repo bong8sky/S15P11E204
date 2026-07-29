@@ -1,6 +1,22 @@
 import { create } from 'zustand'
 
 /**
+ * accessToken(JWT)의 payload에서 sub(=user_id)를 꺼낸다.
+ * 서버가 이미 서명해서 준 우리 토큰을 읽기만 하는 거라 별도 검증 없이 디코딩한다.
+ */
+function decodeUserId(token: string): number | null {
+  try {
+    const base64Url = token.split('.')[1]
+    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')
+    const payload = JSON.parse(atob(padded)) as { sub?: string }
+    return payload.sub ? Number(payload.sub) : null
+  } catch {
+    return null
+  }
+}
+
+/**
  * 인증 상태 스토어.
  *
  * Access Token은 **메모리에만** 둔다 (CLAUDE.md 절대 규칙 1).
@@ -28,13 +44,16 @@ interface AuthState {
    * **식별자만** 둔다. 닉네임·프로필 이미지처럼 서버가 정본인 데이터는 여기 복사하지 않고
    * TanStack Query로 가져온다 (CLAUDE.md 규칙 4).
    *
-   * 재발급 응답에는 user가 없으므로(로그인 시에만 내려옴) setAccessToken은 이 값을 건드리지 않는다.
+   * 재발급 API 응답엔 user_id가 없다(로그인 응답에만 내려옴). 예전엔 그래서
+   * setAccessToken이 이 값을 안 건드렸는데, 그러면 새로고침 후(로그인은 유지되지만
+   * userId만 비는 상태) /users/me가 영영 안 뜨는 버그가 있었다. 토큰(JWT) 자체에
+   * user_id가 sub 클레임으로 들어있어서, 이제 토큰을 저장할 때마다 거기서 직접 꺼낸다.
    */
   userId: number | null
 
-  /** 로그인 성공. 토큰과 내 식별자를 한 번에 넣는다. */
-  signIn: (token: string, userId: number) => void
-  /** 재발급 성공. 토큰만 갈아끼우고 userId는 유지한다. */
+  /** 로그인 성공. 토큰을 넣는다 (userId는 토큰에서 자동으로 채워짐). */
+  signIn: (token: string) => void
+  /** 재발급 성공. 토큰을 갈아끼운다 (userId도 토큰 기준으로 다시 채워짐). */
   setAccessToken: (token: string) => void
   clearAuth: () => void
   finishBootstrap: () => void
@@ -45,8 +64,12 @@ export const useAuthStore = create<AuthState>((set) => ({
   isBootstrapping: true,
   userId: null,
 
-  signIn: (token, userId) => set({ accessToken: token, userId }),
-  setAccessToken: (token) => set({ accessToken: token }),
+  signIn: (token) => set({ accessToken: token, userId: decodeUserId(token) }),
+  setAccessToken: (token) =>
+    set((state) => ({
+      accessToken: token,
+      userId: decodeUserId(token) ?? state.userId,
+    })),
   clearAuth: () => set({ accessToken: null, userId: null }),
   finishBootstrap: () => set({ isBootstrapping: false }),
 }))

@@ -51,10 +51,8 @@ function SignupForm() {
     mutate(
       { email, password },
       {
-        // 명세상 가입 직후엔 프로필 설정(/settings/profile) 온보딩이지만, 회원가입 응답에는
-        // 토큰이 없어 아직 미인증 상태다. /settings/profile은 ProtectedRoute 안이라
-        // 지금 보내봐야 /login으로 튕긴다. 온보딩으로 바로 이으려면 가입 응답에 토큰을
-        // 포함하거나 가입 후 자동 로그인을 하도록 팀과 정해야 한다.
+        // 가입 후 자동 로그인은 하지 않는다. 로그인 화면에서 다시 로그인하면,
+        // 그때 닉네임 유무를 보고 프로필 설정으로 보낼지 정한다 (LoginForm 참고).
         onSuccess: () => navigate('/login', { replace: true }),
         onError: (error) =>
           setErrorMessage(getErrorMessage(error, '회원가입에 실패했습니다.')),
