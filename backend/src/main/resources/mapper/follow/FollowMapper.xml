@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.helloworld.domain.follow.mapper.FollowMapper">
+
+    <!-- 대상 사용자 존재 여부 -->
+    <select id="existsUser" resultType="boolean">
+        SELECT EXISTS(
+            SELECT 1 FROM users WHERE user_id = #{userId}
+        )
+    </select>
+
+    <!-- id 목록으로 프로필 조회 (Redis 목록의 id에 붙일 nickname/profile_image_url) -->
+    <select id="selectUsersByIds" resultType="com.helloworld.domain.follow.domain.FollowUserRow">
+        SELECT user_id, nickname, profile_image_url
+        FROM users
+        WHERE user_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+</mapper>

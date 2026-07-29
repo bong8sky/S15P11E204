@@ -1,0 +1,129 @@
+package com.helloworld.domain.follow.repository;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.data.redis.core.script.RedisScript;
+import org.springframework.stereotype.Repository;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 팔로우 관계의 정본(Redis ZSET) 접근 컴포넌트.
+ * - 키: user:following:{id}(내가 팔로우하는 사람) / user:followers:{id}(나를 팔로우하는 사람)
+ * - member = 상대 user_id, score = 팔로우 시각(epoch ms) → 최신순 커서 페이징 가능
+ * - 토글은 Lua 스크립트로 두 ZSET을 원자적으로 갱신한다.
+ */
+@Repository
+@RequiredArgsConstructor
+public class FollowRedisRepository {
+
+    private static final String FOLLOWING_KEY = "user:following:"; // 내가 팔로우하는 사람들
+    private static final String FOLLOWERS_KEY = "user:followers:"; // 나를 팔로우하는 사람들
+
+    private final RedisTemplate<String, String> redisTemplate;
+
+    // 팔로우: 양쪽 ZSET에 원자적으로 추가(NX=이미 있으면 기존 유지) 후 [added, 대상 팔로워 수] 반환
+    private static final RedisScript<List> FOLLOW_SCRIPT = new DefaultRedisScript<>("""
+            local added = redis.call('ZADD', KEYS[1], 'NX', ARGV[3], ARGV[1])
+            redis.call('ZADD', KEYS[2], 'NX', ARGV[3], ARGV[2])
+            return {added, redis.call('ZCARD', KEYS[2])}
+            """, List.class);
+
+    // 언팔로우: 양쪽 ZSET에서 제거(hard delete) 후 [removed, 대상 팔로워 수] 반환
+    private static final RedisScript<List> UNFOLLOW_SCRIPT = new DefaultRedisScript<>("""
+            local removed = redis.call('ZREM', KEYS[1], ARGV[1])
+            redis.call('ZREM', KEYS[2], ARGV[2])
+            return {removed, redis.call('ZCARD', KEYS[2])}
+            """, List.class);
+
+    // 목록: max("+inf" 또는 "(score")부터 -inf까지 최신순 count개를 (member, score) 평면 배열로 반환
+    private static final RedisScript<List> LIST_SCRIPT = new DefaultRedisScript<>("""
+            return redis.call('ZREVRANGEBYSCORE', KEYS[1], ARGV[1], '-inf', 'WITHSCORES', 'LIMIT', 0, ARGV[2])
+            """, List.class);
+
+    // 뷰어 기준 각 대상의 팔로우 여부(1/0)를 배치로 반환
+    private static final RedisScript<List> IS_FOLLOWING_SCRIPT = new DefaultRedisScript<>("""
+            local res = {}
+            for i = 1, #ARGV do
+                if redis.call('ZSCORE', KEYS[1], ARGV[i]) then res[i] = 1 else res[i] = 0 end
+            end
+            return res
+            """, List.class);
+
+    /** A(follower)가 B(following)를 팔로우 */
+    public ToggleResult follow(long followerId, long followingId, long score) {
+        List<?> r = redisTemplate.execute(FOLLOW_SCRIPT,
+                List.of(FOLLOWING_KEY + followerId, FOLLOWERS_KEY + followingId),
+                String.valueOf(followingId), String.valueOf(followerId), String.valueOf(score));
+        return toToggleResult(r);
+    }
+
+    /** A(follower)가 B(following)를 언팔로우 */
+    public ToggleResult unfollow(long followerId, long followingId) {
+        List<?> r = redisTemplate.execute(UNFOLLOW_SCRIPT,
+                List.of(FOLLOWING_KEY + followerId, FOLLOWERS_KEY + followingId),
+                String.valueOf(followingId), String.valueOf(followerId));
+        return toToggleResult(r);
+    }
+
+    public long countFollowing(long userId) {
+        Long c = redisTemplate.opsForZSet().zCard(FOLLOWING_KEY + userId);
+        return c == null ? 0L : c;
+    }
+
+    public long countFollowers(long userId) {
+        Long c = redisTemplate.opsForZSet().zCard(FOLLOWERS_KEY + userId);
+        return c == null ? 0L : c;
+    }
+
+    public List<ScoredMember> listFollowing(long userId, Long cursor, int count) {
+        return list(FOLLOWING_KEY + userId, cursor, count);
+    }
+
+    public List<ScoredMember> listFollowers(long userId, Long cursor, int count) {
+        return list(FOLLOWERS_KEY + userId, cursor, count);
+    }
+
+    private List<ScoredMember> list(String key, Long cursor, int count) {
+        String max = (cursor == null) ? "+inf" : "(" + cursor; // 커서는 exclusive(직전 마지막 다음부터)
+        List<?> flat = redisTemplate.execute(LIST_SCRIPT, List.of(key), max, String.valueOf(count));
+        List<ScoredMember> result = new ArrayList<>();
+        if (flat == null) {
+            return result;
+        }
+        for (int i = 0; i + 1 < flat.size(); i += 2) {
+            long id = Long.parseLong(String.valueOf(flat.get(i)));
+            long score = (long) Double.parseDouble(String.valueOf(flat.get(i + 1)));
+            result.add(new ScoredMember(id, score));
+        }
+        return result;
+    }
+
+    /** 뷰어(viewerId)가 targetIds 각각을 팔로우하는지 (입력 순서와 동일한 순서로 반환) */
+    public List<Boolean> isFollowing(long viewerId, List<Long> targetIds) {
+        Object[] args = targetIds.stream().map(String::valueOf).toArray();
+        List<?> r = redisTemplate.execute(IS_FOLLOWING_SCRIPT, List.of(FOLLOWING_KEY + viewerId), args);
+        List<Boolean> result = new ArrayList<>();
+        if (r == null) {
+            return result;
+        }
+        for (Object o : r) {
+            result.add(o != null && Long.parseLong(String.valueOf(o)) == 1L);
+        }
+        return result;
+    }
+
+    private ToggleResult toToggleResult(List<?> r) {
+        long changed = Long.parseLong(String.valueOf(r.get(0)));
+        long followerCount = Long.parseLong(String.valueOf(r.get(1)));
+        return new ToggleResult(changed > 0, followerCount);
+    }
+
+    /** changed = 실제 상태 변화 여부(신규 팔로우/실제 언팔로우), followerCount = 대상 팔로워 수 */
+    public record ToggleResult(boolean changed, long followerCount) {}
+
+    /** ZSET 원소 하나: id = 상대 user_id, score = 팔로우 시각(epoch ms) */
+    public record ScoredMember(long id, long score) {}
+}
