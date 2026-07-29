@@ -18,7 +18,7 @@ import java.time.LocalDateTime;
 public class User {
 
     private Long userId;
-    private String authProvider;   // LOCAL, KAKAO, NAVER, GITHUB
+    private String authProvider;   // LOCAL, GOOGLE
     private String socialId;
     private String loginId;
     private String password;

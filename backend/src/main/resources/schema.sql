@@ -24,7 +24,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 
 CREATE TABLE users (
     user_id            BIGINT       NOT NULL AUTO_INCREMENT,
-    auth_provider      VARCHAR(20)  NOT NULL COMMENT 'LOCAL, KAKAO, NAVER, GITHUB',
+    auth_provider      VARCHAR(20)  NOT NULL COMMENT 'LOCAL, GOOGLE',
     social_id          VARCHAR(255) NULL,
     login_id           VARCHAR(50)  NULL,
     password           VARCHAR(255) NULL COMMENT '암호화 저장',
