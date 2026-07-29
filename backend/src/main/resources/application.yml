@@ -17,6 +17,11 @@ mybatis:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+    persist-authorization: true      # Authorize에 넣은 토큰을 새로고침해도 유지 (매번 재입력 안 해도 됨)
+    try-it-out-enabled: true         # 'Try it out' 버튼을 누르지 않아도 바로 입력 가능
+    display-request-duration: true   # 응답에 걸린 시간 표시
+    tags-sorter: alpha               # 컨트롤러 목록 알파벳순 정렬
+    operations-sorter: method        # 같은 경로 내 메서드 순 정렬
 
 # JWT (값은 프로파일/환경변수에서 주입. 여기 기본값은 로컬 개발용 placeholder)
 jwt:
