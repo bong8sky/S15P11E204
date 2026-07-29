@@ -28,6 +28,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class FollowService {
 
+    /** 목록 페이지 최대 크기. 과대/음수 size로 인한 전체 조회·DoS를 막기 위해 이 범위로 clamp한다. */
+    private static final int MAX_PAGE_SIZE = 100;
+
     private final FollowRedisRepository followRedis;
     private final FollowMapper followMapper;
 
@@ -63,13 +66,23 @@ public class FollowService {
     @Transactional(readOnly = true)
     public FollowListResponse followingList(long viewerId, long userId, Long cursor, int size) {
         ensureUserExists(userId);
-        return buildList(viewerId, followRedis.listFollowing(userId, cursor, size + 1), size);
+        int pageSize = normalizePageSize(size);
+        return buildList(viewerId, followRedis.listFollowing(userId, cursor, pageSize + 1), pageSize);
     }
 
     @Transactional(readOnly = true)
     public FollowListResponse followerList(long viewerId, long userId, Long cursor, int size) {
         ensureUserExists(userId);
-        return buildList(viewerId, followRedis.listFollowers(userId, cursor, size + 1), size);
+        int pageSize = normalizePageSize(size);
+        return buildList(viewerId, followRedis.listFollowers(userId, cursor, pageSize + 1), pageSize);
+    }
+
+    /** size를 [1, MAX_PAGE_SIZE]로 clamp. 음수/0 → 1, 과대값 → 상한. (pageSize+1 오버플로도 방지) */
+    private int normalizePageSize(int size) {
+        if (size < 1) {
+            return 1;
+        }
+        return Math.min(size, MAX_PAGE_SIZE);
     }
 
     /**
