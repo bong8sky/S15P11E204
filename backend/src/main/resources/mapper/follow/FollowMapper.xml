@@ -33,4 +33,18 @@
         WHERE follower_id = #{followerId} AND following_id = #{followingId}
     </delete>
 
+    <!-- 캐시 미스 복구: userId의 팔로잉(following_id)+시각 (ZSET user:following:{userId} 재적재용) -->
+    <select id="selectFollowingRows" resultType="com.helloworld.domain.follow.domain.FollowRelationRow">
+        SELECT following_id AS user_id, created_at
+        FROM follows
+        WHERE follower_id = #{followerId}
+    </select>
+
+    <!-- 캐시 미스 복구: userId의 팔로워(follower_id)+시각 (ZSET user:followers:{userId} 재적재용) -->
+    <select id="selectFollowerRows" resultType="com.helloworld.domain.follow.domain.FollowRelationRow">
+        SELECT follower_id AS user_id, created_at
+        FROM follows
+        WHERE following_id = #{followingId}
+    </select>
+
 </mapper>

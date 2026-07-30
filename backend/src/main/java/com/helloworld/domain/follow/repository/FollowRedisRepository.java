@@ -1,13 +1,17 @@
 package com.helloworld.domain.follow.repository;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.redis.core.DefaultTypedTuple;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Repository;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 팔로우 관계의 정본(Redis ZSET) 접근 컴포넌트.
@@ -66,6 +70,37 @@ public class FollowRedisRepository {
                 List.of(FOLLOWING_KEY + followerId, FOLLOWERS_KEY + followingId),
                 String.valueOf(followingId), String.valueOf(followerId));
         return toToggleResult(r);
+    }
+
+    /** user:following:{userId} 키 존재 여부. 캐시 미스(키 없음)와 진짜 0명(키 있고 ZCARD=0)을 구분한다. */
+    public boolean existsFollowing(long userId) {
+        return Boolean.TRUE.equals(redisTemplate.hasKey(FOLLOWING_KEY + userId));
+    }
+
+    /** user:followers:{userId} 키 존재 여부. */
+    public boolean existsFollowers(long userId) {
+        return Boolean.TRUE.equals(redisTemplate.hasKey(FOLLOWERS_KEY + userId));
+    }
+
+    /** 캐시 미스 복구: DB에서 읽은 (id, score) 목록으로 user:following:{userId} ZSET을 재적재한다. */
+    public void warmFollowing(long userId, List<ScoredMember> members) {
+        warm(FOLLOWING_KEY + userId, members);
+    }
+
+    /** 캐시 미스 복구: user:followers:{userId} ZSET을 재적재한다. */
+    public void warmFollowers(long userId, List<ScoredMember> members) {
+        warm(FOLLOWERS_KEY + userId, members);
+    }
+
+    private void warm(String key, List<ScoredMember> members) {
+        if (members.isEmpty()) {
+            return; // 빈 세트는 Redis에 키를 만들 수 없다(ZSET은 원소 0개면 키 미존재) → DB에 관계가 없다는 뜻
+        }
+        Set<ZSetOperations.TypedTuple<String>> tuples = new HashSet<>();
+        for (ScoredMember m : members) {
+            tuples.add(new DefaultTypedTuple<>(String.valueOf(m.id()), (double) m.score()));
+        }
+        redisTemplate.opsForZSet().add(key, tuples);
     }
 
     public long countFollowing(long userId) {

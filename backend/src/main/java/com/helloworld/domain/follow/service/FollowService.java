@@ -1,5 +1,6 @@
 package com.helloworld.domain.follow.service;
 
+import com.helloworld.domain.follow.domain.FollowRelationRow;
 import com.helloworld.domain.follow.domain.FollowUserRow;
 import com.helloworld.domain.follow.dto.response.FollowCountResponse;
 import com.helloworld.domain.follow.dto.response.FollowListResponse;
@@ -47,6 +48,10 @@ public class FollowService {
             throw new BusinessException(ErrorCode.CANNOT_FOLLOW_SELF);
         }
         ensureUserExists(followingId);
+        // 키가 유실된 상태에서 토글하면 ZADD가 원소 1개짜리 세트를 새로 만들어 기존 관계가 정본에서 사라진다.
+        // 토글 전에 두 키를 DB에서 복구해 정본 손상을 막는다.
+        ensureFollowingWarm(followerId);
+        ensureFollowersWarm(followingId);
         long occurredAt = System.currentTimeMillis();
         ToggleResult result = followRedis.follow(followerId, followingId, occurredAt);
         // 실제 상태 변화(신규 팔로우)일 때만 RDB 반영 이벤트 발행 (멱등 재요청은 불필요한 발행/DB no-op 방지)
@@ -59,6 +64,9 @@ public class FollowService {
     /** 언팔로우 (멱등: 이미 아니어도 에러 없이 현재 상태 반환) */
     public FollowToggleResponse unfollow(long followerId, long followingId) {
         ensureUserExists(followingId);
+        // 언팔로우도 동일: 복구 없이 ZREM하면 미로드 세트에 대해 잘못된 follower_count(ZCARD)를 반환할 수 있다.
+        ensureFollowingWarm(followerId);
+        ensureFollowersWarm(followingId);
         long occurredAt = System.currentTimeMillis();
         ToggleResult result = followRedis.unfollow(followerId, followingId);
         // 실제 관계가 있던 경우에만 삭제 이벤트 발행
@@ -76,6 +84,8 @@ public class FollowService {
     @Transactional(readOnly = true)
     public FollowToggleResponse followStatus(long viewerId, long targetId) {
         ensureUserExists(targetId);
+        ensureFollowingWarm(viewerId);   // is_following(ZSCORE) 판단용
+        ensureFollowersWarm(targetId);   // follower_count(ZCARD)용
         boolean isFollowing = followRedis.isFollowing(viewerId, targetId);
         long followerCount = followRedis.countFollowers(targetId);
         return FollowToggleResponse.of(isFollowing, followerCount);
@@ -97,18 +107,22 @@ public class FollowService {
     @Transactional(readOnly = true)
     public FollowCountResponse followingCount(long userId) {
         ensureUserExists(userId);
+        ensureFollowingWarm(userId);
         return FollowCountResponse.following(followRedis.countFollowing(userId));
     }
 
     @Transactional(readOnly = true)
     public FollowCountResponse followerCount(long userId) {
         ensureUserExists(userId);
+        ensureFollowersWarm(userId);
         return FollowCountResponse.follower(followRedis.countFollowers(userId));
     }
 
     @Transactional(readOnly = true)
     public FollowListResponse followingList(long viewerId, long userId, Long cursor, int size) {
         ensureUserExists(userId);
+        ensureFollowingWarm(userId);      // 목록 출처
+        ensureFollowingWarm(viewerId);    // 각 항목 is_following 판단용
         int pageSize = normalizePageSize(size);
         return buildList(viewerId, followRedis.listFollowing(userId, cursor, pageSize + 1), pageSize);
     }
@@ -116,6 +130,8 @@ public class FollowService {
     @Transactional(readOnly = true)
     public FollowListResponse followerList(long viewerId, long userId, Long cursor, int size) {
         ensureUserExists(userId);
+        ensureFollowersWarm(userId);      // 목록 출처
+        ensureFollowingWarm(viewerId);    // 각 항목 is_following 판단용
         int pageSize = normalizePageSize(size);
         return buildList(viewerId, followRedis.listFollowers(userId, cursor, pageSize + 1), pageSize);
     }
@@ -163,5 +179,38 @@ public class FollowService {
         if (!followMapper.existsUser(userId)) {
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
+    }
+
+    /**
+     * user:following:{userId} 키가 없으면(=캐시 미스) DB follows에서 읽어 ZSET을 복구한다.
+     * 키가 있으면(진짜 0명 포함) 아무것도 하지 않는다. 관계가 0건이면 키를 만들 수 없어 매 호출 시
+     * 가벼운 재조회가 발생하지만(설계서 3장 허용), 관계가 있으면 첫 미스에서 복구 후 이후 히트한다.
+     */
+    private void ensureFollowingWarm(long userId) {
+        if (followRedis.existsFollowing(userId)) {
+            return;
+        }
+        followRedis.warmFollowing(userId, toScored(followMapper.selectFollowingRows(userId)));
+    }
+
+    /** user:followers:{userId} 키가 없으면 DB에서 읽어 ZSET을 복구한다. (ensureFollowingWarm의 팔로워 버전) */
+    private void ensureFollowersWarm(long userId) {
+        if (followRedis.existsFollowers(userId)) {
+            return;
+        }
+        followRedis.warmFollowers(userId, toScored(followMapper.selectFollowerRows(userId)));
+    }
+
+    /**
+     * DB 행(FollowRelationRow)을 ZSET 원소(ScoredMember)로 변환.
+     * score(epoch ms)는 팔로우 시각을 저장할 때와 동일한 방식(systemDefault)으로 환산해 정확히 round-trip시킨다.
+     * (follows.created_at은 DATETIME(초 단위)이라 밀리초는 절삭 — 커서 동점 후속 과제 참고)
+     */
+    private List<ScoredMember> toScored(List<FollowRelationRow> rows) {
+        return rows.stream()
+                .map(r -> new ScoredMember(
+                        r.getUserId(),
+                        r.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()))
+                .toList();
     }
 }

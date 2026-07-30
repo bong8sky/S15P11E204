@@ -1,5 +1,6 @@
 package com.helloworld.domain.follow.mapper;
 
+import com.helloworld.domain.follow.domain.FollowRelationRow;
 import com.helloworld.domain.follow.domain.FollowUserRow;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -29,4 +30,10 @@ public interface FollowMapper {
     /** 팔로우 관계 삭제 (hard delete). 없으면 0행(멱등) */
     int deleteFollow(@Param("followerId") long followerId,
                      @Param("followingId") long followingId);
+
+    /** 캐시 미스 복구용: userId가 팔로우하는 대상(following_id)+시각 목록 (user:following:{userId} 복구) */
+    List<FollowRelationRow> selectFollowingRows(@Param("followerId") long followerId);
+
+    /** 캐시 미스 복구용: userId를 팔로우하는 사람(follower_id)+시각 목록 (user:followers:{userId} 복구) */
+    List<FollowRelationRow> selectFollowerRows(@Param("followingId") long followingId);
 }
