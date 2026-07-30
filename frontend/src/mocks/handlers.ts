@@ -1,4 +1,4 @@
-import { delay, http, HttpResponse } from 'msw'
+import { delay, http, HttpResponse, passthrough } from 'msw'
 import type { PostCreateRequest } from '@/features/feed/types'
 
 /**
@@ -132,6 +132,132 @@ const ANALYSIS_BY_REPO: Record<string, typeof DEFAULT_ANALYSIS> = {
   },
 }
 
+// ── profile: 프로필 설정 저장·조회 (백엔드 미구현 — msw 목 대상 임시 계약) ──
+// GET /api/users/:userId는 이 목이 저장한 프로필만 흉내내고, 그 외(실제 가입된
+// 다른 사용자)는 passthrough로 실서버에 그대로 넘긴다 — 안 그러면 팔로우 목록 등에서
+// 보이는 진짜 사용자들까지 이 목이 가짜로 답해버린다.
+interface MockProfile {
+  user_id: number
+  nickname: string | null
+  introduce: string | null
+  profile_image_url: string | null
+}
+
+// 프로필·팔로우 관계는 sessionStorage에 백업해뒀다가 모듈 로드 시 복원한다.
+// 새로고침(주소창 직접 입력 포함)해도 안 날아가게 하려는 것 — 페이지 이동마다
+// 9001~9003처럼 링크가 없는 테스트 유저에게 가려면 주소창 입력이 불가피해서
+// 순수 메모리 저장(Map)만으로는 "여러 명 팔로우 → 목록 확인"이 안 됐다.
+// 탭을 닫으면(세션 종료) 사라지는 건 유지 — 그때는 다시 처음부터 시작.
+function loadJSON<T>(key: string, fallback: T): T {
+  try {
+    const raw = sessionStorage.getItem(key)
+    return raw ? (JSON.parse(raw) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+const PROFILES_STORAGE_KEY = 'msw:mockProfiles'
+const FOLLOW_GRAPH_STORAGE_KEY = 'msw:mockFollowGraph'
+
+const mockProfiles = new Map<number, MockProfile>(
+  loadJSON<[number, MockProfile][]>(PROFILES_STORAGE_KEY, []),
+)
+
+function saveProfiles() {
+  sessionStorage.setItem(PROFILES_STORAGE_KEY, JSON.stringify([...mockProfiles.entries()]))
+}
+
+// 팔로우 목록 UI(한줄소개·아바타 클릭·빈 상태 등) 확인용 목 전용 유저.
+// 실제 가입 계정(권영민 등)과 안 섞이게 9000번대로 분리 — 이 ID로 팔로우하면
+// GET /api/users/:userId도 이 목이 답해서(위 mockProfiles), 실서버로 안 새어나간다.
+// sessionStorage에 이미 저장된 값이 있으면(직접 수정해봤다면) 그걸 우선한다.
+if (!mockProfiles.has(9001)) {
+  mockProfiles.set(9001, {
+    user_id: 9001,
+    nickname: '테스트유저1',
+    introduce: '프론트엔드 개발자입니다. 잘 부탁드려요!',
+    profile_image_url: null,
+  })
+}
+if (!mockProfiles.has(9002)) {
+  mockProfiles.set(9002, {
+    user_id: 9002,
+    nickname: '테스트유저2',
+    introduce: null,
+    profile_image_url: null,
+  })
+}
+if (!mockProfiles.has(9003)) {
+  mockProfiles.set(9003, {
+    user_id: 9003,
+    nickname: null, // 닉네임 미설정 계정도 팔로우 목록에 섞일 수 있다 — 그 케이스 재현.
+    introduce: null,
+    profile_image_url: null,
+  })
+}
+saveProfiles()
+
+/** Authorization 헤더의 JWT에서 sub(=user_id)를 꺼낸다. 실서버가 발급한 진짜 토큰을 읽기만 한다. */
+function getViewerId(request: Request): number | null {
+  const auth = request.headers.get('Authorization')
+  if (!auth?.startsWith('Bearer ')) return null
+  try {
+    const base64Url = auth.slice('Bearer '.length).split('.')[1]
+    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')
+    const { sub } = JSON.parse(atob(padded)) as { sub?: string }
+    return sub ? Number(sub) : null
+  } catch {
+    return null
+  }
+}
+
+// ── follow: 팔로우/언팔로우·수·목록 (백엔드 미구현 — msw 목 대상 임시 계약) ──
+// followerId -> 그가 팔로우하는 사람들의 id 집합. mockProfiles와 같은 이유로 sessionStorage에 백업.
+const mockFollowGraph = new Map<number, Set<number>>(
+  loadJSON<[number, number[]][]>(FOLLOW_GRAPH_STORAGE_KEY, []).map(
+    ([id, list]) => [id, new Set(list)],
+  ),
+)
+
+function saveFollowGraph() {
+  const entries = [...mockFollowGraph.entries()].map(([id, set]) => [id, [...set]])
+  sessionStorage.setItem(FOLLOW_GRAPH_STORAGE_KEY, JSON.stringify(entries))
+}
+
+function followingSetOf(userId: number): Set<number> {
+  let set = mockFollowGraph.get(userId)
+  if (!set) {
+    set = new Set()
+    mockFollowGraph.set(userId, set)
+  }
+  return set
+}
+
+function isFollowingMock(followerId: number, targetId: number): boolean {
+  return mockFollowGraph.get(followerId)?.has(targetId) ?? false
+}
+
+function followerCountOf(userId: number): number {
+  let count = 0
+  for (const set of mockFollowGraph.values()) {
+    if (set.has(userId)) count += 1
+  }
+  return count
+}
+
+/** id로 목 유저 정보를 찾되, 없으면(실제 백엔드 계정 등) 자리표시용 닉네임을 만들어준다. */
+function mockUserSummary(userId: number) {
+  const profile = mockProfiles.get(userId)
+  return {
+    user_id: userId,
+    nickname: profile?.nickname ?? `유저${userId}`,
+    introduce: profile?.introduce ?? null,
+    profile_image_url: profile?.profile_image_url ?? null,
+  }
+}
+
 export const handlers = [
   http.get('/api/github/repos', async () => {
     await delay(400)
@@ -189,6 +315,151 @@ export const handlers = [
     const file = uploadedFiles.get(params.fileId as string)
     if (!file) return new HttpResponse(null, { status: 404 })
     return new HttpResponse(file, { headers: { 'Content-Type': file.type } })
+  }),
+
+  // ── 프로필 설정 저장 ──
+  http.post('/api/profiles', async ({ request }) => {
+    await delay(400)
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        {
+          status: 'ERROR',
+          code: 'AUTH_001',
+          message: '인증 정보가 유효하지 않거나 만료되었습니다.',
+        },
+        { status: 401 },
+      )
+    }
+    const body = (await request.json()) as {
+      nickname?: string
+      introduce?: string
+      profile_image_url?: string
+    } | null
+    // 명세상 부분 갱신 — 안 보낸 필드는 기존 값을 유지한다.
+    const existing = mockProfiles.get(viewerId)
+    mockProfiles.set(viewerId, {
+      user_id: viewerId,
+      nickname: body?.nickname ?? existing?.nickname ?? null,
+      introduce: body?.introduce ?? existing?.introduce ?? null,
+      profile_image_url: body?.profile_image_url ?? existing?.profile_image_url ?? null,
+    })
+    saveProfiles()
+    return HttpResponse.json(
+      {
+        status: 'SUCCESS',
+        message: '프로필이 저장되었습니다.',
+        data: { user_id: viewerId },
+      },
+      { status: 201 },
+    )
+  }),
+
+  // ── 회원 단건 조회 — 이 목이 만든 프로필만 답하고, 나머지는 실서버로 통과 ──
+  http.get('/api/users/:userId', ({ params }) => {
+    const userId = Number(params.userId)
+    const profile = mockProfiles.get(userId)
+    if (!profile) return passthrough()
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청에 성공하였습니다.',
+      data: profile,
+    })
+  }),
+
+  // ── 팔로우/언팔로우 ──
+  http.post('/api/users/:userId/follow', ({ request, params }) => {
+    const viewerId = getViewerId(request)
+    const targetId = Number(params.userId)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    if (viewerId === targetId) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'CANNOT_FOLLOW_SELF', message: '자기 자신은 팔로우할 수 없습니다.' },
+        { status: 400 },
+      )
+    }
+    followingSetOf(viewerId).add(targetId)
+    saveFollowGraph()
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청이 처리되었습니다.',
+      data: { is_following: true, follower_count: followerCountOf(targetId) },
+    })
+  }),
+
+  http.delete('/api/users/:userId/follow', ({ request, params }) => {
+    const viewerId = getViewerId(request)
+    const targetId = Number(params.userId)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    followingSetOf(viewerId).delete(targetId)
+    saveFollowGraph()
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청이 처리되었습니다.',
+      data: { is_following: false, follower_count: followerCountOf(targetId) },
+    })
+  }),
+
+  http.get('/api/users/:userId/followers/count', ({ params }) => {
+    const userId = Number(params.userId)
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청이 처리되었습니다.',
+      data: { follower_count: followerCountOf(userId) },
+    })
+  }),
+
+  http.get('/api/users/:userId/following/count', ({ params }) => {
+    const userId = Number(params.userId)
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청이 처리되었습니다.',
+      data: { following_count: followingSetOf(userId).size },
+    })
+  }),
+
+  // 페이징(cursor)은 재현하지 않는다 — 이 목의 목적은 목록 UI(한줄소개·아바타
+  // 링크·빈 상태) 확인이지 무한 스크롤 자체는 이미 실서버 명세 기준으로 검증됨.
+  http.get('/api/users/:userId/following', ({ request, params }) => {
+    const userId = Number(params.userId)
+    const viewerId = getViewerId(request) ?? -1
+    const ids = [...followingSetOf(userId)]
+    const content = ids.map((id) => ({
+      ...mockUserSummary(id),
+      is_following: isFollowingMock(viewerId, id),
+    }))
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청이 처리되었습니다.',
+      data: { content, next_cursor: null, has_next: false },
+    })
+  }),
+
+  http.get('/api/users/:userId/followers', ({ request, params }) => {
+    const userId = Number(params.userId)
+    const viewerId = getViewerId(request) ?? -1
+    const followerIds = [...mockFollowGraph.entries()]
+      .filter(([, following]) => following.has(userId))
+      .map(([followerId]) => followerId)
+    const content = followerIds.map((id) => ({
+      ...mockUserSummary(id),
+      is_following: isFollowingMock(viewerId, id),
+    }))
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청이 처리되었습니다.',
+      data: { content, next_cursor: null, has_next: false },
+    })
   }),
 
   // ── 게시물 생성 ──

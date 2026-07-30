@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import axios from 'axios'
-import { useCreateProfile } from '../hooks'
+import { uploadFile } from '@/api/files'
+import { useCreateProfile, useUserProfile } from '../hooks'
+import { useAuthStore } from '@/stores/useAuthStore'
 import { getErrorMessage } from '@/api/errors'
 import type { ApiErrorResponse } from '@/api/types'
 
@@ -10,31 +12,93 @@ const MAX_NICKNAME_LENGTH = 30
 const MAX_INTRODUCE_LENGTH = 255
 
 /**
- * 프로필 설정(생성) 폼.
+ * 프로필 설정(생성·수정 겸용) 폼.
+ *
+ * 항상 "내" 프로필만 다룬다 — 회원가입 직후 온보딩과 ProfilePage의 "프로필 수정"
+ * 버튼 둘 다 이 화면을 쓴다. 진입 시 현재 값(닉네임·한줄소개·이미지)을 불러와 채워둔다.
  *
  * POST /api/profiles는 명세상 모든 필드가 선택(빈 JSON도 허용)이지만,
- * 이 화면은 회원가입 직후 온보딩이라 닉네임만 프론트에서 필수로 강제한다.
- * 프로필 이미지·관심 태그는 업로드 API·태그 조회 API가 아직 없어 이번 라운드는 제외.
+ * 프론트에서는 닉네임만 필수로 강제한다. 관심 태그는 태그 조회 API가 아직 없어 제외.
+ *
+ * 프로필 이미지는 파일을 골라둬도 즉시 업로드하지 않는다 — "완료" 눌러 저장을
+ * 확정하는 시점에만 업로드한다(게시물 작성 모달과 같은 패턴, Orphan File 방지).
  */
 function ProfileSettingsForm() {
+  const myUserId = useAuthStore((state) => state.userId)
+  const { data: profile } = useUserProfile(myUserId ?? undefined)
+
   const [nickname, setNickname] = useState('')
   const [introduce, setIntroduce] = useState('')
+  const [imageFile, setImageFile] = useState<File | null>(null)
+  const [newImagePreviewUrl, setNewImagePreviewUrl] = useState<string | null>(null)
+  const [existingImageUrl, setExistingImageUrl] = useState<string | null>(null)
   const [nicknameError, setNicknameError] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
+  const [isUploading, setIsUploading] = useState(false)
   const navigate = useNavigate()
   const { mutate, isPending } = useCreateProfile()
+
+  // 프로필이 로딩되면 현재 값으로 폼을 딱 한 번만 채운다. 매번 반영하면, 저장 중
+  // 백그라운드 refetch가 편집 중이던 입력을 덮어써버릴 수 있다.
+  const hasInitialized = useRef(false)
+  useEffect(() => {
+    if (hasInitialized.current || !profile) return
+    hasInitialized.current = true
+    setNickname(profile.nickname ?? '')
+    setIntroduce(profile.introduce ?? '')
+    setExistingImageUrl(profile.profile_image_url)
+  }, [profile])
+
+  // 미리보기용 blob URL은 다음 파일 선택 시·언마운트 시 반드시 해제한다.
+  useEffect(() => {
+    return () => {
+      if (newImagePreviewUrl) URL.revokeObjectURL(newImagePreviewUrl)
+    }
+  }, [newImagePreviewUrl])
+
+  // 새로 고른 파일이 있으면 그 미리보기를, 없으면 기존에 저장돼 있던 이미지를 보여준다.
+  const displayedImageUrl = newImagePreviewUrl ?? existingImageUrl
 
   const canSubmit =
     nickname.trim().length > 0 &&
     nickname.length <= MAX_NICKNAME_LENGTH &&
     introduce.length <= MAX_INTRODUCE_LENGTH
 
-  function handleSubmit(e: React.FormEvent) {
+  function handleImageChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null
+    setImageFile(file)
+    setNewImagePreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev)
+      return file ? URL.createObjectURL(file) : null
+    })
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setErrorMessage('')
     setNicknameError('')
+
+    let profileImageUrl: string | undefined
+    if (imageFile) {
+      setIsUploading(true)
+      try {
+        profileImageUrl = await uploadFile(imageFile)
+      } catch (error) {
+        setErrorMessage(getErrorMessage(error, '이미지 업로드에 실패했습니다.'))
+        return
+      } finally {
+        setIsUploading(false)
+      }
+    }
+    // 새로 고른 파일이 없으면 profile_image_url을 아예 안 보낸다 — 명세상
+    // 부분 갱신이라, 안 보낸 필드는 서버가 기존 값을 그대로 유지한다.
+
     mutate(
-      { nickname: nickname.trim(), introduce: introduce.trim() || undefined },
+      {
+        nickname: nickname.trim(),
+        introduce: introduce.trim() || undefined,
+        profile_image_url: profileImageUrl,
+      },
       {
         // 온보딩(최초 생성)·수정 둘 다 이 폼을 쓴다. 저장 후 내 프로필로 보내면
         // 방금 바뀐 내용을 바로 확인할 수 있다.
@@ -57,8 +121,37 @@ function ProfileSettingsForm() {
     )
   }
 
+  const isSubmitting = isUploading || isPending
+
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+      <div className="flex flex-col items-center gap-2">
+        {displayedImageUrl ? (
+          <img
+            src={displayedImageUrl}
+            alt="프로필 이미지 미리보기"
+            className="border-line h-20 w-20 rounded-full border object-cover"
+          />
+        ) : (
+          <div className="border-line bg-surface text-ink-subtle flex h-20 w-20 items-center justify-center rounded-full border text-xs">
+            사진 없음
+          </div>
+        )}
+        <label
+          htmlFor="profileImage"
+          className="border-line hover:bg-surface-muted cursor-pointer rounded-lg border px-3 py-1.5 text-xs"
+        >
+          이미지 선택
+        </label>
+        <input
+          id="profileImage"
+          type="file"
+          accept="image/*"
+          onChange={handleImageChange}
+          className="hidden"
+        />
+      </div>
+
       <div className="flex flex-col gap-1">
         <label htmlFor="nickname" className="text-ink-muted text-sm font-medium">
           닉네임:
@@ -100,10 +193,10 @@ function ProfileSettingsForm() {
 
       <button
         type="submit"
-        disabled={!canSubmit || isPending}
+        disabled={!canSubmit || isSubmitting}
         className="bg-brand hover:bg-brand-hover rounded-lg px-3 py-2 text-sm font-semibold text-white transition-colors disabled:opacity-50"
       >
-        {isPending ? '저장 중...' : '완료'}
+        {isUploading ? '이미지 업로드 중...' : isPending ? '저장 중...' : '완료'}
       </button>
     </form>
   )

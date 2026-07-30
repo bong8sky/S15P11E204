@@ -19,11 +19,14 @@ export interface ProfileResponse {
 /**
  * POST /api/profiles 요청.
  * 명세상 모든 필드가 선택이지만, 이번 라운드는 닉네임을 프론트에서 필수로 강제한다.
- * profile_image_url·interest_tag_ids는 업로드 API·태그 조회 API가 아직 없어 이번엔 제외.
+ * interest_tag_ids는 태그 조회 API가 아직 없어 이번에도 제외.
+ * profile_image_url은 문자열 URL만 받는다 — 실제 업로드(POST /api/files)로 먼저
+ * 받아온 URL을 여기 담아서 보낸다 (features/profile/components/ProfileSettingsForm 참고).
  */
 export interface CreateProfileRequest {
   nickname?: string
   introduce?: string
+  profile_image_url?: string
 }
 
 export interface CreateProfileResponse {
@@ -54,9 +57,12 @@ export interface FollowingCountResponse {
  * nickname은 ProfileResponse와 같은 이유로 null일 수 있다 — 프로필 설정을 안 마친
  * 계정도 누군가를 팔로우/팔로우당할 수 있어서, 목록에 그런 계정이 섞여 나올 수 있다.
  */
+// 주의: 실제 be-follow 브랜치의 FollowUserResponse.java엔 아직 introduce가 없다
+// (명세 PRF-004엔 "한줄소개(1줄 말줄임)" 노출이 있음) — 백엔드에 반영 필요, 팀에 전달할 것.
 export interface FollowUser {
   user_id: number
   nickname: string | null
+  introduce: string | null
   profile_image_url: string | null
   /** 뷰어(로그인 사용자) 기준 팔로우 여부. */
   is_following: boolean

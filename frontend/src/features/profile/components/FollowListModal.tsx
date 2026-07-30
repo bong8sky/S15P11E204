@@ -3,7 +3,12 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import Modal from '@/components/Modal'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
-import { useFollowerList, useFollowingList } from '../hooks'
+import {
+  useFollowerCount,
+  useFollowerList,
+  useFollowingCount,
+  useFollowingList,
+} from '../hooks'
 import FollowButton from './FollowButton'
 
 /**
@@ -24,6 +29,9 @@ export default function FollowListModal({ tab }: { tab: 'followers' | 'following
 
   const close = () => navigate(`/users/${rawUserId}`, { replace: true })
   const title = tab === 'followers' ? '팔로워' : '팔로잉'
+
+  const { data: followerCount } = useFollowerCount(userId)
+  const { data: followingCount } = useFollowingCount(userId)
 
   const followingQuery = useFollowingList(tab === 'following' ? userId : undefined)
   const followerQuery = useFollowerList(tab === 'followers' ? userId : undefined)
@@ -52,7 +60,7 @@ export default function FollowListModal({ tab }: { tab: 'followers' | 'following
               : 'text-ink-muted hover:text-ink pb-2 text-sm'
           }
         >
-          팔로워
+          팔로워 {followerCount ?? 0}
         </Link>
         <Link
           to={`/users/${rawUserId}/following`}
@@ -63,7 +71,7 @@ export default function FollowListModal({ tab }: { tab: 'followers' | 'following
               : 'text-ink-muted hover:text-ink pb-2 text-sm'
           }
         >
-          팔로잉
+          팔로잉 {followingCount ?? 0}
         </Link>
       </div>
 
@@ -78,24 +86,31 @@ export default function FollowListModal({ tab }: { tab: 'followers' | 'following
 
         {users.map((user) => (
           <div key={user.user_id} className="flex items-center gap-3 py-2">
-            {user.profile_image_url ? (
-              <img
-                src={user.profile_image_url}
-                alt={user.nickname ?? '프로필 이미지'}
-                className="h-10 w-10 rounded-full object-cover"
-              />
-            ) : (
-              <div className="border-line bg-surface-muted text-ink-muted flex h-10 w-10 items-center justify-center rounded-full border text-sm font-semibold">
-                {(user.nickname ?? '?').charAt(0)}
-              </div>
-            )}
-            <Link
-              to={`/users/${user.user_id}`}
-              onClick={close}
-              className="text-ink flex-1 text-sm font-medium hover:underline"
-            >
-              {user.nickname ?? '닉네임 미설정'}
+            <Link to={`/users/${user.user_id}`} onClick={close} className="shrink-0">
+              {user.profile_image_url ? (
+                <img
+                  src={user.profile_image_url}
+                  alt={user.nickname ?? '프로필 이미지'}
+                  className="h-10 w-10 rounded-full object-cover"
+                />
+              ) : (
+                <div className="border-line bg-surface-muted text-ink-muted flex h-10 w-10 items-center justify-center rounded-full border text-sm font-semibold">
+                  {(user.nickname ?? '?').charAt(0)}
+                </div>
+              )}
             </Link>
+            <div className="min-w-0 flex-1">
+              <Link
+                to={`/users/${user.user_id}`}
+                onClick={close}
+                className="text-ink block text-sm font-medium hover:underline"
+              >
+                {user.nickname ?? '닉네임 미설정'}
+              </Link>
+              {user.introduce && (
+                <p className="text-ink-muted truncate text-xs">{user.introduce}</p>
+              )}
+            </div>
             {myUserId !== user.user_id && (
               <FollowButton
                 userId={user.user_id}
