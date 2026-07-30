@@ -1,7 +1,12 @@
-import { Outlet, useParams } from 'react-router-dom'
+import { Link, Outlet, useParams } from 'react-router-dom'
 import PageStub from '@/components/PageStub'
 import { useAuthStore } from '@/stores/useAuthStore'
-import { useUserProfile } from '@/features/profile/hooks'
+import {
+  useFollowerCount,
+  useFollowingCount,
+  useUserProfile,
+} from '@/features/profile/hooks'
+import FollowButton from '@/features/profile/components/FollowButton'
 
 /**
  * 프로필 (정보 + 게시글 3열 그리드).
@@ -10,8 +15,8 @@ import { useUserProfile } from '@/features/profile/hooks'
  * 아니면 '팔로우/언팔로우' 버튼을 노출한다. 사이드바 '프로필'은 /users/me로 보내고,
  * 여기서 'me'를 로그인한 내 user_id로 해석한다.
  *
- * 기본 정보(닉네임·프로필 이미지·이메일)까지만 구현 상태. 게시글 그리드·팔로우 수·
- * GitHub 연동은 아직 PageStub으로 남겨뒀다.
+ * 기본 정보(닉네임·프로필 이미지·이메일·한줄소개)·팔로워/팔로잉 수·팔로우 토글까지 구현.
+ * 게시글 그리드·GitHub 연동은 아직 PageStub으로 남겨뒀다.
  *
  * <Outlet />은 팔로워/팔로잉 목록 모달 자리다. 이 페이지가 마운트된 채로 모달만 얹힌다.
  */
@@ -19,8 +24,11 @@ export default function ProfilePage() {
   const { userId: rawUserId } = useParams()
   const myUserId = useAuthStore((state) => state.userId)
   const userId = rawUserId === 'me' ? (myUserId ?? undefined) : Number(rawUserId)
+  const isOwnProfile = myUserId !== null && userId === myUserId
 
   const { data: profile, isPending, isError } = useUserProfile(userId)
+  const { data: followerCount } = useFollowerCount(userId)
+  const { data: followingCount } = useFollowingCount(userId)
 
   return (
     <>
@@ -51,7 +59,33 @@ export default function ProfilePage() {
                 {profile.email && (
                   <p className="text-ink-muted text-sm">{profile.email}</p>
                 )}
+                <div className="text-ink-muted mt-1 flex gap-3 text-sm">
+                  <Link to={`/users/${rawUserId}/followers`} className="hover:underline">
+                    팔로워 {followerCount ?? 0}
+                  </Link>
+                  <Link to={`/users/${rawUserId}/following`} className="hover:underline">
+                    팔로잉 {followingCount ?? 0}
+                  </Link>
+                </div>
               </div>
+
+              {isOwnProfile ? (
+                <Link
+                  to="/settings/profile"
+                  className="border-line hover:bg-surface-muted ml-auto rounded-lg border px-3 py-2 text-sm whitespace-nowrap"
+                >
+                  프로필 수정
+                </Link>
+              ) : (
+                userId !== undefined && (
+                  <div className="ml-auto">
+                    <FollowButton
+                      userId={userId}
+                      initialIsFollowing={profile.is_following ?? false}
+                    />
+                  </div>
+                )
+              )}
             </div>
 
             {profile.introduce && (
@@ -66,8 +100,6 @@ export default function ProfilePage() {
         route="/users/:userId"
         apis={[
           'GET /api/users/{user_id}/posts  (그리드)',
-          'GET /api/users/{user_id}/followers/count',
-          'GET /api/users/{user_id}/following/count',
           'GET /api/github  (기술스택·잔디)',
         ]}
         note="레벨 게이지·업적 배지·잔디 그래프는 '존재 확정, 배치 미정'. 게시글 0건이면 빈 공간."

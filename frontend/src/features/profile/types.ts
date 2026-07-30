@@ -12,6 +12,8 @@ export interface ProfileResponse {
   nickname: string | null
   profile_image_url: string | null
   introduce: string | null
+  /** 뷰어(로그인 사용자) 기준 팔로우 여부. 본인 프로필 조회 시엔 서버가 아예 안 내려준다. */
+  is_following: boolean | null
 }
 
 /**
@@ -26,4 +28,46 @@ export interface CreateProfileRequest {
 
 export interface CreateProfileResponse {
   user_id: number
+}
+
+/**
+ * POST/DELETE /api/users/{user_id}/follow 의 data.
+ * 팔로우/언팔로우 둘 다 "그 상태로 확정"하는 멱등 토글이라, 현재 상태를 물어보는 게 아니다.
+ */
+export interface FollowToggleResponse {
+  is_following: boolean
+  follower_count: number
+}
+
+/** GET /api/users/{user_id}/followers/count 의 data. */
+export interface FollowerCountResponse {
+  follower_count: number
+}
+
+/** GET /api/users/{user_id}/following/count 의 data. */
+export interface FollowingCountResponse {
+  following_count: number
+}
+
+/**
+ * GET /api/users/{user_id}/followers 또는 /following 목록의 항목 하나.
+ * nickname은 ProfileResponse와 같은 이유로 null일 수 있다 — 프로필 설정을 안 마친
+ * 계정도 누군가를 팔로우/팔로우당할 수 있어서, 목록에 그런 계정이 섞여 나올 수 있다.
+ */
+export interface FollowUser {
+  user_id: number
+  nickname: string | null
+  profile_image_url: string | null
+  /** 뷰어(로그인 사용자) 기준 팔로우 여부. */
+  is_following: boolean
+}
+
+/**
+ * GET /api/users/{user_id}/followers, /following 의 data.
+ * next_cursor는 마지막 항목의 팔로우 시각(epoch ms) — 다음 페이지 요청 시 cursor로 그대로 보낸다.
+ */
+export interface FollowListResponse {
+  content: FollowUser[]
+  next_cursor: number | null
+  has_next: boolean
 }

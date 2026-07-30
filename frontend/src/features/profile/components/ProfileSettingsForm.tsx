@@ -36,7 +36,9 @@ function ProfileSettingsForm() {
     mutate(
       { nickname: nickname.trim(), introduce: introduce.trim() || undefined },
       {
-        onSuccess: () => navigate('/', { replace: true }),
+        // 온보딩(최초 생성)·수정 둘 다 이 폼을 쓴다. 저장 후 내 프로필로 보내면
+        // 방금 바뀐 내용을 바로 확인할 수 있다.
+        onSuccess: () => navigate('/users/me', { replace: true }),
         onError: (error) => {
           // 닉네임 중복은 저장 시도 시점에만 알 수 있다 (사전 확인 API 없음).
           const isDuplicateNickname =
