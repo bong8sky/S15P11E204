@@ -76,8 +76,7 @@ public class FollowService {
     @Transactional(readOnly = true)
     public FollowToggleResponse followStatus(long viewerId, long targetId) {
         ensureUserExists(targetId);
-        boolean isFollowing = followRedis.isFollowing(viewerId, List.of(targetId))
-                .stream().findFirst().orElse(false);
+        boolean isFollowing = followRedis.isFollowing(viewerId, targetId);
         long followerCount = followRedis.countFollowers(targetId);
         return FollowToggleResponse.of(isFollowing, followerCount);
     }

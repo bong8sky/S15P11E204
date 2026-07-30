@@ -101,6 +101,13 @@ public class FollowRedisRepository {
         return result;
     }
 
+    /** 뷰어(viewerId)가 target 한 명을 팔로우 중인지 (ZSCORE not null) */
+    public boolean isFollowing(long viewerId, long targetId) {
+        Double score = redisTemplate.opsForZSet()
+                .score(FOLLOWING_KEY + viewerId, String.valueOf(targetId));
+        return score != null;
+    }
+
     /** 뷰어(viewerId)가 targetIds 각각을 팔로우하는지 (입력 순서와 동일한 순서로 반환) */
     public List<Boolean> isFollowing(long viewerId, List<Long> targetIds) {
         Object[] args = targetIds.stream().map(String::valueOf).toArray();
