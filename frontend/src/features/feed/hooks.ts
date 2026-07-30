@@ -1,6 +1,40 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { analyzeProject, createPost, getGithubRepos, uploadFile } from './api'
-import type { PostCreateRequest } from './types'
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
+import type { InfiniteData } from '@tanstack/react-query'
+import {
+  analyzeProject,
+  createPost,
+  getGithubRepos,
+  getPostComments,
+  getPostLikes,
+  getPosts,
+  toggleLike,
+  uploadFile,
+} from './api'
+import type { FeedResponse, PostCreateRequest, PostSummary, PostType } from './types'
+
+/** 피드 무한 스크롤 페이지 크기 (명세: 피드 10). */
+const FEED_PAGE_SIZE = 10
+/** 댓글 페이지 크기 (명세: 댓글 5). */
+const COMMENT_PAGE_SIZE = 5
+/** 좋아요 목록 페이지 크기 — 명세에 없어 댓글(5)과 같게 맞춤. */
+const LIKE_PAGE_SIZE = 5
+
+/** 메인 피드 무한 스크롤. postType이 없으면 전체. */
+export function useFeed(postType?: PostType) {
+  return useInfiniteQuery({
+    queryKey: ['posts', 'feed', postType ?? 'ALL'],
+    queryFn: ({ pageParam }) =>
+      getPosts({ cursor: pageParam, size: FEED_PAGE_SIZE, post_type: postType }),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (lastPage) =>
+      lastPage.has_next ? (lastPage.next_cursor ?? undefined) : undefined,
+  })
+}
 
 /** 업로드할 파일 하나. 이미 업로드에 성공했다면 uploadedUrl이 있다. */
 export interface UploadTarget {
@@ -23,11 +57,14 @@ export interface SubmitPostInput {
  * 게시물 제출 — 파일 업로드부터 생성까지 한 뮤테이션.
  * 게시 확정 시에만 업로드한다 (시퀀스의 Orphan File 방지 흐름). 업로드 성공분은
  * onUploaded로 즉시 기록되므로, createPost가 실패해도 재시도에서 재업로드하지 않는다.
- * 피드 목록 쿼리가 아직 없어 무효화할 대상이 없다. 피드 조회가 생기면
- * onSuccess에서 invalidateQueries로 목록을 갱신한다.
  */
 export function useSubmitPost() {
+  const queryClient = useQueryClient()
   return useMutation({
+    // 게시 성공 시 피드 목록을 무효화해 새 글이 최상단에 보이게 한다.
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['posts', 'feed'] })
+    },
     mutationFn: async ({ base, thumbnail, images, onUploaded }: SubmitPostInput) => {
       const uploadOnce = async (target: UploadTarget) => {
         if (target.uploadedUrl) return target.uploadedUrl
@@ -41,6 +78,87 @@ export function useSubmitPost() {
       if (images) request.image_urls = await Promise.all(images.map((i) => uploadOnce(i)))
       return createPost(request)
     },
+  })
+}
+
+/** 캐시된 모든 피드 페이지에서 해당 게시물만 patch로 갱신한 사본을 만든다. */
+function patchFeedPost(
+  data: InfiniteData<FeedResponse> | undefined,
+  postId: number,
+  patch: (post: PostSummary) => Partial<PostSummary>,
+) {
+  if (!data) return data
+  return {
+    ...data,
+    pages: data.pages.map((page) => ({
+      ...page,
+      posts: page.posts.map((post) =>
+        post.post_id === postId ? { ...post, ...patch(post) } : post,
+      ),
+    })),
+  }
+}
+
+/**
+ * 좋아요 토글 — 낙관적 업데이트 (명세 확정 UX: 응답 전 즉시 반영, 실패 시 롤백).
+ * 모든 탭의 피드 캐시(['posts','feed',*])를 함께 고친다 — 같은 글이 전체 탭과
+ * 타입 탭 양쪽에 캐시돼 있을 수 있기 때문.
+ */
+export function useToggleLike() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: toggleLike,
+    onMutate: async (postId) => {
+      // 진행 중인 refetch가 낙관적 반영을 옛 서버 값으로 덮지 않게 멈춘다.
+      await queryClient.cancelQueries({ queryKey: ['posts', 'feed'] })
+      const previous = queryClient.getQueriesData<InfiniteData<FeedResponse>>({
+        queryKey: ['posts', 'feed'],
+      })
+      queryClient.setQueriesData<InfiniteData<FeedResponse>>(
+        { queryKey: ['posts', 'feed'] },
+        (old) =>
+          patchFeedPost(old, postId, (post) => ({
+            is_liked: !post.is_liked,
+            like_count: post.like_count + (post.is_liked ? -1 : 1),
+          })),
+      )
+      return { previous }
+    },
+    onError: (_error, _postId, context) => {
+      for (const [queryKey, data] of context?.previous ?? [])
+        queryClient.setQueryData(queryKey, data)
+    },
+    // 성공하면 서버가 계산한 최종 값으로 맞춘다 (다른 사용자의 좋아요와 경합 대비).
+    onSuccess: (data, postId) => {
+      queryClient.setQueriesData<InfiniteData<FeedResponse>>(
+        { queryKey: ['posts', 'feed'] },
+        (old) => patchFeedPost(old, postId, () => data),
+      )
+    },
+  })
+}
+
+/** 좋아요 목록 모달이 열려 있는 동안만 마운트되므로, 마운트 = 조회 시작이다. */
+export function usePostLikes(postId: number) {
+  return useInfiniteQuery({
+    queryKey: ['posts', 'likes', postId],
+    queryFn: ({ pageParam }) =>
+      getPostLikes(postId, { cursor: pageParam, size: LIKE_PAGE_SIZE }),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (lastPage) =>
+      lastPage.has_next ? (lastPage.next_cursor ?? undefined) : undefined,
+  })
+}
+
+/** 댓글 목록 모달이 열려 있는 동안만 마운트되므로, 마운트 = 조회 시작이다. */
+export function usePostComments(postId: number) {
+  return useInfiniteQuery({
+    queryKey: ['posts', 'comments', postId],
+    queryFn: ({ pageParam }) =>
+      getPostComments(postId, { cursor: pageParam, size: COMMENT_PAGE_SIZE }),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (lastPage) =>
+      lastPage.has_next ? (lastPage.next_cursor ?? undefined) : undefined,
   })
 }
 

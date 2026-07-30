@@ -1,5 +1,10 @@
 import { delay, http, HttpResponse } from 'msw'
-import type { PostCreateRequest } from '@/features/feed/types'
+import type {
+  PostAuthor,
+  PostComment,
+  PostCreateRequest,
+  PostSummary,
+} from '@/features/feed/types'
 
 /**
  * msw 핸들러 — 개발/테스트 전용, 프로덕션 번들 제외 (main.tsx의 DEV 가드).
@@ -14,6 +19,215 @@ import type { PostCreateRequest } from '@/features/feed/types'
 const uploadedFiles = new Map<string, File>()
 
 let nextPostId = 1000
+
+// ── 피드 시드 데이터 ─────────────────────────────
+// 이미지는 외부 placeholder(picsum)를 쓴다 — 목 전용 데이터라 앱 코드와 무관하고,
+// 오프라인에서는 이미지만 안 뜰 뿐 피드는 동작한다.
+
+const MOCK_USERS = [
+  { user_id: 101, nickname: '김싸피', profile_image_url: 'https://picsum.photos/seed/u101/80' },
+  { user_id: 102, nickname: 'devHana', profile_image_url: null },
+  { user_id: 103, nickname: '백엔드꿈나무', profile_image_url: 'https://picsum.photos/seed/u103/80' },
+  { user_id: 104, nickname: 'jun.dev', profile_image_url: null },
+]
+
+/** 목 모드에서 글을 쓰면 이 계정으로 저장된다 — 실제 로그인 사용자 정보는 목이 알 수 없다. */
+const MOCK_ME = { user_id: 999, nickname: '나', profile_image_url: null }
+
+const SEED_POSTS: PostSummary[] = [
+  {
+    post_id: 26,
+    post_type: 'PROJECT',
+    author: MOCK_USERS[0],
+    content:
+      '# Hello World\n\n개발자 SNS를 만들고 있습니다. 피드·채팅·알림까지 실시간으로 붙일 예정이에요. React 19 + Spring Boot 3 조합입니다.',
+    thumbnail_url: 'https://picsum.photos/seed/post26/600/338',
+    image_urls: [],
+    tech_stacks: ['React', 'TypeScript', 'Spring Boot', 'MySQL', 'Redis'],
+    like_count: 24,
+    comment_count: 6,
+    is_liked: true,
+    created_at: '2026-07-29T09:30:00Z',
+  },
+  {
+    post_id: 25,
+    post_type: 'CARD_NEWS',
+    author: MOCK_USERS[1],
+    content:
+      'HTTP 상태 코드, 이것만 알면 됩니다. 401과 403의 차이, 301과 302의 차이를 카드 3장으로 정리했어요.',
+    thumbnail_url: null,
+    image_urls: [
+      'https://picsum.photos/seed/post25a/600/600',
+      'https://picsum.photos/seed/post25b/600/600',
+      'https://picsum.photos/seed/post25c/600/600',
+    ],
+    tech_stacks: ['HTTP', '네트워크'],
+    like_count: 41,
+    comment_count: 9,
+    is_liked: false,
+    created_at: '2026-07-28T21:10:00Z',
+  },
+  {
+    post_id: 24,
+    post_type: 'PROJECT',
+    author: MOCK_USERS[2],
+    content:
+      '# Chat Server PoC\n\nSTOMP 기반 실시간 채팅 서버 개념 검증을 끝냈습니다. CONNECT → SUBSCRIBE → SEND 흐름과 heart-beat 처리까지 확인했어요.',
+    thumbnail_url: null,
+    image_urls: [],
+    tech_stacks: ['Java', 'Spring Boot', 'WebSocket', 'STOMP'],
+    like_count: 13,
+    comment_count: 3,
+    is_liked: false,
+    created_at: '2026-07-28T08:45:00Z',
+  },
+  {
+    post_id: 23,
+    post_type: 'CARD_NEWS',
+    author: MOCK_USERS[3],
+    content: 'TanStack Query v5에서 달라진 점을 정리했습니다. onSuccess 콜백 제거가 핵심이에요.',
+    thumbnail_url: null,
+    image_urls: [
+      'https://picsum.photos/seed/post23a/600/600',
+      'https://picsum.photos/seed/post23b/600/600',
+    ],
+    tech_stacks: ['React', 'TanStack Query'],
+    like_count: 18,
+    comment_count: 5,
+    is_liked: false,
+    created_at: '2026-07-27T19:20:00Z',
+  },
+  {
+    post_id: 22,
+    post_type: 'PROJECT',
+    author: MOCK_USERS[1],
+    content:
+      '# Portfolio\n\nNext.js로 포트폴리오 사이트를 새로 만들었습니다. Vercel 배포까지 완료. 라이브 데모 링크 달아뒀어요.',
+    thumbnail_url: 'https://picsum.photos/seed/post22/600/338',
+    image_urls: [],
+    tech_stacks: ['Next.js', 'TypeScript', 'Tailwind CSS'],
+    like_count: 32,
+    comment_count: 7,
+    is_liked: true,
+    created_at: '2026-07-26T14:00:00Z',
+  },
+  {
+    post_id: 21,
+    post_type: 'PROJECT',
+    author: MOCK_USERS[0],
+    content:
+      '알고리즘 스터디 저장소를 공개합니다. 백준·프로그래머스 풀이를 주 2회 올리고 있어요. 같이 하실 분 댓글 주세요!',
+    thumbnail_url: null,
+    image_urls: [],
+    tech_stacks: ['Python'],
+    like_count: 9,
+    comment_count: 11,
+    is_liked: false,
+    created_at: '2026-07-25T22:30:00Z',
+  },
+]
+
+const FILLER_TEMPLATES: Pick<PostSummary, 'post_type' | 'content' | 'tech_stacks'>[] = [
+  {
+    post_type: 'PROJECT',
+    content: '사이드 프로젝트 진행 중입니다. 리팩터링하면서 배운 점을 정리해 올릴 예정이에요.',
+    tech_stacks: ['React', 'TypeScript'],
+  },
+  {
+    post_type: 'CARD_NEWS',
+    content: '자주 쓰는 git 명령어를 카드로 정리했습니다. rebase와 merge의 차이도 다뤄요.',
+    tech_stacks: ['Git'],
+  },
+  {
+    post_type: 'PROJECT',
+    content: 'Spring Boot로 만든 토이 프로젝트입니다. 계층형 아키텍처 연습용. 피드백 환영합니다!',
+    tech_stacks: ['Java', 'Spring Boot'],
+  },
+]
+
+/** 무한 스크롤 확인용 필러 — 결정적으로 생성한다 (항상 같은 목록). post_id 1~18. */
+const FILLER_POSTS: PostSummary[] = Array.from({ length: 18 }, (_, index) => {
+  const id = index + 1
+  const template = FILLER_TEMPLATES[id % FILLER_TEMPLATES.length]
+  return {
+    ...template,
+    post_id: id,
+    author: MOCK_USERS[id % MOCK_USERS.length],
+    thumbnail_url:
+      template.post_type === 'PROJECT' && id % 2 === 0
+        ? `https://picsum.photos/seed/post${id}/600/338`
+        : null,
+    image_urls:
+      template.post_type === 'CARD_NEWS'
+        ? [
+            `https://picsum.photos/seed/post${id}a/600/600`,
+            `https://picsum.photos/seed/post${id}b/600/600`,
+          ]
+        : [],
+    like_count: (id * 7) % 40,
+    comment_count: (id * 3) % 12,
+    is_liked: id % 5 === 0,
+    created_at: `2026-07-${String(id).padStart(2, '0')}T12:00:00Z`,
+  }
+})
+
+/** 피드 목 저장소 — 게시물 생성 목이 여기에 추가해서, 방금 게시한 글이 피드 최상단에 보인다. */
+const mockPosts: PostSummary[] = [...SEED_POSTS, ...FILLER_POSTS]
+
+// ── 좋아요·댓글 시드 생성기 — post_id 기반 결정적 생성 (새로고침해도 같은 목록) ──
+
+const LIKER_NICKNAMES = [
+  '코딩하는곰',
+  '새벽커밋러',
+  '타입좋아',
+  '리액트덕후',
+  '머지컨플릭트',
+  '논블로킹',
+  '캐시미스',
+  '오프바이원',
+]
+
+/** post_id·순번으로 좋아요 누른 가짜 사용자를 만든다. user_id는 시드 사용자와 안 겹치는 대역. */
+function likerOf(postId: number, index: number): PostAuthor {
+  const base = LIKER_NICKNAMES[(postId + index) % LIKER_NICKNAMES.length]
+  return {
+    user_id: 10_000 + postId * 100 + index,
+    // 목록이 닉네임 풀보다 길면 순번을 붙여 중복을 피한다.
+    nickname: index >= LIKER_NICKNAMES.length ? `${base}${index}` : base,
+    profile_image_url:
+      (postId + index) % 3 === 0
+        ? `https://picsum.photos/seed/liker${postId}-${index}/80`
+        : null,
+  }
+}
+
+const COMMENT_TEMPLATES = [
+  '우와 대단해요! 저도 해보고 싶네요.',
+  '기술 스택 선정 이유가 궁금합니다.',
+  '배포 링크 들어가봤는데 잘 되네요 👍',
+  '저장소 구경하고 갑니다. 스타 눌렀어요.',
+  'README 정리가 깔끔하네요.',
+  '다음 편도 기대할게요!',
+]
+
+/** comment_count만큼 결정적으로 생성해 캐시한다 — 페이지네이션이 요청 간에 흔들리지 않게. */
+const commentsCache = new Map<number, PostComment[]>()
+
+function commentsOf(post: PostSummary): PostComment[] {
+  const cached = commentsCache.get(post.post_id)
+  if (cached) return cached
+  const baseTime = new Date(post.created_at).getTime()
+  const comments = Array.from({ length: post.comment_count }, (_, index) => ({
+    // 게시물별 대역을 나눠 comment_id가 겹치지 않게 한다.
+    comment_id: post.post_id * 1000 + index + 1,
+    author: MOCK_USERS[(post.post_id + index) % MOCK_USERS.length],
+    content: COMMENT_TEMPLATES[(post.post_id + index) % COMMENT_TEMPLATES.length],
+    // 게시 시각 이후 1시간 간격 — 순번이 클수록(=comment_id가 클수록) 최신.
+    created_at: new Date(baseTime + (index + 1) * 3_600_000).toISOString(),
+  }))
+  commentsCache.set(post.post_id, comments)
+  return comments
+}
 
 // ── github: 연동 계정의 저장소 목록 ─────────────────────────────
 
@@ -133,6 +347,113 @@ const ANALYSIS_BY_REPO: Record<string, typeof DEFAULT_ANALYSIS> = {
 }
 
 export const handlers = [
+  // ── 피드 목록 — post_id 내림차순, cursor(마지막 post_id)보다 작은 것부터 size개 ──
+  http.get('/api/posts', async ({ request }) => {
+    await delay(400)
+    const url = new URL(request.url)
+    const cursor = Number(url.searchParams.get('cursor')) || null
+    const sizeParam = Number(url.searchParams.get('size'))
+    const size = sizeParam > 0 ? Math.min(sizeParam, 50) : 10
+    const postType = url.searchParams.get('post_type')
+
+    const filtered = [...mockPosts]
+      .sort((a, b) => b.post_id - a.post_id)
+      .filter((post) => !postType || post.post_type === postType)
+      .filter((post) => cursor === null || post.post_id < cursor)
+
+    const posts = filtered.slice(0, size)
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '피드 조회 성공',
+      data: {
+        posts,
+        next_cursor: posts.length > 0 ? posts[posts.length - 1].post_id : null,
+        has_next: filtered.length > size,
+      },
+    })
+  }),
+
+  // ── 좋아요 토글 — 목 상태를 실제로 뒤집는다 (낙관적 업데이트의 서버 확정값 역할) ──
+  http.post('/api/posts/:postId/like', async ({ params }) => {
+    await delay(250)
+    const post = mockPosts.find((p) => p.post_id === Number(params.postId))
+    if (!post) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'POST_NOT_FOUND', message: '게시물을 찾을 수 없습니다.' },
+        { status: 404 },
+      )
+    }
+    post.is_liked = !post.is_liked
+    post.like_count += post.is_liked ? 1 : -1
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: post.is_liked ? '좋아요를 눌렀습니다.' : '좋아요를 취소했습니다.',
+      data: { is_liked: post.is_liked, like_count: post.like_count },
+    })
+  }),
+
+  // ── 좋아요 사용자 목록 — 오프셋 커서 (cursor = 지금까지 받은 개수) ──
+  http.get('/api/posts/:postId/likes', async ({ params, request }) => {
+    await delay(300)
+    const post = mockPosts.find((p) => p.post_id === Number(params.postId))
+    if (!post) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'POST_NOT_FOUND', message: '게시물을 찾을 수 없습니다.' },
+        { status: 404 },
+      )
+    }
+    const url = new URL(request.url)
+    const offset = Number(url.searchParams.get('cursor')) || 0
+    const sizeParam = Number(url.searchParams.get('size'))
+    const size = sizeParam > 0 ? Math.min(sizeParam, 50) : 20
+    // 내가 눌렀으면 맨 앞에 나, 나머지는 결정적 가짜 사용자로 like_count를 채운다.
+    const othersCount = Math.max(post.like_count - (post.is_liked ? 1 : 0), 0)
+    const allUsers = [
+      ...(post.is_liked ? [MOCK_ME] : []),
+      ...Array.from({ length: othersCount }, (_, i) => likerOf(post.post_id, i)),
+    ]
+    const users = allUsers.slice(offset, offset + size)
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '좋아요 목록 조회 성공',
+      data: {
+        users,
+        next_cursor: offset + users.length,
+        has_next: offset + users.length < allUsers.length,
+      },
+    })
+  }),
+
+  // ── 댓글 목록 — comment_id 내림차순(최신순), 피드와 같은 id 커서 ──
+  http.get('/api/posts/:postId/comments', async ({ params, request }) => {
+    await delay(300)
+    const post = mockPosts.find((p) => p.post_id === Number(params.postId))
+    if (!post) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'POST_NOT_FOUND', message: '게시물을 찾을 수 없습니다.' },
+        { status: 404 },
+      )
+    }
+    const url = new URL(request.url)
+    const cursor = Number(url.searchParams.get('cursor')) || null
+    const sizeParam = Number(url.searchParams.get('size'))
+    const size = sizeParam > 0 ? Math.min(sizeParam, 50) : 5
+    const filtered = [...commentsOf(post)]
+      .sort((a, b) => b.comment_id - a.comment_id)
+      .filter((comment) => cursor === null || comment.comment_id < cursor)
+    const comments = filtered.slice(0, size)
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '댓글 조회 성공',
+      data: {
+        comments,
+        next_cursor:
+          comments.length > 0 ? comments[comments.length - 1].comment_id : null,
+        has_next: filtered.length > size,
+      },
+    })
+  }),
+
   http.get('/api/github/repos', async () => {
     await delay(400)
     return HttpResponse.json({
@@ -227,6 +548,20 @@ export const handlers = [
       )
     }
     nextPostId += 1
+    // 피드 목 저장소에도 넣는다 — 방금 게시한 글이 피드 최상단에 보이게.
+    mockPosts.unshift({
+      post_id: nextPostId,
+      post_type: body.post_type,
+      author: MOCK_ME,
+      content: body.content,
+      thumbnail_url: body.thumbnail_url ?? null,
+      image_urls: body.image_urls ?? [],
+      tech_stacks: tags,
+      like_count: 0,
+      comment_count: 0,
+      is_liked: false,
+      created_at: new Date().toISOString(),
+    })
     return HttpResponse.json(
       {
         status: 'SUCCESS',

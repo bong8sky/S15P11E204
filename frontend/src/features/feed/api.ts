@@ -3,9 +3,14 @@ import type { ApiResponse } from '@/api/types'
 import type {
   AnalyzeProjectRequest,
   AnalyzeProjectResponse,
+  FeedResponse,
   GithubReposResponse,
+  PostCommentsResponse,
   PostCreateRequest,
   PostCreateResponse,
+  PostLikesResponse,
+  PostType,
+  ToggleLikeResponse,
   UploadFileResponse,
 } from './types'
 
@@ -21,7 +26,19 @@ export async function createPost(request: PostCreateRequest) {
   return data.data
 }
 
-// ── 아래 3개는 백엔드 미구현 — msw 목(src/mocks/handlers.ts) 대상 임시 계약 ──
+// ── 아래는 백엔드 미구현 — msw 목(src/mocks/handlers.ts) 대상 임시 계약 ──
+
+/** 피드 목록 — post_id 내림차순 커서 페이지네이션. post_type을 주면 해당 타입만. */
+export async function getPosts(params: {
+  cursor?: number
+  size: number
+  post_type?: PostType
+}) {
+  const { data } = await apiClient.get<ApiResponse<FeedResponse>>('/api/posts', {
+    params,
+  })
+  return data.data
+}
 
 /** 연동된 GitHub 계정의 저장소 목록. */
 export async function getGithubRepos() {
@@ -35,6 +52,38 @@ export async function analyzeProject(request: AnalyzeProjectRequest) {
   const { data } = await apiClient.post<ApiResponse<AnalyzeProjectResponse>>(
     '/api/posts/analyze',
     request,
+  )
+  return data.data
+}
+
+/** 좋아요 토글 — 서버가 토글 후 최종 상태를 돌려준다 (누름/해제 판단은 서버 몫). */
+export async function toggleLike(postId: number) {
+  const { data } = await apiClient.post<ApiResponse<ToggleLikeResponse>>(
+    `/api/posts/${postId}/like`,
+  )
+  return data.data
+}
+
+/** 좋아요 누른 사용자 목록 — 커서 페이지네이션. */
+export async function getPostLikes(
+  postId: number,
+  params: { cursor?: number; size: number },
+) {
+  const { data } = await apiClient.get<ApiResponse<PostLikesResponse>>(
+    `/api/posts/${postId}/likes`,
+    { params },
+  )
+  return data.data
+}
+
+/** 댓글 목록 — comment_id 내림차순(최신순) 커서 페이지네이션. */
+export async function getPostComments(
+  postId: number,
+  params: { cursor?: number; size: number },
+) {
+  const { data } = await apiClient.get<ApiResponse<PostCommentsResponse>>(
+    `/api/posts/${postId}/comments`,
+    { params },
   )
   return data.data
 }
