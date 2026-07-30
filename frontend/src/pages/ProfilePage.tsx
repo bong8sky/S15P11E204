@@ -1,30 +1,126 @@
-import { Outlet, useParams } from 'react-router-dom'
+import { Link, Outlet, useParams } from 'react-router-dom'
 import PageStub from '@/components/PageStub'
+import { useAuthStore } from '@/stores/useAuthStore'
+import {
+  useFollowerCount,
+  useFollowingCount,
+  useUserPosts,
+  useUserProfile,
+} from '@/features/profile/hooks'
+import FollowButton from '@/features/profile/components/FollowButton'
+import GithubSummary from '@/features/profile/components/GithubSummary'
 
 /**
- * 프로필 (정보 + 게시글 3열 그리드).
+ * 프로필 (정보 + 기술스택·잔디 + 게시글 3열 그리드).
  *
  * 내 프로필과 타인 프로필이 같은 라우트를 쓴다 — userId가 내 ID면 '프로필 편집',
- * 아니면 '팔로우/언팔로우' 버튼을 노출한다. 사이드바 '프로필'은 /users/me로 보낸다.
+ * 아니면 '팔로우/언팔로우' 버튼을 노출한다. 사이드바 '프로필'은 /users/me로 보내고,
+ * 여기서 'me'를 로그인한 내 user_id로 해석한다.
  *
  * <Outlet />은 팔로워/팔로잉 목록 모달 자리다. 이 페이지가 마운트된 채로 모달만 얹힌다.
  */
 export default function ProfilePage() {
-  const { userId } = useParams()
+  const { userId: rawUserId } = useParams()
+  const myUserId = useAuthStore((state) => state.userId)
+  const userId = rawUserId === 'me' ? (myUserId ?? undefined) : Number(rawUserId)
+  const isOwnProfile = myUserId !== null && userId === myUserId
+
+  const { data: profile, isPending, isError } = useUserProfile(userId)
+  const { data: followerCount } = useFollowerCount(userId)
+  const { data: followingCount } = useFollowingCount(userId)
+  const { data: postsData } = useUserPosts(userId)
+  const posts = postsData?.content ?? []
 
   return (
     <>
+      <div className="mx-auto max-w-2xl p-8">
+        {isPending && <p className="text-ink-muted text-sm">불러오는 중...</p>}
+        {isError && (
+          <p className="text-ink-muted text-sm">프로필을 불러오지 못했습니다.</p>
+        )}
+
+        {profile && (
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-4">
+              {profile.profile_image_url ? (
+                <img
+                  src={profile.profile_image_url}
+                  alt={profile.nickname ?? '프로필 이미지'}
+                  className="border-line h-16 w-16 rounded-full border object-cover"
+                />
+              ) : (
+                <div className="border-line bg-surface text-ink-muted flex h-16 w-16 items-center justify-center rounded-full border text-xl font-semibold">
+                  {(profile.nickname ?? profile.email ?? '?').charAt(0)}
+                </div>
+              )}
+              <div>
+                <p className="text-ink text-lg font-bold">
+                  {profile.nickname ?? '닉네임 미설정'}
+                </p>
+                {profile.email && (
+                  <p className="text-ink-muted text-sm">{profile.email}</p>
+                )}
+                <div className="text-ink-muted mt-1 flex gap-3 text-sm">
+                  <Link to={`/users/${rawUserId}/followers`} className="hover:underline">
+                    팔로워 {followerCount ?? 0}
+                  </Link>
+                  <Link to={`/users/${rawUserId}/following`} className="hover:underline">
+                    팔로잉 {followingCount ?? 0}
+                  </Link>
+                </div>
+              </div>
+
+              {isOwnProfile ? (
+                <Link
+                  to="/settings/profile"
+                  className="border-line hover:bg-surface-muted ml-auto rounded-lg border px-3 py-2 text-sm whitespace-nowrap"
+                >
+                  프로필 수정
+                </Link>
+              ) : (
+                userId !== undefined && (
+                  <div className="ml-auto">
+                    <FollowButton userId={userId} />
+                  </div>
+                )
+              )}
+            </div>
+
+            {profile.introduce && (
+              <p className="text-ink text-sm">{profile.introduce}</p>
+            )}
+
+            {userId !== undefined && <GithubSummary userId={userId} />}
+
+            {posts.length > 0 && (
+              <div className="mt-4 grid grid-cols-3 gap-1">
+                {posts.map((post) => (
+                  <Link
+                    key={post.post_id}
+                    to={`/posts/${post.post_id}`}
+                    className="bg-surface-muted aspect-square overflow-hidden"
+                  >
+                    {post.thumbnail_url ? (
+                      <img
+                        src={post.thumbnail_url}
+                        alt=""
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="border-line h-full w-full border" />
+                    )}
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
       <PageStub
-        title={`프로필 (${userId})`}
+        title="프로필 (나머지)"
         route="/users/:userId"
-        apis={[
-          'GET /api/users/{user_id}',
-          'GET /api/users/{user_id}/posts  (그리드)',
-          'GET /api/users/{user_id}/followers/count',
-          'GET /api/users/{user_id}/following/count',
-          'GET /api/github  (기술스택·잔디)',
-        ]}
-        note="레벨 게이지·업적 배지·잔디 그래프는 '존재 확정, 배치 미정'. 게시글 0건이면 빈 공간."
+        note="레벨 게이지·업적 배지는 '존재 확정, 배치 미정'이라 아직 미구현."
       />
       <Outlet />
     </>

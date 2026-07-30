@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { analyzeProject, createPost, getGithubRepos, uploadFile } from './api'
+import { uploadFile } from '@/api/files'
+import { analyzeProject, createPost, getGithubRepos } from './api'
 import type { PostCreateRequest } from './types'
 
 /** 업로드할 파일 하나. 이미 업로드에 성공했다면 uploadedUrl이 있다. */

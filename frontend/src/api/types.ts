@@ -10,3 +10,8 @@ export interface ApiErrorResponse {
   code: string
   message: string
 }
+
+/** POST /api/files 의 data. feed(게시물 이미지)·profile(프로필 이미지) 둘 다 쓰는 공용 계약. */
+export interface UploadFileResponse {
+  file_url: string
+}
