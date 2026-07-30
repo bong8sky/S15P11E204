@@ -4,19 +4,18 @@ import { useAuthStore } from '@/stores/useAuthStore'
 import {
   useFollowerCount,
   useFollowingCount,
+  useUserPosts,
   useUserProfile,
 } from '@/features/profile/hooks'
 import FollowButton from '@/features/profile/components/FollowButton'
+import GithubSummary from '@/features/profile/components/GithubSummary'
 
 /**
- * 프로필 (정보 + 게시글 3열 그리드).
+ * 프로필 (정보 + 기술스택·잔디 + 게시글 3열 그리드).
  *
  * 내 프로필과 타인 프로필이 같은 라우트를 쓴다 — userId가 내 ID면 '프로필 편집',
  * 아니면 '팔로우/언팔로우' 버튼을 노출한다. 사이드바 '프로필'은 /users/me로 보내고,
  * 여기서 'me'를 로그인한 내 user_id로 해석한다.
- *
- * 기본 정보(닉네임·프로필 이미지·이메일·한줄소개)·팔로워/팔로잉 수·팔로우 토글까지 구현.
- * 게시글 그리드·GitHub 연동은 아직 PageStub으로 남겨뒀다.
  *
  * <Outlet />은 팔로워/팔로잉 목록 모달 자리다. 이 페이지가 마운트된 채로 모달만 얹힌다.
  */
@@ -29,6 +28,8 @@ export default function ProfilePage() {
   const { data: profile, isPending, isError } = useUserProfile(userId)
   const { data: followerCount } = useFollowerCount(userId)
   const { data: followingCount } = useFollowingCount(userId)
+  const { data: postsData } = useUserPosts(userId)
+  const posts = postsData?.content ?? []
 
   return (
     <>
@@ -79,10 +80,7 @@ export default function ProfilePage() {
               ) : (
                 userId !== undefined && (
                   <div className="ml-auto">
-                    <FollowButton
-                      userId={userId}
-                      initialIsFollowing={profile.is_following ?? false}
-                    />
+                    <FollowButton userId={userId} />
                   </div>
                 )
               )}
@@ -91,6 +89,30 @@ export default function ProfilePage() {
             {profile.introduce && (
               <p className="text-ink text-sm">{profile.introduce}</p>
             )}
+
+            {userId !== undefined && <GithubSummary userId={userId} />}
+
+            {posts.length > 0 && (
+              <div className="mt-4 grid grid-cols-3 gap-1">
+                {posts.map((post) => (
+                  <Link
+                    key={post.post_id}
+                    to={`/posts/${post.post_id}`}
+                    className="bg-surface-muted aspect-square overflow-hidden"
+                  >
+                    {post.thumbnail_url ? (
+                      <img
+                        src={post.thumbnail_url}
+                        alt=""
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="border-line h-full w-full border" />
+                    )}
+                  </Link>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -98,11 +120,7 @@ export default function ProfilePage() {
       <PageStub
         title="프로필 (나머지)"
         route="/users/:userId"
-        apis={[
-          'GET /api/users/{user_id}/posts  (그리드)',
-          'GET /api/github  (기술스택·잔디)',
-        ]}
-        note="레벨 게이지·업적 배지·잔디 그래프는 '존재 확정, 배치 미정'. 게시글 0건이면 빈 공간."
+        note="레벨 게이지·업적 배지는 '존재 확정, 배치 미정'이라 아직 미구현."
       />
       <Outlet />
     </>

@@ -247,15 +247,123 @@ function followerCountOf(userId: number): number {
   return count
 }
 
-/** id로 목 유저 정보를 찾되, 없으면(실제 백엔드 계정 등) 자리표시용 닉네임을 만들어준다. */
-function mockUserSummary(userId: number) {
-  const profile = mockProfiles.get(userId)
-  return {
-    user_id: userId,
-    nickname: profile?.nickname ?? `유저${userId}`,
-    introduce: profile?.introduce ?? null,
-    profile_image_url: profile?.profile_image_url ?? null,
+/**
+ * id로 유저 정보를 찾는다. 이 목이 아는 계정(mockProfiles)이면 그대로 쓰고,
+ * 아니면(권영민 등 실제 가입 계정) GET /api/users/:id를 다시 불러서 진짜 닉네임을
+ * 가져온다 — 그 요청도 같은 msw 안에서 처리되므로, 우리가 모르는 id면 위
+ * '회원 단건 조회' 핸들러가 알아서 실서버로 passthrough한다.
+ * (이전엔 그냥 "유저{id}"로 지어냈는데, 실제 가입 계정을 팔로우하면 엉뚱한
+ * 이름으로 보이는 버그가 있었다.)
+ */
+async function resolveUserSummary(userId: number, authHeader: string | null) {
+  const cached = mockProfiles.get(userId)
+  if (cached) {
+    return {
+      user_id: userId,
+      nickname: cached.nickname,
+      introduce: cached.introduce,
+      profile_image_url: cached.profile_image_url,
+    }
   }
+  try {
+    const res = await fetch(`/api/users/${userId}`, {
+      headers: authHeader ? { Authorization: authHeader } : undefined,
+    })
+    if (res.ok) {
+      const json = (await res.json()) as { data?: Record<string, unknown> }
+      const data = json.data ?? {}
+      return {
+        user_id: userId,
+        nickname: (data.nickname as string | undefined) ?? null,
+        introduce: (data.introduce as string | undefined) ?? null,
+        profile_image_url: (data.profile_image_url as string | undefined) ?? null,
+      }
+    }
+  } catch {
+    // 네트워크 실패 등 — 아래 자리표시자로 대체한다.
+  }
+  return { user_id: userId, nickname: `유저${userId}`, introduce: null, profile_image_url: null }
+}
+
+// ── posts: 프로필 하단 게시글 그리드 (백엔드 미구현 — msw 목 대상 임시 계약) ──
+// 명세서에 이 API 문서가 따로 없어서, 팔로우 목록과 같은 형태(content/next_cursor/
+// has_next)로 맞췄다. 결정적(deterministic) 목 데이터라 같은 user_id는 새로고침해도
+// 항상 같은 개수·내용을 돌려준다 — 별도 저장소 없이도 일관되게 보인다.
+const THUMBNAIL_COLORS = ['#f87171', '#fb923c', '#facc15', '#4ade80', '#60a5fa', '#a78bfa']
+
+function placeholderThumbnail(seed: number): string {
+  const color = THUMBNAIL_COLORS[seed % THUMBNAIL_COLORS.length]
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="${color}"/></svg>`
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`
+}
+
+function mockPostsFor(userId: number) {
+  // 유저마다 게시글 개수가 다르게 보이도록 2~6개 사이에서 결정적으로 정한다.
+  const count = (userId % 5) + 2
+  return Array.from({ length: count }, (_, i) => {
+    const postId = userId * 100 + i
+    return {
+      post_id: postId,
+      // 3개 중 1개는 썸네일 없는 케이스(카드뉴스가 아닌 텍스트 위주 글 등)도 재현.
+      thumbnail_url: i % 3 === 0 ? null : placeholderThumbnail(postId),
+      post_type: i % 2 === 0 ? 'PROJECT' : 'CARD_NEWS',
+    }
+  })
+}
+
+// ── github: 프로필 기술스택·잔디 ──────────────────────────────────
+// 실제 명세는 GET /api/github(내 계정 전용, camelCase 응답)뿐이라 다른 사람 프로필에
+// 상시 노출하는 용도로는 못 쓴다. 그 공개 조회 엔드포인트가 스펙에 없는 걸 백엔드팀에
+// 보고할 때까지, 프론트는 GET /api/users/:userId/github로 임시 대체한다.
+// 응답 필드는 실제 스펙(githubLogin/lastSyncedAt/developerType/activitySummary/
+// techStacks[].{name,percentage})을 그대로 따르되, contributions(잔디 원본 데이터)는
+// 스펙에 없어서 프론트가 지어낸 필드다 — features/profile/types.ts 주석 참고.
+// 9003(닉네임 미설정 테스트 유저)은 GitHub 미연동 케이스도 겸해서, 실제 에러 코드와
+// 동일하게 404 GITHUB_NOT_CONNECTED로 응답한다.
+const GITHUB_NOT_CONNECTED_USER_IDS = new Set([9003])
+
+const TECH_STACK_POOL = [
+  'React', 'TypeScript', 'Vue', 'Java', 'Spring Boot',
+  'Python', 'Node.js', 'Go', 'MySQL', 'Redis', 'Docker', 'AWS',
+]
+
+const DEVELOPER_TYPE_POOL = ['꾸준 성장형', '몰입 스퍼트형', '균형 잡힌 협업형', '새벽형 사이드프로젝트러']
+
+function mockTechStacksFor(userId: number): { name: string; percentage: number }[] {
+  const count = (userId % 3) + 2
+  const names = Array.from(
+    { length: count },
+    (_, i) => TECH_STACK_POOL[(userId + i * 3) % TECH_STACK_POOL.length],
+  )
+  // 비율 합이 100이 되도록 앞에서부터 절반씩 채우고, 마지막 항목이 나머지를 가져간다.
+  const percentages: number[] = []
+  let remaining = 100
+  names.forEach((_, i) => {
+    if (i === names.length - 1) {
+      percentages.push(remaining)
+      return
+    }
+    const share = Math.round(remaining / 2)
+    percentages.push(share)
+    remaining -= share
+  })
+  return names.map((name, i) => ({ name, percentage: percentages[i] }))
+}
+
+// Math.random 대신 시드 기반으로 새로고침해도 같은 잔디가 나오게 한다.
+function seededCount(seed: number): number {
+  const x = Math.sin(seed) * 10000
+  return Math.floor((x - Math.floor(x)) * 11) // 0~10
+}
+
+function mockContributionsFor(userId: number) {
+  const days = 371 // GitHub 잔디와 동일하게 53주 x 7일
+  const today = new Date()
+  return Array.from({ length: days }, (_, i) => {
+    const date = new Date(today)
+    date.setDate(date.getDate() - (days - 1 - i))
+    return { date: date.toISOString().slice(0, 10), count: seededCount(userId * 1000 + i) }
+  })
 }
 
 export const handlers = [
@@ -410,6 +518,20 @@ export const handlers = [
     })
   }),
 
+  // 팔로우 상태 단건 조회 — ProfilePage의 FollowButton 초기 상태용.
+  http.get('/api/users/:userId/follow', ({ request, params }) => {
+    const viewerId = getViewerId(request) ?? -1
+    const targetId = Number(params.userId)
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청에 성공하였습니다.',
+      data: {
+        is_following: isFollowingMock(viewerId, targetId),
+        follower_count: followerCountOf(targetId),
+      },
+    })
+  }),
+
   http.get('/api/users/:userId/followers/count', ({ params }) => {
     const userId = Number(params.userId)
     return HttpResponse.json({
@@ -430,14 +552,17 @@ export const handlers = [
 
   // 페이징(cursor)은 재현하지 않는다 — 이 목의 목적은 목록 UI(한줄소개·아바타
   // 링크·빈 상태) 확인이지 무한 스크롤 자체는 이미 실서버 명세 기준으로 검증됨.
-  http.get('/api/users/:userId/following', ({ request, params }) => {
+  http.get('/api/users/:userId/following', async ({ request, params }) => {
     const userId = Number(params.userId)
     const viewerId = getViewerId(request) ?? -1
+    const authHeader = request.headers.get('Authorization')
     const ids = [...followingSetOf(userId)]
-    const content = ids.map((id) => ({
-      ...mockUserSummary(id),
-      is_following: isFollowingMock(viewerId, id),
-    }))
+    const content = await Promise.all(
+      ids.map(async (id) => ({
+        ...(await resolveUserSummary(id, authHeader)),
+        is_following: isFollowingMock(viewerId, id),
+      })),
+    )
     return HttpResponse.json({
       status: 'SUCCESS',
       message: '요청이 처리되었습니다.',
@@ -445,20 +570,62 @@ export const handlers = [
     })
   }),
 
-  http.get('/api/users/:userId/followers', ({ request, params }) => {
+  http.get('/api/users/:userId/followers', async ({ request, params }) => {
     const userId = Number(params.userId)
     const viewerId = getViewerId(request) ?? -1
+    const authHeader = request.headers.get('Authorization')
     const followerIds = [...mockFollowGraph.entries()]
       .filter(([, following]) => following.has(userId))
       .map(([followerId]) => followerId)
-    const content = followerIds.map((id) => ({
-      ...mockUserSummary(id),
-      is_following: isFollowingMock(viewerId, id),
-    }))
+    const content = await Promise.all(
+      followerIds.map(async (id) => ({
+        ...(await resolveUserSummary(id, authHeader)),
+        is_following: isFollowingMock(viewerId, id),
+      })),
+    )
     return HttpResponse.json({
       status: 'SUCCESS',
       message: '요청이 처리되었습니다.',
       data: { content, next_cursor: null, has_next: false },
+    })
+  }),
+
+  // ── 프로필 하단 게시글 그리드 ──
+  http.get('/api/users/:userId/posts', ({ params }) => {
+    const userId = Number(params.userId)
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청이 처리되었습니다.',
+      data: { content: mockPostsFor(userId), next_cursor: null, has_next: false },
+    })
+  }),
+
+  // ── 프로필 기술스택·잔디 ──
+  http.get('/api/users/:userId/github', ({ params }) => {
+    const userId = Number(params.userId)
+    if (GITHUB_NOT_CONNECTED_USER_IDS.has(userId)) {
+      return HttpResponse.json(
+        {
+          status: 'ERROR',
+          code: 'GITHUB_NOT_CONNECTED',
+          message: 'GitHub 계정이 연동되지 않았습니다.',
+        },
+        { status: 404 },
+      )
+    }
+    const now = new Date()
+    now.setHours(3, 0, 0, 0) // 실제 동기화 배치 시각(매일 새벽 3시)을 흉내낸다.
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청이 처리되었습니다.',
+      data: {
+        githubLogin: `mock-gh-${userId}`,
+        lastSyncedAt: now.toISOString().slice(0, 19),
+        developerType: DEVELOPER_TYPE_POOL[userId % DEVELOPER_TYPE_POOL.length],
+        activitySummary: '최근 3개월 동안 꾸준한 커밋과 프로젝트 활동을 유지하고 있습니다.',
+        techStacks: mockTechStacksFor(userId),
+        contributions: mockContributionsFor(userId),
+      },
     })
   }),
 

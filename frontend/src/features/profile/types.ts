@@ -5,6 +5,10 @@
  * (UserService.register — 닉네임은 별도 "프로필 생성" 단계에서 설정).
  * 백엔드가 default-property-inclusion: non_null이라 null 필드는 응답에서
  * 아예 빠지므로, 프론트에서는 필드가 없을 수 있다고 보고 optional로 둔다.
+ *
+ * is_following은 실제로는 이 응답에 없다(be-follow 실제 백엔드로 확인 완료) — 대신
+ * GET /api/users/{user_id}/follow(팔로우 상태 단건 조회)로 따로 받는다.
+ * FollowButton이 그 조회를 담당한다(components/FollowButton.tsx 참고).
  */
 export interface ProfileResponse {
   user_id: number
@@ -12,8 +16,6 @@ export interface ProfileResponse {
   nickname: string | null
   profile_image_url: string | null
   introduce: string | null
-  /** 뷰어(로그인 사용자) 기준 팔로우 여부. 본인 프로필 조회 시엔 서버가 아예 안 내려준다. */
-  is_following: boolean | null
 }
 
 /**
@@ -76,4 +78,56 @@ export interface FollowListResponse {
   content: FollowUser[]
   next_cursor: number | null
   has_next: boolean
+}
+
+/**
+ * GET /api/users/{user_id}/posts 목록의 항목 하나 (프로필 하단 3열 그리드).
+ * 이 API는 아직 명세 문서가 따로 없어 — 팔로우 목록과 같은 페이징 형태(content/
+ * next_cursor/has_next)로 임시 계약을 맞췄다. 백엔드 구현 시 팀과 확정할 것.
+ */
+export interface ProfilePost {
+  post_id: number
+  thumbnail_url: string | null
+  post_type: 'PROJECT' | 'CARD_NEWS'
+}
+
+export interface ProfilePostListResponse {
+  content: ProfilePost[]
+  next_cursor: number | null
+  has_next: boolean
+}
+
+/**
+ * GET /api/github 의 data — 실제 API 명세 기준.
+ * 이 API만 응답 필드가 camelCase다(프로젝트 관례는 snake_case). 임의로 변환하지 않고
+ * 스펙 그대로 받는다(CLAUDE.md 규칙: 임의 camelCase 변환 레이어 금지).
+ *
+ * 주의: 실제 스펙의 GET /api/github는 URL에 user_id가 없다 — JWT로 "나"만 조회하는
+ * API라 다른 사람의 GitHub 정보는 이 API로 가져올 방법이 없다. 그런데 프로필 화면은
+ * 다른 사람 프로필에서도 이 정보를 상시 노출해야 해서, 공개 조회용 엔드포인트가
+ * 스펙에 빠져 있다 — 백엔드팀에 보고 필요. 그 전까지 프론트는
+ * GET /api/users/{user_id}/github 로 임시 대체한다(features/profile/api.ts 참고).
+ *
+ * contributions(날짜별 커밋 수·잔디 그리드용)도 스펙 응답에 없는 필드다.
+ * 실제 일별 활동 데이터가 없어 프론트가 임시로 채워 넣은 것 — 백엔드가 관련 데이터를
+ * 내려주기 시작하면 이 필드를 실제 계약으로 교체해야 한다.
+ */
+export interface GithubTechStack {
+  name: string
+  percentage: number
+}
+
+export interface GithubContributionDay {
+  date: string
+  count: number
+}
+
+export interface UserGithubResponse {
+  githubLogin: string
+  lastSyncedAt: string
+  developerType: string
+  activitySummary: string
+  techStacks: GithubTechStack[]
+  /** 스펙에 없는 프론트 임시 필드 — 위 설명 참고. */
+  contributions: GithubContributionDay[]
 }

@@ -11,6 +11,9 @@ import {
   getFollowerList,
   getFollowingCount,
   getFollowingList,
+  getFollowStatus,
+  getUserGithub,
+  getUserPosts,
   getUserProfile,
   unfollowUser,
 } from './api'
@@ -58,35 +61,74 @@ export function useFollowingCount(userId: number | undefined) {
 }
 
 /**
- * 팔로우/언팔로우 토글.
+ * 팔로우 상태 단건 조회 (GET /api/users/{id}/follow).
+ * FollowButton이 호출하는 쪽에서 이미 아는 상태(목록 항목의 is_following)를 못 받았을
+ * 때만(enabled) 직접 조회한다 — 목록에서는 항목마다 이 쿼리가 또 나가지 않게 하기 위해서다.
+ */
+export function useFollowStatus(userId: number | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ['users', userId, 'follow', 'status'],
+    queryFn: () => getFollowStatus(userId!),
+    enabled: enabled && userId !== undefined,
+  })
+}
+
+/**
+ * 팔로우/언팔로우 토글. userId는 토글 대상(target)이고, 실행하는 사람(viewer)은
+ * useAuthStore에서 가져온다.
  *
- * 초기 팔로우 여부를 서버에서 알 방법이 아직 없어(GET /api/users/{id}가 is_following을
- * 안 줌), 버튼의 on/off 상태 자체는 호출하는 쪽(FollowButton)이 로컬 state로 들고
- * false로 시작한다. 여기서는 그 토글 액션과, 화면에 보이는 팔로워 수만 낙관적으로
- * 갱신한다 (CLAUDE.md: 팔로우 토글은 onMutate/onError 롤백 패턴).
+ * 토글 하나가 실제로 바꾸는 숫자·목록은 두 사람 몫이다 — 대상(target)의 팔로워 수·
+ * 팔로워 목록, 그리고 나(viewer)의 팔로잉 수·팔로잉 목록. 예전엔 target의 팔로워 수만
+ * 낙관적으로 갱신하고 나머지(내 팔로잉 수, 양쪽 목록)는 아예 손대지 않아서, 새로고침
+ * 전엔 안 바뀌어 보이는 버그가 있었다.
+ * 목록(무한 스크롤)까지 낙관적으로 스플라이스하면 페이지 경계·커서가 꼬이기 쉬워서,
+ * 목록은 onSettled에서 invalidate로 다시 받아온다 — 카운트만 onMutate로 즉시 반영.
  */
 export function useToggleFollow(userId: number) {
   const queryClient = useQueryClient()
-  const countKey = ['users', userId, 'followers', 'count']
+  const viewerId = useAuthStore((s) => s.userId)
+  const targetFollowerCountKey = ['users', userId, 'followers', 'count']
+  const viewerFollowingCountKey = viewerId !== null ? ['users', viewerId, 'following', 'count'] : null
 
   return useMutation({
     mutationFn: (nextIsFollowing: boolean) =>
       nextIsFollowing ? followUser(userId) : unfollowUser(userId),
     onMutate: async (nextIsFollowing) => {
-      await queryClient.cancelQueries({ queryKey: countKey })
-      const previousCount = queryClient.getQueryData<number>(countKey)
-      queryClient.setQueryData<number>(countKey, (count) =>
-        count === undefined ? count : count + (nextIsFollowing ? 1 : -1),
+      const delta = nextIsFollowing ? 1 : -1
+
+      await queryClient.cancelQueries({ queryKey: targetFollowerCountKey })
+      const previousFollowerCount = queryClient.getQueryData<number>(targetFollowerCountKey)
+      queryClient.setQueryData<number>(targetFollowerCountKey, (count) =>
+        count === undefined ? count : count + delta,
       )
-      return { previousCount }
+
+      let previousFollowingCount: number | undefined
+      if (viewerFollowingCountKey) {
+        await queryClient.cancelQueries({ queryKey: viewerFollowingCountKey })
+        previousFollowingCount = queryClient.getQueryData<number>(viewerFollowingCountKey)
+        queryClient.setQueryData<number>(viewerFollowingCountKey, (count) =>
+          count === undefined ? count : count + delta,
+        )
+      }
+
+      return { previousFollowerCount, previousFollowingCount }
     },
     onError: (_err, _nextIsFollowing, context) => {
-      if (context?.previousCount !== undefined) {
-        queryClient.setQueryData(countKey, context.previousCount)
+      if (context?.previousFollowerCount !== undefined) {
+        queryClient.setQueryData(targetFollowerCountKey, context.previousFollowerCount)
+      }
+      if (viewerFollowingCountKey && context?.previousFollowingCount !== undefined) {
+        queryClient.setQueryData(viewerFollowingCountKey, context.previousFollowingCount)
       }
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: countKey })
+      queryClient.invalidateQueries({ queryKey: targetFollowerCountKey })
+      queryClient.invalidateQueries({ queryKey: ['users', userId, 'followers', 'list'] })
+      queryClient.invalidateQueries({ queryKey: ['users', userId, 'follow', 'status'] })
+      if (viewerFollowingCountKey) {
+        queryClient.invalidateQueries({ queryKey: viewerFollowingCountKey })
+        queryClient.invalidateQueries({ queryKey: ['users', viewerId, 'following', 'list'] })
+      }
     },
   })
 }
@@ -109,6 +151,22 @@ export function useFollowerList(userId: number | undefined) {
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (lastPage) =>
       lastPage.has_next ? (lastPage.next_cursor ?? undefined) : undefined,
+    enabled: userId !== undefined,
+  })
+}
+
+export function useUserPosts(userId: number | undefined) {
+  return useQuery({
+    queryKey: ['users', userId, 'posts'],
+    queryFn: () => getUserPosts(userId!),
+    enabled: userId !== undefined,
+  })
+}
+
+export function useUserGithub(userId: number | undefined) {
+  return useQuery({
+    queryKey: ['users', userId, 'github'],
+    queryFn: () => getUserGithub(userId!),
     enabled: userId !== undefined,
   })
 }
