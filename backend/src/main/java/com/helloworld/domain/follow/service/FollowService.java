@@ -54,6 +54,9 @@ public class FollowService {
         ensureFollowersWarm(followingId);
         long occurredAt = System.currentTimeMillis();
         ToggleResult result = followRedis.follow(followerId, followingId, occurredAt);
+        // 이제 두 세트는 0건이 아니다 → 오래된 "빈 관계" 표식이 잘못된 0을 반환하지 않도록 제거
+        followRedis.clearFollowingEmpty(followerId);
+        followRedis.clearFollowersEmpty(followingId);
         // 실제 상태 변화(신규 팔로우)일 때만 RDB 반영 이벤트 발행 (멱등 재요청은 불필요한 발행/DB no-op 방지)
         if (result.changed()) {
             followEventPublisher.publish(new FollowEvent(FollowEventType.FOLLOW, followerId, followingId, occurredAt));
@@ -188,9 +191,17 @@ public class FollowService {
      */
     private void ensureFollowingWarm(long userId) {
         if (followRedis.existsFollowing(userId)) {
-            return;
+            return; // 정본 ZSET 있음
         }
-        followRedis.warmFollowing(userId, toScored(followMapper.selectFollowingRows(userId)));
+        if (followRedis.isFollowingEmptyMarked(userId)) {
+            return; // 최근 "0건" 확인됨 → TTL 동안 DB 재조회 skip
+        }
+        List<ScoredMember> members = toScored(followMapper.selectFollowingRows(userId));
+        if (members.isEmpty()) {
+            followRedis.markFollowingEmpty(userId); // 0건 표식(TTL) → 다음 요청부터 DB 안 감
+        } else {
+            followRedis.warmFollowing(userId, members);
+        }
     }
 
     /** user:followers:{userId} 키가 없으면 DB에서 읽어 ZSET을 복구한다. (ensureFollowingWarm의 팔로워 버전) */
@@ -198,7 +209,15 @@ public class FollowService {
         if (followRedis.existsFollowers(userId)) {
             return;
         }
-        followRedis.warmFollowers(userId, toScored(followMapper.selectFollowerRows(userId)));
+        if (followRedis.isFollowersEmptyMarked(userId)) {
+            return;
+        }
+        List<ScoredMember> members = toScored(followMapper.selectFollowerRows(userId));
+        if (members.isEmpty()) {
+            followRedis.markFollowersEmpty(userId);
+        } else {
+            followRedis.warmFollowers(userId, members);
+        }
     }
 
     /**

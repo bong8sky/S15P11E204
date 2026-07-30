@@ -8,6 +8,7 @@ import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Repository;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -25,6 +26,12 @@ public class FollowRedisRepository {
 
     private static final String FOLLOWING_KEY = "user:following:"; // 내가 팔로우하는 사람들
     private static final String FOLLOWERS_KEY = "user:followers:"; // 나를 팔로우하는 사람들
+
+    // "빈 관계" 표식(sentinel). 관계 0건이면 ZSET 키를 만들 수 없어 캐시 미스 판별이 매번 DB로 샌다.
+    // "최근 확인했더니 0건"을 짧은 TTL 표식으로 남겨 그동안 DB 재조회를 건너뛴다. 상태 변경(팔로우) 시 삭제한다.
+    private static final String FOLLOWING_EMPTY_KEY = "user:following:empty:";
+    private static final String FOLLOWERS_EMPTY_KEY = "user:followers:empty:";
+    private static final Duration EMPTY_MARK_TTL = Duration.ofMinutes(5);
 
     private final RedisTemplate<String, String> redisTemplate;
 
@@ -101,6 +108,33 @@ public class FollowRedisRepository {
             tuples.add(new DefaultTypedTuple<>(String.valueOf(m.id()), (double) m.score()));
         }
         redisTemplate.opsForZSet().add(key, tuples);
+    }
+
+    // --- "빈 관계" 표식(sentinel): 0건 유저의 매 요청 DB 재조회를 TTL 동안 차단 ---
+
+    public boolean isFollowingEmptyMarked(long userId) {
+        return Boolean.TRUE.equals(redisTemplate.hasKey(FOLLOWING_EMPTY_KEY + userId));
+    }
+
+    public boolean isFollowersEmptyMarked(long userId) {
+        return Boolean.TRUE.equals(redisTemplate.hasKey(FOLLOWERS_EMPTY_KEY + userId));
+    }
+
+    public void markFollowingEmpty(long userId) {
+        redisTemplate.opsForValue().set(FOLLOWING_EMPTY_KEY + userId, "1", EMPTY_MARK_TTL);
+    }
+
+    public void markFollowersEmpty(long userId) {
+        redisTemplate.opsForValue().set(FOLLOWERS_EMPTY_KEY + userId, "1", EMPTY_MARK_TTL);
+    }
+
+    /** 팔로우로 관계가 생겨 더는 0건이 아닐 때 표식을 제거한다(오래된 표식이 잘못된 0을 반환하지 않도록). */
+    public void clearFollowingEmpty(long userId) {
+        redisTemplate.delete(FOLLOWING_EMPTY_KEY + userId);
+    }
+
+    public void clearFollowersEmpty(long userId) {
+        redisTemplate.delete(FOLLOWERS_EMPTY_KEY + userId);
     }
 
     public long countFollowing(long userId) {
