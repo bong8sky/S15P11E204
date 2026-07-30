@@ -45,6 +45,14 @@ public class FollowController {
         return ResponseEntity.ok(ApiResponse.success("요청이 처리되었습니다.", data));
     }
 
+    /** 팔로우 상태 단건 조회 (프로필 페이지 팔로우 버튼용: 팔로우 하기 / 팔로우 중) */
+    @GetMapping("/{userId}/follow")
+    public ResponseEntity<ApiResponse<FollowToggleResponse>> followStatus(
+            @PathVariable("userId") Long userId,
+            @LoginUserId Long loginUserId) {
+        return ResponseEntity.ok(ApiResponse.success(followService.followStatus(loginUserId, userId)));
+    }
+
     /** 팔로잉 수 조회 */
     @GetMapping("/{userId}/following/count")
     public ResponseEntity<ApiResponse<FollowCountResponse>> followingCount(

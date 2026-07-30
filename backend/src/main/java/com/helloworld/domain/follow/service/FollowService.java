@@ -68,6 +68,20 @@ public class FollowService {
         return FollowToggleResponse.of(false, result.followerCount());
     }
 
+    /**
+     * 팔로우 상태 단건 조회 (프로필 페이지 팔로우 버튼용).
+     * viewer(로그인 사용자)가 target을 팔로우 중인지 + target의 팔로워 수를 반환한다.
+     * 리로드 시에도 버튼 상태(팔로우 하기/팔로우 중)를 정확히 그릴 수 있게 한다.
+     */
+    @Transactional(readOnly = true)
+    public FollowToggleResponse followStatus(long viewerId, long targetId) {
+        ensureUserExists(targetId);
+        boolean isFollowing = followRedis.isFollowing(viewerId, List.of(targetId))
+                .stream().findFirst().orElse(false);
+        long followerCount = followRedis.countFollowers(targetId);
+        return FollowToggleResponse.of(isFollowing, followerCount);
+    }
+
     /** SQS Worker가 소비한 이벤트를 RDB(follows)에 반영. 관계 정본은 Redis, 여기는 비동기 백업. */
     @Transactional
     public void applyFollowEvent(FollowEvent event) {
