@@ -1,4 +1,3 @@
-import { useEffect } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import Modal from '@/components/Modal'
 import { useAuthStore } from '@/stores/useAuthStore'
@@ -41,12 +40,9 @@ export default function FollowListModal({ tab }: { tab: 'followers' | 'following
   const users = data?.pages.flatMap((page) => page.content) ?? []
 
   // 목록 맨 아래 sentinel이 보이면 다음 페이지를 부른다.
-  const { ref: sentinelRef, isIntersecting } = useIntersectionObserver<HTMLDivElement>()
-  useEffect(() => {
-    if (isIntersecting && hasNextPage && !isFetchingNextPage) {
-      fetchNextPage()
-    }
-  }, [isIntersecting, hasNextPage, isFetchingNextPage, fetchNextPage])
+  const sentinelRef = useIntersectionObserver(fetchNextPage, {
+    enabled: hasNextPage && !isFetchingNextPage,
+  })
 
   return (
     <Modal onClose={close} label={title} className="flex max-w-md flex-col">

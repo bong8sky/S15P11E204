@@ -58,3 +58,63 @@ export interface AnalyzeProjectResponse {
 }
 
 // UploadFileResponse는 feed 전용이 아니게 되어 @/api/types로 옮겼다 (profile도 씀).
+
+// ── 피드 목록 (GET /api/posts) — 백엔드 미구현, 위와 같은 임시 계약 ──
+
+export interface PostAuthor {
+  user_id: number
+  nickname: string
+  profile_image_url: string | null
+}
+
+/** 피드 카드 1장. content는 Markdown 원문이라 카드에서는 발췌해 보여준다. */
+export interface PostSummary {
+  post_id: number
+  post_type: PostType
+  author: PostAuthor
+  content: string
+  thumbnail_url: string | null
+  /** CARD_NEWS 이미지 — display_order 순. PROJECT는 빈 배열. */
+  image_urls: string[]
+  tech_stacks: string[]
+  like_count: number
+  comment_count: number
+  is_liked: boolean
+  created_at: string
+}
+
+/** 커서 페이지네이션 — next_cursor는 마지막 post_id. has_next가 false면 끝. */
+export interface FeedResponse {
+  posts: PostSummary[]
+  next_cursor: number | null
+  has_next: boolean
+}
+
+// ── 좋아요·댓글 (백엔드 미구현, 위와 같은 임시 계약) ──
+
+/** POST /api/posts/{post_id}/like — 토글 후 서버 기준 최종 상태를 돌려준다. */
+export interface ToggleLikeResponse {
+  is_liked: boolean
+  like_count: number
+}
+
+/** GET /api/posts/{post_id}/likes — 좋아요 누른 사용자 목록. */
+export interface PostLikesResponse {
+  users: PostAuthor[]
+  next_cursor: number | null
+  has_next: boolean
+}
+
+export interface PostComment {
+  comment_id: number
+  author: PostAuthor
+  content: string
+  created_at: string
+}
+
+/** GET /api/posts/{post_id}/comments — 최신순(comment_id 내림차순). */
+export interface PostCommentsResponse {
+  comments: PostComment[]
+  next_cursor: number | null
+  has_next: boolean
+}

@@ -43,6 +43,21 @@ export default function Modal({
     }
   }, [])
 
+  // 모달이 떠 있는 동안 뒤 화면(body) 스크롤을 잠근다 — 모달 안만 스크롤되게.
+  // 스크롤바가 사라지며 본문이 옆으로 밀리는 것은 그 폭만큼 padding으로 보정한다.
+  useEffect(() => {
+    const { style } = document.body
+    const prevOverflow = style.overflow
+    const prevPaddingRight = style.paddingRight
+    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth
+    style.overflow = 'hidden'
+    if (scrollbarWidth > 0) style.paddingRight = `${scrollbarWidth}px`
+    return () => {
+      style.overflow = prevOverflow
+      style.paddingRight = prevPaddingRight
+    }
+  }, [])
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
