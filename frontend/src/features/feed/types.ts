@@ -57,9 +57,7 @@ export interface AnalyzeProjectResponse {
   tech_stacks: string[]
 }
 
-export interface UploadFileResponse {
-  file_url: string
-}
+// UploadFileResponse는 feed 전용이 아니게 되어 @/api/types로 옮겼다 (profile도 씀).
 
 // ── 피드 목록 (GET /api/posts) — 백엔드 미구현, 위와 같은 임시 계약 ──
 

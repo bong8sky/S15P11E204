@@ -5,6 +5,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import type { InfiniteData } from '@tanstack/react-query'
+import { uploadFile } from '@/api/files'
 import {
   analyzeProject,
   createPost,
@@ -13,7 +14,6 @@ import {
   getPostLikes,
   getPosts,
   toggleLike,
-  uploadFile,
 } from './api'
 import type { FeedResponse, PostCreateRequest, PostSummary, PostType } from './types'
 

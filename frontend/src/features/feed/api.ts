@@ -11,7 +11,6 @@ import type {
   PostLikesResponse,
   PostType,
   ToggleLikeResponse,
-  UploadFileResponse,
 } from './types'
 
 /**
@@ -86,15 +85,4 @@ export async function getPostComments(
     { params },
   )
   return data.data
-}
-
-/** 파일 1개 업로드 → 접근 URL 반환. 게시 확정 시에만 호출한다 (Orphan File 방지). */
-export async function uploadFile(file: File) {
-  const formData = new FormData()
-  formData.append('file', file)
-  const { data } = await apiClient.post<ApiResponse<UploadFileResponse>>(
-    '/api/files',
-    formData,
-  )
-  return data.data.file_url
 }
