@@ -29,8 +29,10 @@ public class FollowRedisRepository {
 
     // "빈 관계" 표식(sentinel). 관계 0건이면 ZSET 키를 만들 수 없어 캐시 미스 판별이 매번 DB로 샌다.
     // "최근 확인했더니 0건"을 짧은 TTL 표식으로 남겨 그동안 DB 재조회를 건너뛴다. 상태 변경(팔로우) 시 삭제한다.
-    private static final String FOLLOWING_EMPTY_KEY = "user:following:empty:";
-    private static final String FOLLOWERS_EMPTY_KEY = "user:followers:empty:";
+    // ⚠️ 정본 ZSET(user:following:/user:followers:)과 별도 네임스페이스(follow:empty:)를 쓴다.
+    //    같은 접두사면 user:following:* 스캔(피드 열거·운영 툴)에 섞여 오염되므로 분리한다.
+    private static final String FOLLOWING_EMPTY_KEY = "follow:empty:following:";
+    private static final String FOLLOWERS_EMPTY_KEY = "follow:empty:followers:";
     private static final Duration EMPTY_MARK_TTL = Duration.ofMinutes(5);
 
     private final RedisTemplate<String, String> redisTemplate;
