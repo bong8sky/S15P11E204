@@ -1,0 +1,20 @@
+  develop[m
+* [32mfeature/be-post-like[m
+  feature/ci-jenkins[m
+  feature/ci-mattermost[m
+  fix/cors-origin[m
+  master[m
+  [31mremotes/origin/HEAD[m -> origin/master
+  [31mremotes/origin/develop[m
+  [31mremotes/origin/feature-login[m
+  [31mremotes/origin/feature/be-login[m
+  [31mremotes/origin/feature/be-post[m
+  [31mremotes/origin/feature/be-post-like[m
+  [31mremotes/origin/feature/be-profile[m
+  [31mremotes/origin/feature/ci-jenkins[m
+  [31mremotes/origin/feature/ci-mattermost[m
+  [31mremotes/origin/feature/fe-login[m
+  [31mremotes/origin/feature/fe-social-login[m
+  [31mremotes/origin/fix/cors-origin[m
+  [31mremotes/origin/master[m
+  [31mremotes/origin/refactor/fe-profile[m
