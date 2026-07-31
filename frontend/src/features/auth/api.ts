@@ -1,0 +1,48 @@
+import { apiClient, type AuthRequestConfig } from '@/api/client'
+import type { ApiResponse } from '@/api/types'
+import type {
+  EmailAvailabilityResponse,
+  LoginRequest,
+  LoginResponse,
+  SignupRequest,
+  SignupResponse,
+} from './types'
+
+/**
+ * 로그인·회원가입에는 skipAuthRefresh를 붙인다.
+ * 서버가 "비밀번호 틀림"에도 401(AUTH_003)을 주기 때문에, 이 표시가 없으면
+ * 비밀번호를 틀릴 때마다 인터셉터가 "토큰이 만료됐구나" 하고 재발급을 시도한다.
+ */
+export async function login(request: LoginRequest) {
+  const { data } = await apiClient.post<ApiResponse<LoginResponse>>(
+    '/api/auth/login',
+    request,
+    { skipAuthRefresh: true } as AuthRequestConfig,
+  )
+  return data.data
+}
+
+export async function signup(request: SignupRequest) {
+  const { data } = await apiClient.post<ApiResponse<SignupResponse>>(
+    '/api/users',
+    request,
+    { skipAuthRefresh: true } as AuthRequestConfig,
+  )
+  return data.data
+}
+
+/**
+ * 이메일 사용 가능 여부를 boolean으로 돌려준다.
+ *
+ * 중복이어도 서버는 200을 준다 — "이 이메일 쓸 수 있나요?"에 대한 "아니오"는
+ * 조회 실패가 아니라 정상 답변이기 때문. 판정은 상태 코드가 아니라 data.is_available에 있다.
+ * (409는 실제로 계정을 만들다 부딪히는 회원가입 POST 쪽에서 쓴다)
+ * 따라서 여기서 에러가 나면 그건 진짜 통신/서버 실패다.
+ */
+export async function checkEmailAvailability(email: string) {
+  const { data } = await apiClient.get<ApiResponse<EmailAvailabilityResponse>>(
+    '/api/users/check-email',
+    { params: { email } },
+  )
+  return data.data.is_available
+}

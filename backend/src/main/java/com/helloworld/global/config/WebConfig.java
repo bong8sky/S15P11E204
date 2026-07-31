@@ -31,7 +31,7 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addMapping("/api/**")
                 .allowedOrigins(
                         "http://localhost:3000",       // 프론트 로컬
-                        "https://dev.example.com"      // TODO: 실제 배포 도메인
+                        "https://i15e204.p.ssafy.io"      // TODO: 실제 배포 도메인
                 )
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
