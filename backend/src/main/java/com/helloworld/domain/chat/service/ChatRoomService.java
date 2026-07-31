@@ -86,10 +86,15 @@ public class ChatRoomService {
                     ROOM_TYPE_DIRECT, null, pairKey, myUserId, List.of(targetId));
             return ChatRoomCreateResponse.of(roomId, ROOM_TYPE_DIRECT, true);
         } catch (DuplicateKeyException e) {
-            // 동시에 상대도 방을 만든 경우 — 이미 생긴 방을 재사용한다
-            Long raced = chatRoomMapper.selectRoomIdByPairKey(pairKey);
+            // 동시에 상대도 방을 만든 경우 — 이미 생긴 방을 재사용한다.
+            //
+            // 여기서 일반 SELECT(selectRoomIdByPairKey)를 쓰면 안 된다.
+            // MySQL 기본 격리수준 REPEATABLE READ에서는 위쪽 조회가 만든 스냅샷을 계속 보기 때문에
+            // 상대가 방금 커밋한 방이 null로 나오고, 결국 예외를 다시 던져 500이 된다.
+            // FOR SHARE 잠금 읽기는 최신 커밋 데이터를 읽는다.
+            Long raced = chatRoomMapper.selectRoomIdByPairKeyForShare(pairKey);
             if (raced == null) {
-                throw e;   // pair_key 외의 다른 중복이면 그대로 올린다
+                throw e;   // pair_key 외의 다른 중복이거나 상대가 롤백한 경우 — 감추지 않고 올린다
             }
             return ChatRoomCreateResponse.of(raced, ROOM_TYPE_DIRECT, false);
         }

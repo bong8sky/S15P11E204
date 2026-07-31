@@ -16,6 +16,15 @@ public interface ChatRoomMapper {
     /** pair_key로 기존 DIRECT 방 조회 (없으면 null) */
     Long selectRoomIdByPairKey(@Param("pairKey") String pairKey);
 
+    /**
+     * pair_key로 기존 DIRECT 방을 <b>잠금 읽기</b>로 조회 (없으면 null).
+     *
+     * MySQL 기본 격리수준 REPEATABLE READ에서 일반 SELECT는 트랜잭션 시작 시점의 스냅샷을 읽는다.
+     * 그래서 동시 요청이 방금 커밋한 행은 같은 트랜잭션 안에서 다시 조회해도 보이지 않는다.
+     * FOR SHARE(잠금 읽기)는 최신 커밋 데이터를 읽으므로 이 상황에서만 사용한다.
+     */
+    Long selectRoomIdByPairKeyForShare(@Param("pairKey") String pairKey);
+
     /** 방 생성. 생성된 room_id는 파라미터 객체(roomId)에 채워진다. */
     int insertRoom(DmRoom room);
 
