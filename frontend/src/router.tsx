@@ -38,9 +38,13 @@ export const router = createBrowserRouter([
       { path: '/login', element: <LoginPage /> },
       { path: '/signup', element: <SignupPage /> },
       { path: '/password/reset', element: <PasswordResetPage /> },
-      { path: '/oauth/callback/google', element: <OAuthCallbackPage /> },
     ],
   },
+
+  // 로그인 처리 중인 페이지라 PublicOnlyRoute에 안 넣는다 — signIn() 호출 순간
+  // PublicOnlyRoute의 반사적 이동(location.state.redirectTo 기준)이 이 페이지 자신의
+  // is_new 기준 이동(useSocialLogin)과 경합해서 엉뚱한 곳으로 튕기는 문제가 있었다.
+  { path: '/oauth/callback/google', element: <OAuthCallbackPage /> },
 
   {
     element: <ProtectedRoute />,

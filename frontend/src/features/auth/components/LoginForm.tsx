@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useLogin } from '../hooks'
+import GoogleLoginButton from './GoogleLoginButton'
 import { getErrorMessage } from '@/api/errors'
 
 function LoginForm() {
@@ -80,6 +81,12 @@ function LoginForm() {
       >
         {isPending ? '로그인 중...' : '로그인'}
       </button>
+
+      <div className="border-line flex items-center gap-3 text-xs before:h-px before:flex-1 before:bg-current after:h-px after:flex-1 after:bg-current">
+        <span className="text-ink-subtle">또는</span>
+      </div>
+
+      <GoogleLoginButton />
 
       <Link
         to="/signup"
