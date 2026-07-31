@@ -580,7 +580,46 @@ function mockContributionsFor(userId: number) {
   })
 }
 
+// ── 구글 소셜 로그인 ──────────────────────────────────────────
+// 실제 백엔드(POST /api/auth/social/google)는 이미 구현돼 있다. 이 목은 "구글 Client ID가
+// 아직 없어도 콜백 페이지(OAuthCallbackPage) 이후 로직(is_new 분기, 에러 처리)을 검증하고
+// 싶을 때"용 — 주소창에 /oauth/callback/google?code=...&state=... 를 직접 쳐서 확인한다.
+// code로 시나리오를 나눈다: 'fail'이면 인가 코드 오류, 'new'가 들어가면 신규가입.
+function fakeJwt(userId: number): string {
+  const header = btoa(JSON.stringify({ alg: 'none' }))
+  const payload = btoa(JSON.stringify({ sub: String(userId) }))
+  return `${header}.${payload}.mock-signature`
+}
+
 export const handlers = [
+  http.post('/api/auth/social/google', async ({ request }) => {
+    await delay(400)
+    const body = (await request.json()) as { code?: string } | null
+    if (body?.code === 'fail') {
+      return HttpResponse.json(
+        {
+          status: 'ERROR',
+          code: 'AUTH_INVALID_SOCIAL_CODE',
+          message: '소셜 인가 코드가 만료되었거나 유효하지 않습니다.',
+        },
+        { status: 401 },
+      )
+    }
+    const isNew = body?.code?.includes('new') ?? false
+    const userId = isNew ? 9101 : 9001
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '소셜 로그인에 성공하였습니다.',
+      data: {
+        access_token: fakeJwt(userId),
+        token_type: 'Bearer',
+        expires_in: 1800,
+        user_id: userId,
+        is_new: isNew,
+      },
+    })
+  }),
+
   // ── 피드 목록 — post_id 내림차순, cursor(마지막 post_id)보다 작은 것부터 size개 ──
   http.get('/api/posts', async ({ request }) => {
     await delay(400)
