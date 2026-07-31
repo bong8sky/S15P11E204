@@ -17,9 +17,24 @@ mybatis:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+    persist-authorization: true      # Authorize에 넣은 토큰을 새로고침해도 유지 (매번 재입력 안 해도 됨)
+    try-it-out-enabled: true         # 'Try it out' 버튼을 누르지 않아도 바로 입력 가능
+    display-request-duration: true   # 응답에 걸린 시간 표시
+    tags-sorter: alpha               # 컨트롤러 목록 알파벳순 정렬
+    operations-sorter: method        # 같은 경로 내 메서드 순 정렬
 
 # JWT (값은 프로파일/환경변수에서 주입. 여기 기본값은 로컬 개발용 placeholder)
 jwt:
   secret: ${JWT_SECRET:local-dev-secret-please-change-this-to-a-long-random-string}
   access-token-validity-ms: 1800000        # 30분
   refresh-token-validity-ms: 1209600000    # 14일
+
+# 인증 부가 설정
+auth:
+  # Refresh Token 쿠키의 보안 속성. 여기 값은 배포(HTTPS) 기준이다.
+  # 로컬은 http라서 Secure=true면 브라우저가 쿠키를 저장하지 않으므로
+  # application-local.yml 에서 secure: false / same-site: Lax 로 덮어쓴다.
+  # (배포에서 바꿔야 하면 환경변수 AUTH_REFRESH_COOKIE_SAME_SITE 등으로 주입)
+  refresh-cookie:
+    secure: true
+    same-site: None
