@@ -591,6 +591,77 @@ function fakeJwt(userId: number): string {
   return `${header}.${payload}.mock-signature`
 }
 
+// ── DM: 유저 검색·채팅방 생성/재사용 (백엔드 미구현 — msw 목 대상 임시 계약) ──
+// 실제 명세 문서는 ApiResponse 래퍼 없이 camelCase였지만, 이 프로젝트는 모든 API가
+// ApiResponse+snake_case라 그 컨벤션으로 맞췄다(features/chat/types.ts 주석 참고).
+// 검색은 mockProfiles(9001~9003 + 프로필을 설정해본 계정들)에서만 찾는다 — 이 앱에
+// "전체 회원 목록" 조회 API가 없어서 실제 가입 계정까지는 검색 대상에 못 넣는다.
+const CHAT_ROOMS_STORAGE_KEY = 'msw:mockChatRooms'
+// pairKey(작은 id_큰 id) -> room_id. 1:1 방 재사용 로직(pair_key 유니크) 재현.
+const mockChatRooms = new Map<string, number>(
+  loadJSON<[string, number][]>(CHAT_ROOMS_STORAGE_KEY, []),
+)
+let nextRoomId = 5001 + mockChatRooms.size
+
+function saveChatRooms() {
+  sessionStorage.setItem(CHAT_ROOMS_STORAGE_KEY, JSON.stringify([...mockChatRooms.entries()]))
+}
+
+function pairKeyOf(a: number, b: number): string {
+  return a < b ? `${a}_${b}` : `${b}_${a}`
+}
+
+// 메시지 조회 API 호출 = "이 방을 보고 있다" → 서버가 안읽음을 리셋한다는 명세 부수효과를
+// 재현하려면 "누가 어느 방을 읽었는지" 상태가 필요하다. `${viewerId}_${roomId}` 키로 저장.
+// (실시간 읽음 이벤트 발행 — WebSocket 쪽 — 은 아직 백엔드에 없어 흉내내지 않는다.)
+const CHAT_READ_ROOMS_STORAGE_KEY = 'msw:mockChatReadRooms'
+const mockReadRooms = new Set<string>(loadJSON<string[]>(CHAT_READ_ROOMS_STORAGE_KEY, []))
+
+function saveReadRooms() {
+  sessionStorage.setItem(CHAT_READ_ROOMS_STORAGE_KEY, JSON.stringify([...mockReadRooms]))
+}
+
+function readKeyOf(viewerId: number, roomId: number): string {
+  return `${viewerId}_${roomId}`
+}
+
+// 대화 목록의 마지막 메시지 미리보기용 — 실제 메시지 전송 기능은 아직 없어서 지어낸다.
+// 실제 명세는 "메시지 0건인 방은 목록에 없음"이지만, 방금 만든 방도 화면에서 바로
+// 확인할 수 있어야 목록 기능 자체를 테스트할 수 있어서 전부 가짜 미리보기를 채운다.
+const MOCK_LAST_MESSAGES = [
+  '내일 회의 몇 시예요?',
+  'ㅋㅋㅋㅋ 그러게요',
+  '넵 확인했습니다!',
+  '지금 이동 중이에요',
+  '자료 공유드릴게요',
+]
+
+// 메시지 조회용 가짜 대화 이력. room_id 기준으로 결정적이라 새로고침해도 같은 내용.
+// 45개 이상 만들어서(초기 20개 + 과거 방향 페이징) 무한 스크롤도 테스트할 수 있게 한다.
+const MOCK_MESSAGE_TEMPLATES = [
+  '안녕하세요!',
+  '네 반갑습니다',
+  '이번 주에 시간 되세요?',
+  '넵 가능할 것 같아요',
+  'ㅋㅋㅋㅋㅋ',
+  '자료 확인해봤어요',
+  '좋은데요?',
+  '조금만 더 다듬을게요',
+  '넵 감사합니다!',
+  '내일 다시 이야기해요',
+]
+
+function mockMessagesFor(roomId: number, viewerId: number, partnerId: number) {
+  const count = 45 + (roomId % 10)
+  return Array.from({ length: count }, (_, i) => ({
+    message_id: roomId * 1000 + i,
+    sender_id: i % 2 === 0 ? partnerId : viewerId,
+    content: MOCK_MESSAGE_TEMPLATES[(roomId + i) % MOCK_MESSAGE_TEMPLATES.length],
+    // 5분 간격, 오름차순(과거 → 최신)이 되도록 뒤로 갈수록(= i가 클수록) 최근 시각.
+    sent_at: new Date(Date.now() - (count - i) * 5 * 60_000).toISOString(),
+  }))
+}
+
 export const handlers = [
   http.post('/api/auth/social/google', async ({ request }) => {
     await delay(400)
@@ -617,6 +688,191 @@ export const handlers = [
         user_id: userId,
         is_new: isNew,
       },
+    })
+  }),
+
+  // ── DM: 유저 검색 ──
+  http.get('/api/users/search', ({ request }) => {
+    const url = new URL(request.url)
+    const keyword = (url.searchParams.get('keyword') ?? '').trim()
+    if (!keyword) {
+      return HttpResponse.json(
+        { status: 'FAIL', code: 'COMMON_INVALID_PARAM', message: '검색어를 입력해주세요.' },
+        { status: 400 },
+      )
+    }
+    const lowerKeyword = keyword.toLowerCase()
+    const users = [...mockProfiles.values()]
+      .filter((p) => p.nickname?.toLowerCase().includes(lowerKeyword))
+      .map((p) => ({
+        user_id: p.user_id,
+        nickname: p.nickname,
+        profile_image_url: p.profile_image_url,
+      }))
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청이 처리되었습니다.',
+      data: { users },
+    })
+  }),
+
+  // ── DM: 채팅방 생성/재사용 ──
+  http.post('/api/chat/rooms', async ({ request }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    const body = (await request.json()) as { target_user_ids?: number[] } | null
+    const targetId = body?.target_user_ids?.[0]
+    if (!targetId) {
+      return HttpResponse.json(
+        { status: 'FAIL', code: 'COMMON_INVALID_PARAM', message: '잘못된 요청입니다.' },
+        { status: 400 },
+      )
+    }
+    if (targetId === viewerId) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'CHAT_CANNOT_INVITE_SELF', message: '자기 자신과는 대화할 수 없습니다.' },
+        { status: 400 },
+      )
+    }
+
+    const key = pairKeyOf(viewerId, targetId)
+    const existingRoomId = mockChatRooms.get(key)
+    if (existingRoomId !== undefined) {
+      return HttpResponse.json({
+        status: 'SUCCESS',
+        message: '요청이 처리되었습니다.',
+        data: { room_id: existingRoomId, room_type: 'DIRECT', is_new: false },
+      })
+    }
+
+    const roomId = nextRoomId++
+    mockChatRooms.set(key, roomId)
+    saveChatRooms()
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청이 처리되었습니다.',
+      data: { room_id: roomId, room_type: 'DIRECT', is_new: true },
+    })
+  }),
+
+  // ── DM: 대화 목록 조회 (진입 시 1회 스냅샷, 페이지네이션 없음) ──
+  http.get('/api/chat/rooms', async ({ request }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    const authHeader = request.headers.get('Authorization')
+
+    const myRoomEntries = [...mockChatRooms.entries()]
+      .map(([pairKey, roomId]) => {
+        const [a, b] = pairKey.split('_').map(Number)
+        if (a !== viewerId && b !== viewerId) return null
+        const partnerId = a === viewerId ? b : a
+        return { roomId, partnerId }
+      })
+      .filter((entry) => entry !== null)
+
+    const rooms = await Promise.all(
+      myRoomEntries.map(async ({ roomId, partnerId }) => {
+        const partner = await resolveUserSummary(partnerId, authHeader)
+        return {
+          room_id: roomId,
+          participants: [
+            {
+              user_id: partner.user_id,
+              nickname: partner.nickname,
+              profile_image_url: partner.profile_image_url,
+            },
+          ],
+          last_message: {
+            content: MOCK_LAST_MESSAGES[roomId % MOCK_LAST_MESSAGES.length],
+            // room_id가 클수록(=최근에 만든 방일수록) 더 최근 시각을 갖게 한다.
+            sent_at: new Date(Date.now() - (100_000 - roomId) * 1000).toISOString(),
+          },
+          // 이 방을 읽은 적 있으면 0, 아니면 room_id 기반 가짜 안읽음 수.
+          unread_count: mockReadRooms.has(readKeyOf(viewerId, roomId)) ? 0 : roomId % 4,
+        }
+      }),
+    )
+    rooms.sort((a, b) => (a.last_message.sent_at < b.last_message.sent_at ? 1 : -1))
+
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청이 처리되었습니다.',
+      data: { rooms },
+    })
+  }),
+
+  // ── DM: 메시지 조회 (before/after 커서 하나로 초기 로드·과거 페이징·갭 복구 겸용) ──
+  http.get('/api/chat/rooms/:roomId/messages', ({ request, params }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+
+    const url = new URL(request.url)
+    const beforeParam = url.searchParams.get('before')
+    const afterParam = url.searchParams.get('after')
+    if (beforeParam && afterParam) {
+      return HttpResponse.json(
+        { status: 'FAIL', code: 'COMMON_INVALID_PARAM', message: 'before·after는 동시에 지정할 수 없습니다.' },
+        { status: 400 },
+      )
+    }
+
+    const roomId = Number(params.roomId)
+    const entry = [...mockChatRooms.entries()].find(([, id]) => id === roomId)
+    if (!entry) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'CHAT_ROOM_NOT_FOUND', message: '존재하지 않는 채팅방입니다.' },
+        { status: 404 },
+      )
+    }
+    const [a, b] = entry[0].split('_').map(Number)
+    if (a !== viewerId && b !== viewerId) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'CHAT_NOT_PARTICIPANT', message: '채팅방 참여자가 아닙니다.' },
+        { status: 403 },
+      )
+    }
+    const partnerId = a === viewerId ? b : a
+    const allMessages = mockMessagesFor(roomId, viewerId, partnerId)
+
+    // 메시지 조회 = "이 방을 보고 있다" → 안읽음 리셋 (명세의 읽음 처리 부수효과).
+    mockReadRooms.add(readKeyOf(viewerId, roomId))
+    saveReadRooms()
+
+    let page: typeof allMessages
+    let hasMore: boolean
+    if (beforeParam) {
+      const idx = allMessages.findIndex((m) => m.message_id === Number(beforeParam))
+      const upto = idx === -1 ? allMessages.length : idx
+      const start = Math.max(0, upto - 20)
+      page = allMessages.slice(start, upto)
+      hasMore = start > 0
+    } else if (afterParam) {
+      page = allMessages.filter((m) => m.message_id > Number(afterParam))
+      hasMore = false
+    } else {
+      page = allMessages.slice(-20)
+      hasMore = allMessages.length > 20
+    }
+
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청이 처리되었습니다.',
+      data: { messages: page, has_more: hasMore },
     })
   }),
 

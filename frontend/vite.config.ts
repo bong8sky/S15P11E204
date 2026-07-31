@@ -28,6 +28,13 @@ export default defineConfig({
         target: 'http://localhost:8080',
         changeOrigin: true,
       },
+      // STOMP WebSocket 핸드셰이크. 백엔드에 /ws 엔드포인트가 아직 없어 지금은 그저
+      // 준비만 해둔 것 — 실제로 뜨기 전까지는 연결 자체가 안 된다.
+      '/ws': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+        ws: true,
+      },
     },
   },
 })
