@@ -37,8 +37,8 @@ public class SecurityConfig {
                 .cors(cors -> {}) // WebConfig의 CORS 설정 사용
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        // 문서
-                        .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
+                        // 문서 (/swagger-ui.html은 /swagger-ui/index.html로 넘겨주는 리다이렉트 주소라 따로 허용해야 함)
+                        .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         // 인증/토큰 (로그인·재발급 등)
                         .requestMatchers("/api/auth/**").permitAll()
                         // 회원가입 · 이메일 중복확인 (비로그인 허용)

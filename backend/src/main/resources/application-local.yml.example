@@ -46,3 +46,11 @@ oauth:
     client-secret: your-google-client-secret
     token-uri: https://oauth2.googleapis.com/token
     userinfo-uri: https://www.googleapis.com/oauth2/v3/userinfo
+
+# Refresh 쿠키: 로컬은 http라서 Secure=true면 브라우저가 쿠키를 저장하지 않는다.
+# (Swagger/브라우저에서 /api/auth/reissue·/logout 테스트가 401 나는 원인)
+# 배포(HTTPS)에서는 이 블록을 두지 않으면 기본값 secure=true·SameSite=None이 적용된다.
+auth:
+  refresh-cookie:
+    secure: false
+    same-site: Lax

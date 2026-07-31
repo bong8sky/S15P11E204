@@ -31,6 +31,7 @@ CREATE TABLE users (
     email              VARCHAR(100) NULL,
     nickname           VARCHAR(30)  NULL COMMENT '닉네임 (프로필 생성 단계에서 설정, 검색 대상). UNIQUE 유지',
     profile_image_url  VARCHAR(500) NULL,
+    introduce          VARCHAR(255) NULL COMMENT '한줄소개 (프로필 생성 단계에서 설정)',
     github_username    VARCHAR(100) NULL COMMENT '잔디 연동용',
     role               VARCHAR(20)  NOT NULL DEFAULT 'USER',
     created_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,

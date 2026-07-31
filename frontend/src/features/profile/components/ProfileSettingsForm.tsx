@@ -38,12 +38,18 @@ function ProfileSettingsForm() {
   const navigate = useNavigate()
   const { mutate, isPending } = useCreateProfile()
 
+  // 폼이 처음 뜬 시점에 닉네임이 비어있었는지로 "온보딩(최초 생성)"과 "수정"을 구분한다.
+  // 온보딩(회원가입 직후·최초 소셜 로그인)이면 저장 후 메인 피드로, 수정(프로필 페이지의
+  // "프로필 수정" 버튼)이면 원래 보던 내 프로필로 돌아간다.
+  const isOnboarding = useRef(false)
+
   // 프로필이 로딩되면 현재 값으로 폼을 딱 한 번만 채운다. 매번 반영하면, 저장 중
   // 백그라운드 refetch가 편집 중이던 입력을 덮어써버릴 수 있다.
   const hasInitialized = useRef(false)
   useEffect(() => {
     if (hasInitialized.current || !profile) return
     hasInitialized.current = true
+    isOnboarding.current = !profile.nickname
     setNickname(profile.nickname ?? '')
     setIntroduce(profile.introduce ?? '')
     setExistingImageUrl(profile.profile_image_url)
@@ -100,9 +106,9 @@ function ProfileSettingsForm() {
         profile_image_url: profileImageUrl,
       },
       {
-        // 온보딩(최초 생성)·수정 둘 다 이 폼을 쓴다. 저장 후 내 프로필로 보내면
-        // 방금 바뀐 내용을 바로 확인할 수 있다.
-        onSuccess: () => navigate('/users/me', { replace: true }),
+        // 온보딩이면 메인 피드로, 수정이면 내 프로필로 돌아간다 (isOnboarding 선언부 참고).
+        onSuccess: () =>
+          navigate(isOnboarding.current ? '/' : '/users/me', { replace: true }),
         onError: (error) => {
           // 닉네임 중복은 저장 시도 시점에만 알 수 있다 (사전 확인 API 없음).
           const isDuplicateNickname =

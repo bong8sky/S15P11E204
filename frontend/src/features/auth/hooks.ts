@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { checkEmailAvailability, login, signup } from './api'
+import { checkEmailAvailability, login, logout, signup, socialLogin } from './api'
+import type { SocialLoginRequest } from './types'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { getUserProfile } from '@/features/profile/api'
 
@@ -28,6 +29,51 @@ export function useLogin() {
       } catch {
         // 프로필 조회 실패해도 로그인 자체는 됐으니 기존 목적지(from)에 둔다.
       }
+    },
+  })
+}
+
+/**
+ * 소셜 로그인. is_new 여부로 목적지를 정해 signIn() 직후 직접 navigate()한다.
+ * (예전엔 /oauth/callback/google이 PublicOnlyRoute 밑에 있어서, signIn() 순간
+ * PublicOnlyRoute의 반사적 이동과 이 navigate가 경합해 신규 가입인데도 메인 피드로
+ * 튕기는 버그가 있었다. router.tsx에서 이 라우트를 PublicOnlyRoute 밖으로 빼서
+ * 경합 자체를 없앴다 — 여기서는 목적지를 정해서 이동만 하면 된다.)
+ */
+export function useSocialLogin() {
+  const signIn = useAuthStore((s) => s.signIn)
+  const navigate = useNavigate()
+
+  return useMutation({
+    mutationFn: ({
+      provider,
+      request,
+    }: {
+      provider: string
+      request: SocialLoginRequest
+      from: string
+    }) => socialLogin(provider, request),
+    onSuccess: (data, variables) => {
+      signIn(data.access_token)
+      navigate(data.is_new ? '/settings/profile' : variables.from, { replace: true })
+    },
+  })
+}
+
+/**
+ * 로그아웃. 서버 호출(Refresh Token 무효화) 성공·실패와 무관하게 항상 clearAuth +
+ * /login 이동까지 끝낸다(onSettled) — 네트워크 문제로 서버 호출이 실패해도 사용자를
+ * "로그아웃 안 된 것처럼 보이는" 상태에 가둬두지 않기 위해서다.
+ */
+export function useLogout() {
+  const clearAuth = useAuthStore((s) => s.clearAuth)
+  const navigate = useNavigate()
+
+  return useMutation({
+    mutationFn: logout,
+    onSettled: () => {
+      clearAuth()
+      navigate('/login', { replace: true })
     },
   })
 }

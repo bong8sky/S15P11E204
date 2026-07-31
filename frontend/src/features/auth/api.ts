@@ -6,6 +6,8 @@ import type {
   LoginResponse,
   SignupRequest,
   SignupResponse,
+  SocialLoginRequest,
+  SocialLoginResponse,
 } from './types'
 
 /**
@@ -29,6 +31,32 @@ export async function signup(request: SignupRequest) {
     { skipAuthRefresh: true } as AuthRequestConfig,
   )
   return data.data
+}
+
+/**
+ * 소셜 로그인. 비밀번호 로그인과 같은 이유로 skipAuthRefresh를 붙인다 — 인가 코드가
+ * 만료/재사용된 경우도 401이 아니라 다른 상태코드(AUTH_004 등)라 실제로는 필요 없을 수 있지만,
+ * "로그인 시도 자체는 재발급 인터셉터를 안 타야 한다"는 원칙을 login()과 동일하게 지킨다.
+ */
+export async function socialLogin(provider: string, request: SocialLoginRequest) {
+  const { data } = await apiClient.post<ApiResponse<SocialLoginResponse>>(
+    `/api/auth/social/${provider}`,
+    request,
+    { skipAuthRefresh: true } as AuthRequestConfig,
+  )
+  return data.data
+}
+
+/**
+ * 로그아웃. Refresh Token 쿠키를 서버가 무효화하고 즉시 만료시켜 돌려준다
+ * (AuthController.logout 참고). skipAuthRefresh를 붙이는 이유는, 로그아웃 자체가
+ * 401을 맞아도(이미 만료된 상태 등) 재발급을 시도할 이유가 없어서다 — 어차피
+ * 곧바로 로그아웃 처리(clearAuth)할 거라 재시도가 무의미하다.
+ */
+export async function logout() {
+  await apiClient.post('/api/auth/logout', null, {
+    skipAuthRefresh: true,
+  } as AuthRequestConfig)
 }
 
 /**

@@ -9,6 +9,7 @@ import com.helloworld.global.common.ApiResponse;
 import com.helloworld.global.security.JwtTokenProvider;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
@@ -37,6 +38,18 @@ public class AuthController {
 
     private final AuthService authService;
     private final JwtTokenProvider jwtTokenProvider;
+
+    /**
+     * Refresh 쿠키의 보안 속성. 프로파일에서 조정한다.
+     * - 배포(HTTPS): secure=true, SameSite=None  → 크로스오리진 허용
+     * - 로컬(http):  secure=false, SameSite=Lax  → 브라우저가 쿠키를 저장/전송하도록
+     * 기본값을 배포 기준으로 둬서, 설정을 빼먹어도 운영이 안전한 쪽으로 동작한다.
+     */
+    @Value("${auth.refresh-cookie.secure:true}")
+    private boolean refreshCookieSecure;
+
+    @Value("${auth.refresh-cookie.same-site:None}")
+    private String refreshCookieSameSite;
 
     /** 이메일 로그인 */
     @PostMapping("/login")
@@ -96,14 +109,14 @@ public class AuthController {
 
     /**
      * Refresh Token 쿠키 생성.
-     * TODO(배포): Secure=true·SameSite=None은 HTTPS 전제. 로컬 http 크로스오리진 테스트 시
-     *  브라우저가 쿠키를 저장/전송하지 않을 수 있으니 프로파일별로 secure/sameSite 조정 필요.
+     * secure/sameSite는 프로파일 설정(auth.refresh-cookie.*)에서 주입받는다.
+     * HTTPS 배포에서는 secure=true·SameSite=None, 로컬 http에서는 false·Lax를 쓴다.
      */
     private ResponseCookie buildRefreshCookie(String value, long maxAgeSeconds) {
         return ResponseCookie.from(REFRESH_COOKIE_NAME, value)
                 .httpOnly(true)
-                .secure(true)
-                .sameSite("None")
+                .secure(refreshCookieSecure)
+                .sameSite(refreshCookieSameSite)
                 .path(REFRESH_COOKIE_PATH)
                 .maxAge(Duration.ofSeconds(maxAgeSeconds))
                 .build();
