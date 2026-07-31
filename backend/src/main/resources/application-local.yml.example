@@ -15,10 +15,32 @@ spring:
 jwt:
   secret: local-dev-secret-please-change-this-to-a-long-random-string
 
-# AWS SQS (로컬은 LocalStack 등 사용 시)
+# AWS SQS
+# 로컬은 ElasticMQ 사용(무료, SQS 호환):
+#   docker run -d --name helloworld-elasticmq -p 9324:9324 -p 9325:9325 softwaremill/elasticmq-native
+#   (큐 helloworld-follow-events 는 앱이 자동 생성하거나 elasticmq.conf로 사전 선언)
+# credentials는 ElasticMQ에선 아무 값이나 무방(test/test).
 spring.cloud.aws:
   region:
     static: ap-northeast-2
   credentials:
-    access-key: your-access-key
-    secret-key: your-secret-key
+    access-key: test
+    secret-key: test
+  sqs:
+    endpoint: http://localhost:9324   # ElasticMQ. 실제 AWS 사용 시 이 줄 제거
+
+# 팔로우 RDB 비동기 반영(SQS Worker) 설정.
+# 기본값은 코드에 있음(enabled=false, follow-queue=helloworld-follow-events) → application.yml엔 두지 않음.
+# 로컬에서 RDB 비동기 반영까지 켜려면 여기서 true. SQS 없으면 생략(false)해도 Redis 기반 팔로우는 동작.
+app:
+  sqs:
+    enabled: true
+    follow-queue: helloworld-follow-events
+
+# Refresh 쿠키: 로컬은 http라서 Secure=true면 브라우저가 쿠키를 저장하지 않는다.
+# (Swagger/브라우저에서 /api/auth/reissue·/logout 테스트가 401 나는 원인)
+# 배포(HTTPS)에서는 이 블록을 두지 않으면 기본값 secure=true·SameSite=None이 적용된다.
+auth:
+  refresh-cookie:
+    secure: false
+    same-site: Lax

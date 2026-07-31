@@ -1,0 +1,172 @@
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
+import {
+  createProfile,
+  followUser,
+  getFollowerCount,
+  getFollowerList,
+  getFollowingCount,
+  getFollowingList,
+  getFollowStatus,
+  getUserGithub,
+  getUserPosts,
+  getUserProfile,
+  unfollowUser,
+} from './api'
+import { useAuthStore } from '@/stores/useAuthStore'
+
+export function useUserProfile(userId: number | undefined) {
+  return useQuery({
+    queryKey: ['users', userId],
+    queryFn: () => getUserProfile(userId!),
+    enabled: userId !== undefined,
+  })
+}
+
+export function useCreateProfile() {
+  const queryClient = useQueryClient()
+  const myUserId = useAuthStore((s) => s.userId)
+
+  return useMutation({
+    mutationFn: createProfile,
+    // 저장 성공 후 ProfilePage가 보던 캐시(['users', myUserId])가 그대로 남아있어서
+    // 새로 저장한 내용이 화면에 반영이 안 되는 문제가 있었다. staleTime(30초) 안에는
+    // 재요청을 안 하므로, 저장 직후 그 쿼리를 무효화해서 다음에 보일 때 새로 받아오게 한다.
+    onSuccess: () => {
+      if (myUserId !== null) {
+        queryClient.invalidateQueries({ queryKey: ['users', myUserId] })
+      }
+    },
+  })
+}
+
+export function useFollowerCount(userId: number | undefined) {
+  return useQuery({
+    queryKey: ['users', userId, 'followers', 'count'],
+    queryFn: () => getFollowerCount(userId!),
+    enabled: userId !== undefined,
+  })
+}
+
+export function useFollowingCount(userId: number | undefined) {
+  return useQuery({
+    queryKey: ['users', userId, 'following', 'count'],
+    queryFn: () => getFollowingCount(userId!),
+    enabled: userId !== undefined,
+  })
+}
+
+/**
+ * 팔로우 상태 단건 조회 (GET /api/users/{id}/follow).
+ * FollowButton이 호출하는 쪽에서 이미 아는 상태(목록 항목의 is_following)를 못 받았을
+ * 때만(enabled) 직접 조회한다 — 목록에서는 항목마다 이 쿼리가 또 나가지 않게 하기 위해서다.
+ */
+export function useFollowStatus(userId: number | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ['users', userId, 'follow', 'status'],
+    queryFn: () => getFollowStatus(userId!),
+    enabled: enabled && userId !== undefined,
+  })
+}
+
+/**
+ * 팔로우/언팔로우 토글. userId는 토글 대상(target)이고, 실행하는 사람(viewer)은
+ * useAuthStore에서 가져온다.
+ *
+ * 토글 하나가 실제로 바꾸는 숫자·목록은 두 사람 몫이다 — 대상(target)의 팔로워 수·
+ * 팔로워 목록, 그리고 나(viewer)의 팔로잉 수·팔로잉 목록. 예전엔 target의 팔로워 수만
+ * 낙관적으로 갱신하고 나머지(내 팔로잉 수, 양쪽 목록)는 아예 손대지 않아서, 새로고침
+ * 전엔 안 바뀌어 보이는 버그가 있었다.
+ * 목록(무한 스크롤)까지 낙관적으로 스플라이스하면 페이지 경계·커서가 꼬이기 쉬워서,
+ * 목록은 onSettled에서 invalidate로 다시 받아온다 — 카운트만 onMutate로 즉시 반영.
+ */
+export function useToggleFollow(userId: number) {
+  const queryClient = useQueryClient()
+  const viewerId = useAuthStore((s) => s.userId)
+  const targetFollowerCountKey = ['users', userId, 'followers', 'count']
+  const viewerFollowingCountKey = viewerId !== null ? ['users', viewerId, 'following', 'count'] : null
+
+  return useMutation({
+    mutationFn: (nextIsFollowing: boolean) =>
+      nextIsFollowing ? followUser(userId) : unfollowUser(userId),
+    onMutate: async (nextIsFollowing) => {
+      const delta = nextIsFollowing ? 1 : -1
+
+      await queryClient.cancelQueries({ queryKey: targetFollowerCountKey })
+      const previousFollowerCount = queryClient.getQueryData<number>(targetFollowerCountKey)
+      queryClient.setQueryData<number>(targetFollowerCountKey, (count) =>
+        count === undefined ? count : count + delta,
+      )
+
+      let previousFollowingCount: number | undefined
+      if (viewerFollowingCountKey) {
+        await queryClient.cancelQueries({ queryKey: viewerFollowingCountKey })
+        previousFollowingCount = queryClient.getQueryData<number>(viewerFollowingCountKey)
+        queryClient.setQueryData<number>(viewerFollowingCountKey, (count) =>
+          count === undefined ? count : count + delta,
+        )
+      }
+
+      return { previousFollowerCount, previousFollowingCount }
+    },
+    onError: (_err, _nextIsFollowing, context) => {
+      if (context?.previousFollowerCount !== undefined) {
+        queryClient.setQueryData(targetFollowerCountKey, context.previousFollowerCount)
+      }
+      if (viewerFollowingCountKey && context?.previousFollowingCount !== undefined) {
+        queryClient.setQueryData(viewerFollowingCountKey, context.previousFollowingCount)
+      }
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: targetFollowerCountKey })
+      queryClient.invalidateQueries({ queryKey: ['users', userId, 'followers', 'list'] })
+      queryClient.invalidateQueries({ queryKey: ['users', userId, 'follow', 'status'] })
+      if (viewerFollowingCountKey) {
+        queryClient.invalidateQueries({ queryKey: viewerFollowingCountKey })
+        queryClient.invalidateQueries({ queryKey: ['users', viewerId, 'following', 'list'] })
+      }
+    },
+  })
+}
+
+export function useFollowingList(userId: number | undefined) {
+  return useInfiniteQuery({
+    queryKey: ['users', userId, 'following', 'list'],
+    queryFn: ({ pageParam }) => getFollowingList(userId!, pageParam),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (lastPage) =>
+      lastPage.has_next ? (lastPage.next_cursor ?? undefined) : undefined,
+    enabled: userId !== undefined,
+  })
+}
+
+export function useFollowerList(userId: number | undefined) {
+  return useInfiniteQuery({
+    queryKey: ['users', userId, 'followers', 'list'],
+    queryFn: ({ pageParam }) => getFollowerList(userId!, pageParam),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (lastPage) =>
+      lastPage.has_next ? (lastPage.next_cursor ?? undefined) : undefined,
+    enabled: userId !== undefined,
+  })
+}
+
+export function useUserPosts(userId: number | undefined) {
+  return useQuery({
+    queryKey: ['users', userId, 'posts'],
+    queryFn: () => getUserPosts(userId!),
+    enabled: userId !== undefined,
+  })
+}
+
+export function useUserGithub(userId: number | undefined) {
+  return useQuery({
+    queryKey: ['users', userId, 'github'],
+    queryFn: () => getUserGithub(userId!),
+    enabled: userId !== undefined,
+  })
+}

@@ -1,20 +1,17 @@
-import PageStub from '@/components/PageStub'
+import ProfileSettingsForm from '@/features/profile/components/ProfileSettingsForm'
 
 /**
- * 프로필 설정 = 프로필 수정. 같은 폼이고 진입 시 기존 값 유무로 갈린다.
- * 소셜 신규 가입자는 로그인 직후 이 화면으로 온다(온보딩).
+ * 프로필 설정. 회원가입 직후 온보딩으로 이 화면에 온다 (SignupForm 참고).
+ *
+ * 지금은 닉네임(필수)·한줄소개까지만 구현. 프로필 이미지·관심 태그는
+ * 업로드 API·GET /api/tags가 아직 없어 이번 라운드는 제외했다.
+ * 프로필 수정(기존 값 불러와서 편집)도 아직 없음 — 최초 생성만.
  */
 export default function ProfileSettingsPage() {
   return (
-    <PageStub
-      title="프로필 설정"
-      route="/settings/profile"
-      apis={[
-        'POST /api/profile  (최초 생성)',
-        'PUT /api/profile  (수정)',
-        'GET /api/users/check-nickname  (명세 없음 — 백엔드 작성 필요)',
-      ]}
-      note="닉네임·한줄소개·직업·관심 기술스택·관심 도메인 셀렉트 + 프로필 이미지. 관심사 선택은 별도 화면이 아니라 이 화면에 포함된다. 작성 내용이 없어도 완료 가능."
-    />
+    <div className="mx-auto max-w-md p-8">
+      <h1 className="text-ink mb-6 text-xl font-bold">프로필 설정</h1>
+      <ProfileSettingsForm />
+    </div>
   )
 }

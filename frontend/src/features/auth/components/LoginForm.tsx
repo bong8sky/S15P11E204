@@ -21,12 +21,18 @@ function LoginForm() {
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setErrorMessage('')
+    // 로그인 API를 부르기 *전에* 목적지를 state에 심어둔다. PublicOnlyRoute가
+    // signIn() 직후 이 state(redirectTo)를 보고 이동을 처리하므로, 여기서
+    // onSuccess에 navigate를 따로 두지 않는다 — 직접 부르면 PublicOnlyRoute의
+    // 반사적 '/' 이동과 경합해서 원래 가려던 곳(from) 대신 '/'로 튕길 수 있다.
+    // replace: true라 히스토리에 /login이 남지 않는 건 기존과 동일하다.
+    navigate(location.pathname, { replace: true, state: { redirectTo: from } })
+    // 닉네임 유무를 보고 /settings/profile로 보낼지 판단하는 로직은 useLogin
+    // 훅의 onSuccess로 옮겼다 (여기 넘기는 콜백은 컴포넌트 언마운트 타이밍 때문에
+    // 실행이 안 되는 문제가 있었다 — features/auth/hooks.ts 주석 참고).
     mutate(
       { email, password },
       {
-        // replace: true — 히스토리에 /login을 남기지 않는다. 남기면 뒤로가기 시
-        // PublicOnlyRoute가 즉시 되돌려 보내 "뒤로가기가 안 먹는" 것처럼 보인다.
-        onSuccess: () => navigate(from, { replace: true }),
         onError: (error) =>
           setErrorMessage(getErrorMessage(error, '로그인에 실패했습니다.')),
       },
