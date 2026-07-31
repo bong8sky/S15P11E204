@@ -23,3 +23,11 @@ jwt:
   secret: ${JWT_SECRET:local-dev-secret-please-change-this-to-a-long-random-string}
   access-token-validity-ms: 1800000        # 30분
   refresh-token-validity-ms: 1209600000    # 14일
+
+# SQS 큐 이름 (좋아요 등 비동기 이벤트). 큐는 AWS 콘솔(또는 LocalStack)에서 미리 만들어둬야 한다.
+app:
+  sqs:
+    post-like-queue: ${SQS_POST_LIKE_QUEUE:post-like-events}
+    # 실제 AWS 큐/자격증명이 없는 개인 로컬 실행에서 false로 두면 SQS 리스너가 아예 안 뜬다
+    # (docker-compose/EC2 배포는 env 미설정 시 기본 true라 영향 없음). 각자 application-local.yml에서 override.
+    listener-enabled: ${SQS_LISTENER_ENABLED:true}

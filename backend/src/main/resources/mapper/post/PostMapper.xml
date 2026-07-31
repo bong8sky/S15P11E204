@@ -71,4 +71,29 @@
         </foreach>
     </insert>
 
+    <!-- 게시물 단건 조회 -->
+    <select id="selectById" resultType="com.helloworld.domain.post.entity.Post">
+        SELECT
+            post_id, user_id, post_type, content, thumbnail_url,
+            github_url, project_link, ai_summary,
+            view_count, like_count, comment_count, is_public,
+            created_at, updated_at
+        FROM posts
+        WHERE post_id = #{postId}
+    </select>
+
+    <!-- like_count 캐시 +1 (Redis 정본 → RDB 비동기 반영) -->
+    <update id="increaseLikeCount">
+        UPDATE posts
+        SET like_count = like_count + 1
+        WHERE post_id = #{postId}
+    </update>
+
+    <!-- like_count 캐시 -1 (0 미만 방지) -->
+    <update id="decreaseLikeCount">
+        UPDATE posts
+        SET like_count = GREATEST(like_count - 1, 0)
+        WHERE post_id = #{postId}
+    </update>
+
 </mapper>
