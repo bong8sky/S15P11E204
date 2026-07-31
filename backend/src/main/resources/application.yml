@@ -28,3 +28,13 @@ jwt:
   secret: ${JWT_SECRET:local-dev-secret-please-change-this-to-a-long-random-string}
   access-token-validity-ms: 1800000        # 30분
   refresh-token-validity-ms: 1209600000    # 14일
+
+# 인증 부가 설정
+auth:
+  # Refresh Token 쿠키의 보안 속성. 여기 값은 배포(HTTPS) 기준이다.
+  # 로컬은 http라서 Secure=true면 브라우저가 쿠키를 저장하지 않으므로
+  # application-local.yml 에서 secure: false / same-site: Lax 로 덮어쓴다.
+  # (배포에서 바꿔야 하면 환경변수 AUTH_REFRESH_COOKIE_SAME_SITE 등으로 주입)
+  refresh-cookie:
+    secure: true
+    same-site: None
