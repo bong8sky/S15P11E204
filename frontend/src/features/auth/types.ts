@@ -31,3 +31,18 @@ export interface SignupResponse {
 export interface EmailAvailabilityResponse {
   is_available: boolean
 }
+
+/** POST /api/auth/social/{provider} 요청. code=구글 인가 코드, redirect_uri=인가 요청 때 쓴 값과 동일해야 함(구글이 검증). */
+export interface SocialLoginRequest {
+  code: string
+  redirect_uri: string
+}
+
+/** POST /api/auth/social/{provider} 의 data. is_new=true면 프로필 설정으로, false면 원래 목적지로. */
+export interface SocialLoginResponse {
+  access_token: string
+  token_type: string
+  expires_in: number
+  user_id: number
+  is_new: boolean
+}

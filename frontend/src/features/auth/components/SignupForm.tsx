@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useCheckEmailAvailability, useSignup } from '../hooks'
+import GoogleLoginButton from './GoogleLoginButton'
 import { getErrorMessage } from '@/api/errors'
 
 /** 백엔드 UserCreateRequest의 @Size(min = 8)과 같은 값. 한쪽만 바꾸면 조용히 어긋난다. */
@@ -151,6 +152,12 @@ function SignupForm() {
       >
         {isPending ? '가입 중...' : '회원가입'}
       </button>
+
+      <div className="border-line flex items-center gap-3 text-xs before:h-px before:flex-1 before:bg-current after:h-px after:flex-1 after:bg-current">
+        <span className="text-ink-subtle">또는</span>
+      </div>
+
+      <GoogleLoginButton />
 
       <Link
         to="/login"
