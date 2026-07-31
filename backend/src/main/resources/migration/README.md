@@ -32,6 +32,7 @@ docker exec -it helloworld-mysql mysql -uroot -p helloworld
 |---|---|---|
 | 001 | `users.introduce` 컬럼 추가 | ✅ 2026-07-29 |
 | 002 | `tags` 마스터 시드 12건 (초안 — 팀 조정 예정) | ✅ 2026-07-31 |
+| 003 | `users.exp_point` / `level` 컬럼 제거 (미사용) | ⬜ 미적용 |
 
 > **시드 데이터 수정 규칙**: 이미 실행된 파일을 고치면 환경마다 상태가 어긋납니다.
 > 태그를 바꿀 때는 `002`를 수정하지 말고 `003_*.sql`을 새로 만들어 INSERT/UPDATE/DELETE 하세요.
