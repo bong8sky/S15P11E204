@@ -38,14 +38,3 @@ auth:
   refresh-cookie:
     secure: true
     same-site: None
-
-# 소셜 로그인(구글). client-id/secret은 환경변수로 주입한다.
-#  - 배포: docker-compose environment(OAUTH_GOOGLE_*) ← 루트 .env
-#  - 로컬: application-local.yml 에서 채움
-#  - token/userinfo URI는 구글 공용 엔드포인트라 고정. client-secret은 코드/커밋에 두지 않는다.
-oauth:
-  google:
-    client-id: ${OAUTH_GOOGLE_CLIENT_ID:}
-    client-secret: ${OAUTH_GOOGLE_CLIENT_SECRET:}
-    token-uri: https://oauth2.googleapis.com/token
-    userinfo-uri: https://www.googleapis.com/oauth2/v3/userinfo
