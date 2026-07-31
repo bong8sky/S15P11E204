@@ -1,10 +1,9 @@
 package com.helloworld.domain.like.controller;
 
 import com.helloworld.domain.like.dto.response.LikeToggleResponse;
-import com.helloworld.domain.like.dto.response.PostLikerResponse;
+import com.helloworld.domain.like.dto.response.PostLikersResponse;
 import com.helloworld.domain.like.service.PostLikeService;
 import com.helloworld.global.common.ApiResponse;
-import com.helloworld.global.common.CursorResponse;
 import com.helloworld.global.security.LoginUserId;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -34,13 +33,16 @@ public class PostLikeController {
         return ResponseEntity.ok(ApiResponse.success(data));
     }
 
-    /** 좋아요 누른 사용자 목록 (GET /api/posts/{post_id}/likes) */
+    /**
+     * 좋아요 누른 사용자 목록 (GET /api/posts/{post_id}/likes).
+     * 응답 모양은 프론트 계약(PostLikesResponse: users/next_cursor/has_next)에 맞춘다.
+     */
     @GetMapping("/likes")
-    public ResponseEntity<ApiResponse<CursorResponse<PostLikerResponse>>> getLikers(
+    public ResponseEntity<ApiResponse<PostLikersResponse>> getLikers(
             @PathVariable("post_id") Long postId,
             @RequestParam(value = "cursor", required = false) Long cursor,
             @RequestParam(value = "size", defaultValue = "20") int size) {
-        CursorResponse<PostLikerResponse> data = postLikeService.getLikers(postId, cursor, size);
+        PostLikersResponse data = PostLikersResponse.from(postLikeService.getLikers(postId, cursor, size));
         return ResponseEntity.ok(ApiResponse.success(data));
     }
 }
