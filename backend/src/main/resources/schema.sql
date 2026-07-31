@@ -33,8 +33,6 @@ CREATE TABLE users (
     profile_image_url  VARCHAR(500) NULL,
     introduce          VARCHAR(255) NULL COMMENT '한줄소개 (프로필 생성 단계에서 설정)',
     github_username    VARCHAR(100) NULL COMMENT '잔디 연동용',
-    exp_point          INT          NOT NULL DEFAULT 0,
-    level              INT          NOT NULL DEFAULT 1,
     role               VARCHAR(20)  NOT NULL DEFAULT 'USER',
     created_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

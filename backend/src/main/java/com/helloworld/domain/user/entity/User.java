@@ -27,8 +27,6 @@ public class User {
     private String profileImageUrl;
     private String introduce;      // 한줄소개 (프로필 생성 단계에서 설정)
     private String githubUsername;
-    private Integer expPoint;
-    private Integer level;
     private String role;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
