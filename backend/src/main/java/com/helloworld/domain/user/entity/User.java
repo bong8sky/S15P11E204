@@ -26,8 +26,6 @@ public class User {
     private String nickname;       // 서비스 내 닉네임 (검색 대상)
     private String profileImageUrl;
     private String githubUsername;
-    private Integer expPoint;
-    private Integer level;
     private String role;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
