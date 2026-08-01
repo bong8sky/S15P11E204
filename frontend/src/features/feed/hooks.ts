@@ -6,6 +6,7 @@ import {
 } from '@tanstack/react-query'
 import type { InfiniteData } from '@tanstack/react-query'
 import { uploadFile } from '@/api/files'
+import { useAuthStore } from '@/stores/useAuthStore'
 import {
   analyzeProject,
   createPost,
@@ -60,10 +61,17 @@ export interface SubmitPostInput {
  */
 export function useSubmitPost() {
   const queryClient = useQueryClient()
+  const myUserId = useAuthStore((s) => s.userId)
   return useMutation({
     // 게시 성공 시 피드 목록을 무효화해 새 글이 최상단에 보이게 한다.
+    // 프로필 하단 게시글 그리드(['users', myUserId, 'posts'])도 같이 무효화한다 —
+    // 예전엔 피드만 무효화해서, 글을 쓰고 내 프로필로 가면 staleTime(30초) 안에는
+    // 옛 캐시가 그대로 보여 "게시물이 프로필에 안 올라간다"로 보이는 버그가 있었다.
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['posts', 'feed'] })
+      if (myUserId !== null) {
+        void queryClient.invalidateQueries({ queryKey: ['users', myUserId, 'posts'] })
+      }
     },
     mutationFn: async ({ base, thumbnail, images, onUploaded }: SubmitPostInput) => {
       const uploadOnce = async (target: UploadTarget) => {

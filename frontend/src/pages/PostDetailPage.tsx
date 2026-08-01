@@ -21,7 +21,7 @@ export default function PostDetailPage() {
       route="/posts/:postId"
       apis={[
         'GET /api/posts/{post_id}',
-        'GET /api/posts/{post_id}/comments?cursor=&size=10  (병렬 호출)',
+        'GET /api/posts/{post_id}/comments?cursor=&size=5  (병렬 호출)',
         'POST /api/posts/{post_id}/like',
         'POST /api/posts/ai-summary  (AI 요약 버튼)',
       ]}

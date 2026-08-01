@@ -5,6 +5,7 @@ import type {
   PostCreateRequest,
   PostSummary,
 } from '@/features/feed/types'
+import { getFile, putFile } from './fileStore'
 
 /**
  * msw 핸들러 — 개발/테스트 전용, 프로덕션 번들 제외 (main.tsx의 DEV 가드).
@@ -15,10 +16,27 @@ import type {
  * 응답은 실서버와 동일하게 ApiResponse 래퍼 + snake_case (CLAUDE.md 규칙 3·7).
  */
 
-/** 업로드된 목 파일 저장소. 메모리에만 있어 새로고침하면 사라진다 — 목 게시물도 함께 휘발되므로 감수. */
-const uploadedFiles = new Map<string, File>()
+// 업로드된 목 파일은 IndexedDB에 둔다 (./fileStore) — 이유는 그 파일 주석 참고.
 
-let nextPostId = 1000
+/**
+ * sessionStorage 복원 헬퍼. 목 상태(프로필·팔로우 관계·작성한 글)를 새로고침 너머로 잇는다.
+ * 탭을 닫으면(세션 종료) 사라지는 건 그대로 둔다 — 그때는 다시 처음부터 시작.
+ *
+ * 파일 맨 위에 두는 이유: 아래 여러 저장소가 모듈 로드 시점에 이걸 부른다. 함수 선언이라
+ * 호이스팅되긴 하지만, 선언 위치가 사용처보다 아래면 나중에 화살표 함수로 바꾸는 순간
+ * TDZ 에러로 msw가 통째로 안 뜬다. 순서에 기대지 않게 정의를 앞으로 옮겨 뒀다.
+ *
+ * 주의: JSON.parse 결과를 캐스팅할 뿐 런타임 검증은 하지 않는다. 저장한 모양이
+ * 바뀔 수 있는 값이라면 호출하는 쪽에서 형태를 걸러야 한다 (createdPosts 참고).
+ */
+function loadJSON<T>(key: string, fallback: T): T {
+  try {
+    const raw = sessionStorage.getItem(key)
+    return raw ? (JSON.parse(raw) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
 
 // ── 피드 시드 데이터 ─────────────────────────────
 // 이미지는 외부 placeholder(picsum)를 쓴다 — 목 전용 데이터라 앱 코드와 무관하고,
@@ -31,7 +49,10 @@ const MOCK_USERS = [
   { user_id: 104, nickname: 'jun.dev', profile_image_url: null },
 ]
 
-/** 목 모드에서 글을 쓰면 이 계정으로 저장된다 — 실제 로그인 사용자 정보는 목이 알 수 없다. */
+/**
+ * 요청자를 알 수 없을 때(Authorization 헤더 없음) 쓰는 자리표시자 작성자.
+ * 평소에는 mockAuthorOf()가 JWT의 user_id + 저장된 프로필로 진짜 작성자를 만든다.
+ */
 const MOCK_ME = { user_id: 999, nickname: '나', profile_image_url: null }
 
 const SEED_POSTS: PostSummary[] = [
@@ -171,8 +192,51 @@ const FILLER_POSTS: PostSummary[] = Array.from({ length: 18 }, (_, index) => {
   }
 })
 
+// 사용자가 목 모드에서 쓴 글만 sessionStorage에 백업한다 — 시드(SEED/FILLER)는 코드에서
+// 다시 만들어지므로 저장할 필요가 없고, 본문은 텍스트라 용량 부담도 없다. 첨부 이미지는
+// 문자열이 아니라서 여기 못 담고 IndexedDB(./fileStore)가 따로 맡는다.
+const CREATED_POSTS_STORAGE_KEY = 'msw:mockCreatedPosts'
+
+/**
+ * 복원한 항목이 지금의 PostSummary 모양인지 확인한다.
+ *
+ * loadJSON은 JSON.parse 결과를 캐스팅만 하므로 타입이 주는 보장이 없다. 개발 중에
+ * PostSummary가 바뀌면(백엔드 계약이 확정되면 반드시 바뀐다) sessionStorage에는 옛 모양이
+ * 그대로 남아 있고, 그 상태로 새로고침하면 mockPostsFor의 post.image_urls[0]이나
+ * post.author.user_id에서 TypeError가 나 프로필 화면이 통째로 죽는다.
+ * 여기서 거르면 옛 항목만 조용히 버려지고 앱은 계속 돈다.
+ */
+function isRestorablePost(value: unknown): value is PostSummary {
+  if (typeof value !== 'object' || value === null) return false
+  const post = value as Partial<PostSummary>
+  return (
+    typeof post.post_id === 'number' &&
+    (post.post_type === 'PROJECT' || post.post_type === 'CARD_NEWS') &&
+    typeof post.content === 'string' &&
+    Array.isArray(post.image_urls) &&
+    Array.isArray(post.tech_stacks) &&
+    typeof post.author === 'object' &&
+    post.author !== null &&
+    typeof post.author.user_id === 'number'
+  )
+}
+
+const restoredPosts = loadJSON<unknown>(CREATED_POSTS_STORAGE_KEY, [])
+// 배열이 아닌 값이 들어있을 수도 있다(직접 수정·다른 버전이 쓴 값) — 그 경우도 통째로 버린다.
+const createdPosts: PostSummary[] = Array.isArray(restoredPosts)
+  ? restoredPosts.filter(isRestorablePost)
+  : []
+
+function saveCreatedPosts() {
+  sessionStorage.setItem(CREATED_POSTS_STORAGE_KEY, JSON.stringify(createdPosts))
+}
+
 /** 피드 목 저장소 — 게시물 생성 목이 여기에 추가해서, 방금 게시한 글이 피드 최상단에 보인다. */
-const mockPosts: PostSummary[] = [...SEED_POSTS, ...FILLER_POSTS]
+const mockPosts: PostSummary[] = [...createdPosts, ...SEED_POSTS, ...FILLER_POSTS]
+
+// 복원한 글보다 큰 값에서 이어간다 — 1000으로 되돌리면 새로고침 후 쓴 글이
+// 복원된 글과 post_id가 겹쳐서 피드 커서·React key가 꼬인다.
+let nextPostId = createdPosts.reduce((max, post) => Math.max(max, post.post_id), 1000)
 
 // ── 좋아요·댓글 시드 생성기 — post_id 기반 결정적 생성 (새로고침해도 같은 목록) ──
 
@@ -357,20 +421,11 @@ interface MockProfile {
   profile_image_url: string | null
 }
 
-// 프로필·팔로우 관계는 sessionStorage에 백업해뒀다가 모듈 로드 시 복원한다.
+// 프로필·팔로우 관계도 sessionStorage에 백업한다 (loadJSON은 파일 상단 참고).
 // 새로고침(주소창 직접 입력 포함)해도 안 날아가게 하려는 것 — 페이지 이동마다
 // 9001~9003처럼 링크가 없는 테스트 유저에게 가려면 주소창 입력이 불가피해서
 // 순수 메모리 저장(Map)만으로는 "여러 명 팔로우 → 목록 확인"이 안 됐다.
 // 탭을 닫으면(세션 종료) 사라지는 건 유지 — 그때는 다시 처음부터 시작.
-function loadJSON<T>(key: string, fallback: T): T {
-  try {
-    const raw = sessionStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as T) : fallback
-  } catch {
-    return fallback
-  }
-}
-
 const PROFILES_STORAGE_KEY = 'msw:mockProfiles'
 const FOLLOW_GRAPH_STORAGE_KEY = 'msw:mockFollowGraph'
 
@@ -424,6 +479,42 @@ function getViewerId(request: Request): number | null {
     return sub ? Number(sub) : null
   } catch {
     return null
+  }
+}
+
+/**
+ * 글을 쓰는 순간의 작성자 정보 — 요청자(JWT sub)와 그가 저장해 둔 프로필(mockProfiles)에서 만든다.
+ *
+ * 예전엔 MOCK_ME 상수를 그대로 박아 넣었다. 그래서 (1) 프로필에서 닉네임을 바꿔도 내가 쓴 글의
+ * 작성자는 영영 '나'였고, (2) 작성자 user_id가 999로 고정돼 내 프로필 그리드에서도 내 글을
+ * 찾을 수 없었다. 실제 서버는 인증 주체(user_id)로 저장하므로 그 모양에 맞춘다.
+ */
+function mockAuthorOf(request: Request): PostAuthor {
+  const viewerId = getViewerId(request)
+  if (viewerId === null) return MOCK_ME
+  const profile = mockProfiles.get(viewerId)
+  return {
+    user_id: viewerId,
+    nickname: profile?.nickname ?? MOCK_ME.nickname,
+    profile_image_url: profile?.profile_image_url ?? null,
+  }
+}
+
+/**
+ * 조회 시점의 최신 프로필을 작성자 정보에 덮어쓴다 — 실제 서버가 posts와 users를
+ * JOIN해서 내려주는 것과 같은 효과.
+ *
+ * 게시물이 작성자 이름·사진을 응답에 복사해 들고 있기 때문에(PostAuthor), 저장된 값만
+ * 돌려주면 프로필을 바꿔도 **이미 쓴 글**의 이름이 안 바뀐다. 프로필이 목에 없는
+ * 시드 유저(101~104)는 저장된 값을 그대로 쓴다.
+ */
+function resolveAuthor(author: PostAuthor): PostAuthor {
+  const profile = mockProfiles.get(author.user_id)
+  if (!profile) return author
+  return {
+    user_id: author.user_id,
+    nickname: profile.nickname ?? author.nickname,
+    profile_image_url: profile.profile_image_url ?? author.profile_image_url,
   }
 }
 
@@ -501,28 +592,23 @@ async function resolveUserSummary(userId: number, authHeader: string | null) {
 
 // ── posts: 프로필 하단 게시글 그리드 (백엔드 미구현 — msw 목 대상 임시 계약) ──
 // 명세서에 이 API 문서가 따로 없어서, 팔로우 목록과 같은 형태(content/next_cursor/
-// has_next)로 맞췄다. 결정적(deterministic) 목 데이터라 같은 user_id는 새로고침해도
-// 항상 같은 개수·내용을 돌려준다 — 별도 저장소 없이도 일관되게 보인다.
-const THUMBNAIL_COLORS = ['#f87171', '#fb923c', '#facc15', '#4ade80', '#60a5fa', '#a78bfa']
-
-function placeholderThumbnail(seed: number): string {
-  const color = THUMBNAIL_COLORS[seed % THUMBNAIL_COLORS.length]
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="${color}"/></svg>`
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`
-}
-
+// has_next)로 맞췄다.
+//
+// 피드 저장소(mockPosts)에서 그 사람이 쓴 글만 뽑는다 — 실제 서버가 posts를 작성자로
+// 조회하는 것과 같은 모양이다. 예전엔 user_id로 가짜 목록을 그때그때 지어냈는데,
+// 그러면 목 모드에서 글을 써도(POST /api/posts는 mockPosts에 넣는다) 그리드는 딴 곳을
+// 보고 있어서 "게시물이 프로필에 안 올라간다"가 됐다.
+// 글이 없는 사람은 빈 배열이다(ProfilePage가 그리드를 아예 그리지 않음).
 function mockPostsFor(userId: number) {
-  // 유저마다 게시글 개수가 다르게 보이도록 2~6개 사이에서 결정적으로 정한다.
-  const count = (userId % 5) + 2
-  return Array.from({ length: count }, (_, i) => {
-    const postId = userId * 100 + i
-    return {
-      post_id: postId,
-      // 3개 중 1개는 썸네일 없는 케이스(카드뉴스가 아닌 텍스트 위주 글 등)도 재현.
-      thumbnail_url: i % 3 === 0 ? null : placeholderThumbnail(postId),
-      post_type: i % 2 === 0 ? 'PROJECT' : 'CARD_NEWS',
-    }
-  })
+  return mockPosts
+    .filter((post) => post.author.user_id === userId)
+    .sort((a, b) => b.post_id - a.post_id)
+    .map((post) => ({
+      post_id: post.post_id,
+      // 카드뉴스는 thumbnail_url이 없다 — 실제 서버가 그렇듯 첫 이미지를 대표컷으로 쓴다.
+      thumbnail_url: post.thumbnail_url ?? post.image_urls[0] ?? null,
+      post_type: post.post_type,
+    }))
 }
 
 // ── github: 프로필 기술스택·잔디 ──────────────────────────────────
@@ -634,7 +720,10 @@ export const handlers = [
       .filter((post) => !postType || post.post_type === postType)
       .filter((post) => cursor === null || post.post_id < cursor)
 
-    const posts = filtered.slice(0, size)
+    // 작성자는 저장된 스냅샷이 아니라 조회 시점의 최신 프로필로 채운다(실서버의 JOIN 대용).
+    const posts = filtered
+      .slice(0, size)
+      .map((post) => ({ ...post, author: resolveAuthor(post.author) }))
     return HttpResponse.json({
       status: 'SUCCESS',
       message: '피드 조회 성공',
@@ -658,6 +747,10 @@ export const handlers = [
     }
     post.is_liked = !post.is_liked
     post.like_count += post.is_liked ? 1 : -1
+    // 사용자가 쓴 글이면 바뀐 좋아요 상태도 그 자리에서 저장한다.
+    // createdPosts와 mockPosts는 같은 객체를 공유하므로, 저장을 미루면 "다음 글을 쓸 때
+    // 이전 글의 좋아요가 덩달아 저장되는" 예측 불가능한 시점이 된다.
+    if (createdPosts.includes(post)) saveCreatedPosts()
     return HttpResponse.json({
       status: 'SUCCESS',
       message: post.is_liked ? '좋아요를 눌렀습니다.' : '좋아요를 취소했습니다.',
@@ -682,7 +775,7 @@ export const handlers = [
     // 내가 눌렀으면 맨 앞에 나, 나머지는 결정적 가짜 사용자로 like_count를 채운다.
     const othersCount = Math.max(post.like_count - (post.is_liked ? 1 : 0), 0)
     const allUsers = [
-      ...(post.is_liked ? [MOCK_ME] : []),
+      ...(post.is_liked ? [mockAuthorOf(request)] : []),
       ...Array.from({ length: othersCount }, (_, i) => likerOf(post.post_id, i)),
     ]
     const users = allUsers.slice(offset, offset + size)
@@ -770,7 +863,7 @@ export const handlers = [
       )
     }
     const fileId = crypto.randomUUID()
-    uploadedFiles.set(fileId, file)
+    await putFile(fileId, file)
     return HttpResponse.json({
       status: 'SUCCESS',
       message: '파일 업로드 성공',
@@ -779,8 +872,8 @@ export const handlers = [
   }),
 
   // 업로드한 파일을 그대로 돌려줘서 <img src>가 실제로 보이게 한다.
-  http.get('/api/files/:fileId', ({ params }) => {
-    const file = uploadedFiles.get(params.fileId as string)
+  http.get('/api/files/:fileId', async ({ params }) => {
+    const file = await getFile(params.fileId as string)
     if (!file) return new HttpResponse(null, { status: 404 })
     return new HttpResponse(file, { headers: { 'Content-Type': file.type } })
   }),
@@ -1025,11 +1118,10 @@ export const handlers = [
       )
     }
     nextPostId += 1
-    // 피드 목 저장소에도 넣는다 — 방금 게시한 글이 피드 최상단에 보이게.
-    mockPosts.unshift({
+    const created: PostSummary = {
       post_id: nextPostId,
       post_type: body.post_type,
-      author: MOCK_ME,
+      author: mockAuthorOf(request),
       content: body.content,
       thumbnail_url: body.thumbnail_url ?? null,
       image_urls: body.image_urls ?? [],
@@ -1038,7 +1130,12 @@ export const handlers = [
       comment_count: 0,
       is_liked: false,
       created_at: new Date().toISOString(),
-    })
+    }
+    // 피드 목 저장소에 넣는다 — 방금 게시한 글이 피드 최상단에 보이게.
+    // createdPosts에도 같이 넣고 저장해야 새로고침 후에 복원된다 (같은 객체를 공유한다).
+    mockPosts.unshift(created)
+    createdPosts.unshift(created)
+    saveCreatedPosts()
     return HttpResponse.json(
       {
         status: 'SUCCESS',
