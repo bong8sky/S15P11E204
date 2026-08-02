@@ -95,7 +95,10 @@ export default function SearchBar({
               }}
               onClick={() => setOpen(true)}
               onKeyDown={(e) => {
-                // 한글 조합을 확정하는 Enter가 제출로 번지지 않게 (keyCode 229 포함).
+                // 한글 조합을 확정하는 Enter가 제출로 번지지 않게.
+                // keyCode 229는 폐기된 속성이지만 의도적으로 유지 — Safari는 조합 확정
+                // Enter를 compositionend 이후에 쏴서 isComposing이 false라 이것만으로
+                // 잡아야 한다 (Chrome은 isComposing으로 충분).
                 if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
                   e.preventDefault()
                 }
@@ -126,7 +129,13 @@ export default function SearchBar({
         </form>
 
         {open && (
-          <div className="border-line bg-surface absolute inset-x-0 top-full z-20 mt-2 rounded-xl border p-2 shadow-lg">
+          // onMouseDown preventDefault: 클릭해도 input이 blur되지 않게 — Safari는 버튼
+          // 클릭 시 포커스를 주지 않아 relatedTarget이 null이 되고, blur 닫힘이 클릭보다
+          // 먼저 실행돼 항목 클릭이 증발한다. 포커스를 안 뺏으면 닫힘 판정 자체가 없다.
+          <div
+            onMouseDown={(e) => e.preventDefault()}
+            className="border-line bg-surface absolute inset-x-0 top-full z-20 mt-2 rounded-xl border p-2 shadow-lg"
+          >
             <RecentSearchList
               onSelect={(recent) => goSearch(recent.keyword, recent.type)}
             />
