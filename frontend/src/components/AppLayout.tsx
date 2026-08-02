@@ -12,9 +12,9 @@ import PostComposerModal from '@/features/feed/components/PostComposerModal'
  * 지금은 라우팅이 실제로 도는지 확인하기 위한 뼈대다. 디자인 시안 확정 후 채운다.
  */
 
+// 검색은 사이드바 메뉴가 아니라 홈 상단 검색 바(features/search/SearchBar)로 진입한다.
 const NAV = [
   { to: '/', label: '홈', end: true },
-  { to: '/search', label: '검색' },
   { to: '/notifications', label: '알림' },
   { to: '/chat', label: 'DM' },
   { to: '/users/me', label: '프로필' },

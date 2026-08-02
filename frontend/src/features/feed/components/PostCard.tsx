@@ -1,23 +1,11 @@
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { formatRelativeTime } from '../format'
+import UserAvatar from '@/components/UserAvatar'
+import { formatRelativeTime, toExcerpt } from '../format'
 import { useToggleLike } from '../hooks'
 import CommentListModal from './CommentListModal'
 import LikeListModal from './LikeListModal'
-import UserAvatar from './UserAvatar'
 import type { PostSummary } from '../types'
-
-/** 카드 미리보기용 발췌 — Markdown 문법 기호를 걷어낸 평문. */
-function toExcerpt(markdown: string): string {
-  return markdown
-    .replace(/```[\s\S]*?```/g, ' ') // 코드 블록
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ') // 이미지
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1') // 링크 → 텍스트만
-    .replace(/^#{1,6}\s+/gm, '') // 헤딩
-    .replace(/[*_`>~]/g, '') // 강조·인용 기호
-    .replace(/\s+/g, ' ')
-    .trim()
-}
 
 const MAX_VISIBLE_TAGS = 4
 
