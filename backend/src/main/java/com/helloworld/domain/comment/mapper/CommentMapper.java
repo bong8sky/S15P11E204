@@ -1,0 +1,47 @@
+package com.helloworld.domain.comment.mapper;
+
+import com.helloworld.domain.comment.dto.response.CommentResponse;
+import com.helloworld.domain.comment.entity.Comment;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+import java.util.List;
+
+/**
+ * 댓글 DB 접근 (MyBatis). SQL은 resources/mapper/comment/CommentMapper.xml 에 작성.
+ * namespace가 이 인터페이스 FQCN과 일치해야 한다.
+ *
+ * [학습 포인트] 조회용 메서드가 엔티티(Comment)와 DTO(CommentResponse)로 나뉘는 이유
+ *  - selectCommentById: 권한 검증에 필요한 원본 행(작성자·삭제여부)을 그대로 가져온다.
+ *  - selectCommentsByPostId: 화면에 내려줄 형태(작성자 닉네임 조인)로 바로 받는다.
+ *    목록마다 작성자를 N번 더 조회하는 N+1 문제를 JOIN 한 번으로 피한다.
+ */
+@Mapper
+public interface CommentMapper {
+
+    /** 게시물 존재 여부 (삭제 기능이 없으므로 행 존재만 확인) */
+    boolean existsPost(@Param("postId") Long postId);
+
+    /** 댓글 등록. 성공 시 comment.commentId 채워짐 */
+    int insertComment(Comment comment);
+
+    /** 댓글 단건 조회 (삭제된 것도 포함해서 가져온다 — 삭제 여부 판단은 Service가 한다) */
+    Comment selectCommentById(@Param("commentId") Long commentId);
+
+    /** 본문 수정. updated_at은 테이블의 ON UPDATE CURRENT_TIMESTAMP가 갱신 */
+    int updateCommentContent(@Param("commentId") Long commentId, @Param("content") String content);
+
+    /** Soft delete (is_deleted = TRUE) */
+    int softDeleteComment(@Param("commentId") Long commentId);
+
+    /** 게시물의 댓글 목록 (작성자 조인, 삭제된 댓글 제외, 오래된 순) */
+    List<CommentResponse> selectCommentsByPostId(@Param("postId") Long postId,
+                                                 @Param("offset") int offset,
+                                                 @Param("size") int size);
+
+    /** 게시물의 (삭제되지 않은) 댓글 개수 — 페이징 totalCount 용 */
+    long countCommentsByPostId(@Param("postId") Long postId);
+
+    /** posts.comment_count 증감. delta는 +1 / -1 */
+    int addPostCommentCount(@Param("postId") Long postId, @Param("delta") int delta);
+}
