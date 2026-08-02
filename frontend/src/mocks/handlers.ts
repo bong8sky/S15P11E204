@@ -580,6 +580,116 @@ function mockContributionsFor(userId: number) {
   })
 }
 
+// ── search: 통합 검색·최근 검색어 (백엔드 domain/search 미구현 — msw 목 대상 임시 계약) ──
+// 노션 명세(검색 실행/최근 검색/기록 저장·삭제)를 백엔드 실제 규약(ApiResponse + snake_case)으로
+// 변환해 재현한다 — 명세와 다르게 정의한 지점은 features/search/types.ts 상단 주석 참고.
+
+const SEARCH_TYPES = ['ALL', 'POST', 'USER', 'TECH_STACK'] as const
+type MockSearchType = (typeof SEARCH_TYPES)[number]
+
+const SEARCH_HISTORY_STORAGE_KEY = 'msw:mockSearchHistory'
+
+interface MockRecentSearch {
+  history_id: number
+  keyword: string
+  type: MockSearchType
+  searched_at: string
+}
+
+// userId -> 최신순 목록. mockProfiles와 같은 이유로 sessionStorage에 백업한다.
+const mockSearchHistory = new Map<number, MockRecentSearch[]>(
+  loadJSON<[number, MockRecentSearch[]][]>(SEARCH_HISTORY_STORAGE_KEY, []),
+)
+
+// 복원한 기록보다 큰 값에서 이어간다 — 겹치면 삭제(history_id 기준)가 엉뚱한 걸 지운다.
+let nextHistoryId =
+  1 + Math.max(0, ...[...mockSearchHistory.values()].flat().map((h) => h.history_id))
+
+function saveSearchHistoryStore() {
+  sessionStorage.setItem(
+    SEARCH_HISTORY_STORAGE_KEY,
+    JSON.stringify([...mockSearchHistory.entries()]),
+  )
+}
+
+/**
+ * 검색 실행·결과 클릭 시 호출 — 같은 검색어는 지우고 최상단에 다시 넣는다
+ * (명세: 중복 시 갱신, 유저당 최대 10개). history_id는 기존 것을 유지해
+ * 화면이 항목을 추적하는 키가 흔들리지 않게 한다.
+ */
+function upsertSearchHistory(userId: number, keyword: string, type: MockSearchType) {
+  const list = mockSearchHistory.get(userId) ?? []
+  const existingIndex = list.findIndex((h) => h.keyword === keyword)
+  const historyId = existingIndex === -1 ? nextHistoryId++ : list[existingIndex].history_id
+  if (existingIndex !== -1) list.splice(existingIndex, 1)
+  list.unshift({
+    history_id: historyId,
+    keyword,
+    type,
+    searched_at: new Date().toISOString(),
+  })
+  mockSearchHistory.set(userId, list.slice(0, 10))
+  saveSearchHistoryStore()
+}
+
+/**
+ * 닉네임 부분 일치 — 시드 사용자 + 이 목이 아는 프로필(테스트유저·직접 저장한 것)을 합친다.
+ * 같은 user_id면 프로필 쪽이 이긴다(닉네임을 바꿨으면 바뀐 이름으로 검색돼야 하므로).
+ * id 내림차순 정렬은 커서 페이징 기준이다.
+ */
+function searchUsersMock(keyword: string) {
+  const kw = keyword.toLowerCase()
+  const byId = new Map<
+    number,
+    { user_id: number; nickname: string; profile_image_url: string | null }
+  >()
+  for (const user of MOCK_USERS) byId.set(user.user_id, user)
+  for (const profile of mockProfiles.values()) {
+    if (profile.nickname) {
+      byId.set(profile.user_id, {
+        user_id: profile.user_id,
+        nickname: profile.nickname,
+        profile_image_url: profile.profile_image_url,
+      })
+    }
+  }
+  return [...byId.values()]
+    .filter((user) => user.nickname.toLowerCase().includes(kw))
+    .sort((a, b) => b.user_id - a.user_id)
+}
+
+/** 본문 부분 일치 — 명세의 '게시물명' 검색인데 posts에 title이 없어 content 매칭으로 대체. */
+function searchPostsMock(keyword: string) {
+  const kw = keyword.toLowerCase()
+  return [...mockPosts]
+    .filter((post) => post.content.toLowerCase().includes(kw))
+    .sort((a, b) => b.post_id - a.post_id)
+    .map((post) => ({
+      post_id: post.post_id,
+      content: post.content,
+      thumbnail_url: post.thumbnail_url ?? post.image_urls[0] ?? null,
+      author: { user_id: post.author.user_id, nickname: post.author.nickname },
+    }))
+}
+
+/** 기술스택 태그 부분 일치 — 검색어와 매칭된 태그만 matched_stacks로 돌려준다. */
+function searchStacksMock(keyword: string) {
+  const kw = keyword.toLowerCase()
+  return [...mockPosts]
+    .map((post) => ({
+      post,
+      matched: post.tech_stacks.filter((tag) => tag.toLowerCase().includes(kw)),
+    }))
+    .filter(({ matched }) => matched.length > 0)
+    .sort((a, b) => b.post.post_id - a.post.post_id)
+    .map(({ post, matched }) => ({
+      post_id: post.post_id,
+      content: post.content,
+      thumbnail_url: post.thumbnail_url ?? post.image_urls[0] ?? null,
+      matched_stacks: matched,
+    }))
+}
+
 // ── 구글 소셜 로그인 ──────────────────────────────────────────
 // 실제 백엔드(POST /api/auth/social/google)는 이미 구현돼 있다. 이 목은 "구글 Client ID가
 // 아직 없어도 콜백 페이지(OAuthCallbackPage) 이후 로직(is_new 분기, 에러 처리)을 검증하고
@@ -1047,5 +1157,169 @@ export const handlers = [
       },
       { status: 201 },
     )
+  }),
+
+  // ── 검색 실행 (통합/카테고리) — 명세: 인증 선택, 로그인 상태면 검색어 자동 저장 ──
+  http.get('/api/search', async ({ request }) => {
+    await delay(350)
+    const url = new URL(request.url)
+    const keyword = (url.searchParams.get('keyword') ?? '').trim()
+    if (keyword.length === 0) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'EMPTY_KEYWORD', message: '검색어를 입력해주세요.' },
+        { status: 400 },
+      )
+    }
+    if (keyword.length < 2) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'KEYWORD_TOO_SHORT', message: '두 글자 이상 입력해주세요.' },
+        { status: 400 },
+      )
+    }
+    const type = (url.searchParams.get('type') ?? 'ALL') as MockSearchType
+    if (!SEARCH_TYPES.includes(type)) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'INVALID_TYPE', message: '지원하지 않는 검색 타입입니다.' },
+        { status: 400 },
+      )
+    }
+    const viewerId = getViewerId(request)
+    if (viewerId !== null) upsertSearchHistory(viewerId, keyword, type)
+
+    if (type === 'ALL') {
+      const users = searchUsersMock(keyword)
+      const posts = searchPostsMock(keyword)
+      const stacks = searchStacksMock(keyword)
+      return HttpResponse.json({
+        status: 'SUCCESS',
+        message: '검색 성공',
+        data: {
+          keyword,
+          type,
+          results: {
+            users: { items: users.slice(0, 3), has_more: users.length > 3 },
+            posts: { items: posts.slice(0, 3), has_more: posts.length > 3 },
+            stacks: { items: stacks.slice(0, 3), has_more: stacks.length > 3 },
+          },
+        },
+      })
+    }
+
+    // 특정 탭 — id 내림차순 커서. 명세상 cursor는 불투명 문자열이라 목에선 마지막 id를 그대로 쓴다.
+    const source =
+      type === 'USER'
+        ? searchUsersMock(keyword)
+        : type === 'POST'
+          ? searchPostsMock(keyword)
+          : searchStacksMock(keyword)
+    const idOf = (item: { user_id: number } | { post_id: number }) =>
+      'user_id' in item ? item.user_id : item.post_id
+    const cursorParam = url.searchParams.get('cursor')
+    const cursorId = cursorParam ? Number(cursorParam) : null
+    const limitParam = Number(url.searchParams.get('limit'))
+    const limit = limitParam > 0 ? Math.min(limitParam, 50) : 20
+    const filtered =
+      cursorId === null ? source : source.filter((item) => idOf(item) < cursorId)
+    const items = filtered.slice(0, limit)
+    const groupKey = type === 'USER' ? 'users' : type === 'POST' ? 'posts' : 'stacks'
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '검색 성공',
+      data: {
+        keyword,
+        type,
+        results: {
+          [groupKey]: {
+            items,
+            next_cursor:
+              items.length > 0 ? String(idOf(items[items.length - 1])) : null,
+            has_next: filtered.length > limit,
+          },
+        },
+      },
+    })
+  }),
+
+  // ── 최근 검색어 조회 — 인증 필수 ──
+  http.get('/api/search/recent', async ({ request }) => {
+    await delay(200)
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    const limitParam = Number(new URL(request.url).searchParams.get('limit'))
+    const limit = limitParam > 0 ? Math.min(limitParam, 20) : 10
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '최근 검색어 조회 성공',
+      data: { recent: (mockSearchHistory.get(viewerId) ?? []).slice(0, limit) },
+    })
+  }),
+
+  // ── 검색 기록 저장/갱신 — 결과 클릭 신호를 기록 순위에 반영 ──
+  http.post('/api/search/history', async ({ request }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    const body = (await request.json()) as { keyword?: string; type?: string } | null
+    const keyword = body?.keyword?.trim()
+    const type = body?.type
+    if (!keyword || !type || !SEARCH_TYPES.includes(type as MockSearchType)) {
+      return HttpResponse.json(
+        { status: 'FAIL', code: 'COMMON_INVALID_PARAM', message: '잘못된 요청입니다.' },
+        { status: 400 },
+      )
+    }
+    upsertSearchHistory(viewerId, keyword, type as MockSearchType)
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '검색 기록이 갱신되었습니다.',
+      data: null,
+    })
+  }),
+
+  // ── 검색 기록 삭제 (개별) — 204 No Content ──
+  http.delete('/api/search/history/:historyId', ({ request, params }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    const historyId = Number(params.historyId)
+    const list = mockSearchHistory.get(viewerId) ?? []
+    const index = list.findIndex((h) => h.history_id === historyId)
+    if (index === -1) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'HISTORY_NOT_FOUND', message: '존재하지 않는 검색기록입니다.' },
+        { status: 404 },
+      )
+    }
+    list.splice(index, 1)
+    mockSearchHistory.set(viewerId, list)
+    saveSearchHistoryStore()
+    return new HttpResponse(null, { status: 204 })
+  }),
+
+  // ── 검색 기록 삭제 (전체) — 204 No Content ──
+  http.delete('/api/search/history', ({ request }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    mockSearchHistory.delete(viewerId)
+    saveSearchHistoryStore()
+    return new HttpResponse(null, { status: 204 })
   }),
 ]
