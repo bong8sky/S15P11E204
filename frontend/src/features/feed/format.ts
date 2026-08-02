@@ -1,3 +1,20 @@
+/**
+ * 목록 미리보기용 발췌 — Markdown 문법 기호를 걷어낸 평문.
+ * 피드 카드(PostCard)와 검색 결과(features/search)가 같이 쓴다.
+ * 컴포넌트가 아니라 components/ 승격 대상은 아니고, 공용 유틸 폴더는 폴더 구조에 없어
+ * 원 소속(feed)에 둔 채 search가 import한다 — 세 번째 사용처가 생기면 팀과 위치를 합의한다.
+ */
+export function toExcerpt(markdown: string): string {
+  return markdown
+    .replace(/```[\s\S]*?```/g, ' ') // 코드 블록
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ') // 이미지
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1') // 링크 → 텍스트만
+    .replace(/^#{1,6}\s+/gm, '') // 헤딩
+    .replace(/[*_`>~]/g, '') // 강조·인용 기호
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 /** "방금 전 / n분 전 / n시간 전 / n일 전 / 날짜" — 피드 카드·댓글 공용. */
 export function formatRelativeTime(iso: string): string {
   const minutes = Math.floor((Date.now() - new Date(iso).getTime()) / 60_000)
