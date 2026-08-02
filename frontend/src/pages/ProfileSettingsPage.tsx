@@ -1,11 +1,12 @@
 import ProfileSettingsForm from '@/features/profile/components/ProfileSettingsForm'
 
 /**
- * 프로필 설정. 회원가입 직후 온보딩으로 이 화면에 온다 (SignupForm 참고).
+ * 프로필 설정(생성·수정 겸용). 최초 로그인(회원가입 후 로그인, 소셜 신규가입) 온보딩과
+ * ProfilePage의 "프로필 수정" 둘 다 이 화면을 쓴다 — 어느 쪽인지는
+ * ProfileSettingsForm이 진입 시 닉네임 유무로 구분해서 저장 후 목적지를 정한다
+ * (온보딩 → 메인 피드, 수정 → 내 프로필).
  *
- * 지금은 닉네임(필수)·한줄소개까지만 구현. 프로필 이미지·관심 태그는
- * 업로드 API·GET /api/tags가 아직 없어 이번 라운드는 제외했다.
- * 프로필 수정(기존 값 불러와서 편집)도 아직 없음 — 최초 생성만.
+ * 관심 태그(기술스택·도메인·직업)는 GET /api/tags 연동이 아직 없어 이번 라운드는 제외.
  */
 export default function ProfileSettingsPage() {
   return (

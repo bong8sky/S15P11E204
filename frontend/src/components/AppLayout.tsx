@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { useAuthStore } from '@/stores/useAuthStore'
+import { NavLink, Outlet } from 'react-router-dom'
+import { useLogout } from '@/features/auth/hooks'
 import PostComposerModal from '@/features/feed/components/PostComposerModal'
 
 /**
@@ -21,16 +21,9 @@ const NAV = [
 ]
 
 export default function AppLayout() {
-  const navigate = useNavigate()
-  const clearAuth = useAuthStore((s) => s.clearAuth)
   const [isComposerOpen, setComposerOpen] = useState(false)
-
   // 로그아웃은 사이드바에 둔다 (계정 설정 화면은 만들지 않기로 확정)
-  const handleLogout = () => {
-    // TODO: POST /api/auth/logout — Refresh Token 무효화 + 쿠키 삭제 후 호출
-    clearAuth()
-    navigate('/login', { replace: true })
-  }
+  const { mutate: logout, isPending: isLoggingOut } = useLogout()
 
   return (
     <div className="min-h-svh md:flex">
@@ -71,10 +64,11 @@ export default function AppLayout() {
             </button>
             <button
               type="button"
-              onClick={handleLogout}
-              className="text-ink-subtle hover:text-ink rounded-lg px-3 py-2 text-sm whitespace-nowrap transition-colors md:mt-2 md:w-full"
+              onClick={() => logout()}
+              disabled={isLoggingOut}
+              className="text-ink-subtle hover:text-ink rounded-lg px-3 py-2 text-sm whitespace-nowrap transition-colors disabled:opacity-50 md:mt-2 md:w-full"
             >
-              로그아웃
+              {isLoggingOut ? '로그아웃 중...' : '로그아웃'}
             </button>
           </div>
         </div>

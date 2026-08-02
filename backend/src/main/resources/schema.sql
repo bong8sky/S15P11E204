@@ -24,16 +24,15 @@ SET FOREIGN_KEY_CHECKS = 0;
 
 CREATE TABLE users (
     user_id            BIGINT       NOT NULL AUTO_INCREMENT,
-    auth_provider      VARCHAR(20)  NOT NULL COMMENT 'LOCAL, KAKAO, NAVER, GITHUB',
+    auth_provider      VARCHAR(20)  NOT NULL COMMENT 'LOCAL, GOOGLE',
     social_id          VARCHAR(255) NULL,
     login_id           VARCHAR(50)  NULL,
     password           VARCHAR(255) NULL COMMENT '암호화 저장',
     email              VARCHAR(100) NULL,
     nickname           VARCHAR(30)  NULL COMMENT '닉네임 (프로필 생성 단계에서 설정, 검색 대상). UNIQUE 유지',
     profile_image_url  VARCHAR(500) NULL,
+    introduce          VARCHAR(255) NULL COMMENT '한줄소개 (프로필 생성 단계에서 설정)',
     github_username    VARCHAR(100) NULL COMMENT '잔디 연동용',
-    exp_point          INT          NOT NULL DEFAULT 0,
-    level              INT          NOT NULL DEFAULT 1,
     role               VARCHAR(20)  NOT NULL DEFAULT 'USER',
     created_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

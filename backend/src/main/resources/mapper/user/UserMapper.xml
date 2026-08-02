@@ -9,7 +9,7 @@
     <select id="selectById" resultType="com.helloworld.domain.user.entity.User">
         SELECT user_id, auth_provider, social_id, login_id, email,
                nickname, profile_image_url, github_username,
-               exp_point, level, role, created_at, updated_at
+               role, created_at, updated_at
         FROM users
         WHERE user_id = #{userId}
     </select>
@@ -17,7 +17,7 @@
     <select id="selectByEmail" resultType="com.helloworld.domain.user.entity.User">
         SELECT user_id, auth_provider, social_id, login_id, password, email,
                nickname, profile_image_url, github_username,
-               exp_point, level, role, created_at, updated_at
+               role, created_at, updated_at
         FROM users
         WHERE email = #{email}
     </select>
@@ -26,7 +26,7 @@
     <select id="selectBySocial" resultType="com.helloworld.domain.user.entity.User">
         SELECT user_id, auth_provider, social_id, login_id, email,
                nickname, profile_image_url, github_username,
-               exp_point, level, role, created_at, updated_at
+               role, created_at, updated_at
         FROM users
         WHERE auth_provider = #{authProvider}
           AND social_id = #{socialId}
@@ -43,11 +43,11 @@
         INSERT INTO users (
             auth_provider, social_id, login_id, password, email,
             nickname, profile_image_url, github_username,
-            exp_point, level, role, created_at, updated_at
+            role, created_at, updated_at
         ) VALUES (
             #{authProvider}, #{socialId}, #{loginId}, #{password}, #{email},
             #{nickname}, #{profileImageUrl}, #{githubUsername},
-            0, 1, 'USER', NOW(), NOW()
+            'USER', NOW(), NOW()
         )
     </insert>
 

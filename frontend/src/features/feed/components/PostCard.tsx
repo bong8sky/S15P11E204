@@ -35,6 +35,10 @@ export default function PostCard({ post }: { post: PostSummary }) {
     post.post_type === 'CARD_NEWS' ? post.image_urls.length - 1 : 0
   const visibleTags = post.tech_stacks.slice(0, MAX_VISIBLE_TAGS)
   const hiddenTagCount = post.tech_stacks.length - visibleTags.length
+  // 코드 블록·이미지만으로 이뤄진 글은 마크다운 기호를 걷어내면 빈 문자열이 된다.
+  // 그대로 렌더하면 mt-3 여백만 있는 빈 <p>가 남는다. 문단을 지우는 대신 대체 문구를
+  // 넣어, 카드가 "본문을 못 불러온 것"처럼 보이지 않게 한다.
+  const excerpt = toExcerpt(post.content)
 
   return (
     <article className="border-line bg-surface rounded-xl border p-4">
@@ -62,8 +66,12 @@ export default function PostCard({ post }: { post: PostSummary }) {
           </span>
         </div>
 
-        <p className="text-ink mt-3 line-clamp-3 text-sm leading-relaxed">
-          {toExcerpt(post.content)}
+        <p
+          className={`mt-3 line-clamp-3 text-sm leading-relaxed ${
+            excerpt ? 'text-ink' : 'text-ink-subtle'
+          }`}
+        >
+          {excerpt || '본문 미리보기가 없는 글입니다.'}
         </p>
 
         {cover && (

@@ -18,16 +18,15 @@ import java.time.LocalDateTime;
 public class User {
 
     private Long userId;
-    private String authProvider;   // LOCAL, KAKAO, NAVER, GITHUB
+    private String authProvider;   // LOCAL, GOOGLE
     private String socialId;
     private String loginId;
     private String password;
     private String email;
     private String nickname;       // 서비스 내 닉네임 (검색 대상)
     private String profileImageUrl;
+    private String introduce;      // 한줄소개 (프로필 생성 단계에서 설정)
     private String githubUsername;
-    private Integer expPoint;
-    private Integer level;
     private String role;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

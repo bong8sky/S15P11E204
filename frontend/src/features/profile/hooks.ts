@@ -36,10 +36,16 @@ export function useCreateProfile() {
     // 저장 성공 후 ProfilePage가 보던 캐시(['users', myUserId])가 그대로 남아있어서
     // 새로 저장한 내용이 화면에 반영이 안 되는 문제가 있었다. staleTime(30초) 안에는
     // 재요청을 안 하므로, 저장 직후 그 쿼리를 무효화해서 다음에 보일 때 새로 받아오게 한다.
+    //
+    // 게시물 쪽 캐시(['posts', ...])도 같이 무효화한다. 피드 카드·좋아요 목록·댓글은
+    // 작성자 정보(PostAuthor: nickname, profile_image_url)를 응답에 복사해 들고 있어서,
+    // 프로필만 무효화하면 게시물에 찍힌 옛 닉네임·프로필 사진이 그대로 남는다
+    // ("이름을 바꿔도 내 게시물의 이름이 안 바뀐다" 증상).
     onSuccess: () => {
       if (myUserId !== null) {
         queryClient.invalidateQueries({ queryKey: ['users', myUserId] })
       }
+      queryClient.invalidateQueries({ queryKey: ['posts'] })
     },
   })
 }

@@ -36,3 +36,21 @@ app:
   sqs:
     enabled: true
     follow-queue: helloworld-follow-events
+
+# 소셜 로그인(구글). 구글 클라우드 콘솔에서 발급받은 값을 채운다.
+# client-secret은 민감정보 → 실제 값은 절대 커밋 금지(application-local.yml에만, .example엔 placeholder만).
+# token-uri / userinfo-uri는 구글 공용 엔드포인트라 그대로 두면 된다.
+oauth:
+  google:
+    client-id: your-google-client-id
+    client-secret: your-google-client-secret
+    token-uri: https://oauth2.googleapis.com/token
+    userinfo-uri: https://www.googleapis.com/oauth2/v3/userinfo
+
+# Refresh 쿠키: 로컬은 http라서 Secure=true면 브라우저가 쿠키를 저장하지 않는다.
+# (Swagger/브라우저에서 /api/auth/reissue·/logout 테스트가 401 나는 원인)
+# 배포(HTTPS)에서는 이 블록을 두지 않으면 기본값 secure=true·SameSite=None이 적용된다.
+auth:
+  refresh-cookie:
+    secure: false
+    same-site: Lax
