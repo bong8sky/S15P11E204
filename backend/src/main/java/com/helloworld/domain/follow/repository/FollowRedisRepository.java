@@ -1,6 +1,7 @@
 package com.helloworld.domain.follow.repository;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.DefaultTypedTuple;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -22,6 +23,7 @@ import java.util.Set;
  * - member = 상대 user_id, score = 팔로우 시각(epoch ms) → 최신순 커서 페이징 가능
  * - 토글은 Lua 스크립트로 두 ZSET을 원자적으로 갱신한다.
  */
+@Slf4j
 @Repository
 @RequiredArgsConstructor
 public class FollowRedisRepository {
@@ -207,19 +209,24 @@ public class FollowRedisRepository {
         try (Cursor<String> cursor = redisTemplate.scan(options)) {
             while (cursor.hasNext()) {
                 String key = cursor.next();
-                long followerId = Long.parseLong(key.substring(FOLLOWING_KEY.length()));
-                Set<ZSetOperations.TypedTuple<String>> tuples =
-                        redisTemplate.opsForZSet().rangeWithScores(key, 0, -1);
-                List<ScoredMember> members = new ArrayList<>();
-                if (tuples != null) {
-                    for (ZSetOperations.TypedTuple<String> t : tuples) {
-                        if (t.getValue() == null || t.getScore() == null) {
-                            continue;
+                try {
+                    long followerId = Long.parseLong(key.substring(FOLLOWING_KEY.length()));
+                    Set<ZSetOperations.TypedTuple<String>> tuples =
+                            redisTemplate.opsForZSet().rangeWithScores(key, 0, -1);
+                    List<ScoredMember> members = new ArrayList<>();
+                    if (tuples != null) {
+                        for (ZSetOperations.TypedTuple<String> t : tuples) {
+                            if (t.getValue() == null || t.getScore() == null) {
+                                continue;
+                            }
+                            members.add(new ScoredMember(Long.parseLong(t.getValue()), t.getScore().longValue()));
                         }
-                        members.add(new ScoredMember(Long.parseLong(t.getValue()), t.getScore().longValue()));
                     }
+                    result.add(new FollowingSet(followerId, members));
+                } catch (RuntimeException e) {
+                    // 예외적 키(비정상 suffix/member 등) 하나가 전체 스캔을 중단시키지 않도록 격리
+                    log.warn("[follow-backfill] following 키 파싱 실패로 건너뜀 (key={}): {}", key, e.getMessage());
                 }
-                result.add(new FollowingSet(followerId, members));
             }
         }
         return result;
