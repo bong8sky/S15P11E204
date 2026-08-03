@@ -60,6 +60,7 @@ public interface ChatRoomMapper {
      * 목록 화면은 접속마다 호출되므로 여기서 N+1이 나면 가장 아프다.
      */
     List<ChatRoomSummary> selectRoomSummaries(@Param("userId") Long userId,
+                                              @Param("keyword") String keyword,
                                               @Param("beforeLastMessageId") Long beforeLastMessageId,
                                               @Param("beforeRoomId") Long beforeRoomId,
                                               @Param("size") int size);

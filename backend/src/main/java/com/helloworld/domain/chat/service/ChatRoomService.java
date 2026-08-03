@@ -15,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -70,13 +71,13 @@ public class ChatRoomService {
      * 목록은 접속마다 호출되는 화면이라 여기서 N+1이 나면 가장 아프다.
      */
     @Transactional(readOnly = true)
-    public ChatRoomListResponse getRooms(Long userId, Long beforeLastMessageId,
+    public ChatRoomListResponse getRooms(Long userId, String keyword, Long beforeLastMessageId,
                                         Long beforeRoomId, Integer size) {
         int limit = normalizeSize(size);
 
         // has_next 판정을 위해 한 건 더 읽는다. COUNT 쿼리를 따로 날리는 것보다 싸다.
         List<ChatRoomSummary> found = chatRoomMapper.selectRoomSummaries(
-                userId, beforeLastMessageId, beforeRoomId, limit + 1);
+                userId, normalizeKeyword(keyword), beforeLastMessageId, beforeRoomId, limit + 1);
 
         boolean hasNext = found.size() > limit;
         List<ChatRoomSummary> page = hasNext ? found.subList(0, limit) : found;
@@ -111,6 +112,26 @@ public class ChatRoomService {
             return DEFAULT_ROOM_PAGE_SIZE;
         }
         return Math.min(size, MAX_ROOM_PAGE_SIZE);
+    }
+
+    /**
+     * 검색어 정리. 공백뿐이면 검색하지 않는 것으로 본다(null 반환 → 조건 제거).
+     *
+     * LIKE 와일드카드 이스케이프가 핵심이다. 사용자가 {@code %} 한 글자를 입력하면
+     * "모든 방"이 검색되고, {@code _}는 아무 한 글자와 일치한다.
+     * 이스케이프 문자로 쓰는 {@code !} 자체도 먼저 처리해야 순서가 어긋나지 않는다.
+     *
+     * SQL 주입은 별개 문제이며 MyBatis의 {@code #{}} 바인딩으로 이미 막혀 있다.
+     * 여기서 막는 것은 "검색 결과가 의도와 달라지는 것"이다.
+     */
+    private String normalizeKeyword(String keyword) {
+        if (!StringUtils.hasText(keyword)) {
+            return null;
+        }
+        return keyword.trim()
+                .replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
     }
 
     /**

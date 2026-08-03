@@ -42,7 +42,10 @@ public class ChatRoomController {
     }
 
     /**
-     * 대화 목록 조회. 최신 대화가 먼저 온다.
+     * 대화 목록 조회. 1:1·단체방을 구분하지 않고 최신 대화가 먼저 온다.
+     *
+     * keyword를 주면 <b>참여자 이름으로 검색</b>한다.
+     * "손정민"을 검색하면 그 사람과의 1:1 방뿐 아니라 그 사람이 함께 있는 단체방도 나온다.
      *
      * 무한 스크롤은 page_info의 두 커서 값을 다음 요청에 그대로 넣으면 된다.
      * 정렬 키가 (마지막 메시지 id, room_id)라서 커서도 두 값이 필요하다 —
@@ -51,11 +54,12 @@ public class ChatRoomController {
     @GetMapping
     public ResponseEntity<ApiResponse<ChatRoomListResponse>> getRooms(
             @LoginUserId Long userId,
+            @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Long beforeLastMessageId,
             @RequestParam(required = false) Long beforeRoomId,
             @RequestParam(required = false) Integer size) {
         ChatRoomListResponse data =
-                chatRoomService.getRooms(userId, beforeLastMessageId, beforeRoomId, size);
+                chatRoomService.getRooms(userId, keyword, beforeLastMessageId, beforeRoomId, size);
         return ResponseEntity.ok(ApiResponse.success("대화 목록을 조회했습니다.", data));
     }
 

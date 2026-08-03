@@ -99,6 +99,25 @@
                                     WHERE m.room_id = r.room_id)
         WHERE me.user_id = #{userId}
           AND me.left_at IS NULL
+        <!--
+          이름 검색. "손정민"을 검색하면 그 사람과의 1:1 방뿐 아니라
+          그 사람이 함께 있는 단체방도 나와야 한다(팀 확정).
+          그래서 방 타입을 구분하지 않고 "나 말고 참여자 중에 이름이 맞는 사람이 있는 방"을 찾는다.
+
+          ESCAPE를 지정하는 이유: 사용자가 % 나 _ 를 입력하면 LIKE 와일드카드로 동작해
+          "%" 한 글자로 전체가 검색된다. 서비스 계층에서 이 문자들을 이스케이프한다.
+        -->
+        <if test="keyword != null">
+            AND EXISTS (
+                SELECT 1
+                FROM dm_members cm
+                JOIN users cu ON cu.user_id = cm.user_id
+                WHERE cm.room_id = r.room_id
+                  AND cm.user_id &lt;&gt; #{userId}
+                  AND cm.left_at IS NULL
+                  AND cu.nickname LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!'
+            )
+        </if>
         <if test="beforeLastMessageId != null and beforeRoomId != null">
             AND (COALESCE(lm.message_id, 0) &lt; #{beforeLastMessageId}
                  OR (COALESCE(lm.message_id, 0) = #{beforeLastMessageId}
