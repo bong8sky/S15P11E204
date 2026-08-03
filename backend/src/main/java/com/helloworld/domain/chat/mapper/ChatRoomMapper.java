@@ -35,4 +35,7 @@ public interface ChatRoomMapper {
 
     /** 전달된 user_id 중 실제 존재하는 개수 (FK 오류 전 유효성 검증용) */
     int countExistingUserIds(@Param("userIds") List<Long> userIds);
+
+    /** 해당 사용자가 방의 현재 참여자인지 (나간 사람은 제외) */
+    boolean existsMember(@Param("roomId") Long roomId, @Param("userId") Long userId);
 }

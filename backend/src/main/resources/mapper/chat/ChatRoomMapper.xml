@@ -53,6 +53,20 @@
     </insert>
 
     <!--
+      방의 현재 참여자인지 확인. left_at이 채워진 행은 방을 나간 사람이므로 제외한다.
+      구독·발행 권한 검사에 쓴다(참여자가 아닌 사람이 방 topic에 끼어드는 것을 막는다).
+    -->
+    <select id="existsMember" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1
+            FROM dm_members
+            WHERE room_id = #{roomId}
+              AND user_id = #{userId}
+              AND left_at IS NULL
+        )
+    </select>
+
+    <!--
       대상 사용자가 실제로 존재하는지 확인 (없는 user_id로 FK 오류 500이 나는 것을 방지).
       빈 목록이 들어오면 IN () 이 되어 SQL 문법 오류가 나므로 WHERE 1 = 0 으로 빠져 0을 반환한다.
       (서비스에서 빈 목록을 먼저 걸러내지만, 매퍼 단독 호출에도 안전하도록 둔다)
