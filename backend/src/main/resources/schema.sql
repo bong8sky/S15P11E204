@@ -259,9 +259,11 @@ CREATE TABLE dm_messages (
     sender_id    BIGINT      NOT NULL,
     message_type VARCHAR(10) NOT NULL DEFAULT 'TEXT' COMMENT 'TEXT, IMAGE, VIDEO, SYSTEM',
     content      TEXT        NOT NULL,
+    client_message_id VARCHAR(64) NULL COMMENT '클라이언트 생성 식별자 (중복 전송 방지)',
     deleted_at   DATETIME    NULL COMMENT '삭제 soft',
     created_at   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (message_id),
+    UNIQUE KEY uk_dm_messages_client (room_id, sender_id, client_message_id),
     KEY idx_dm_messages_room_created (room_id, created_at),
     CONSTRAINT fk_dm_messages_room   FOREIGN KEY (room_id)   REFERENCES dm_rooms (room_id),
     CONSTRAINT fk_dm_messages_sender FOREIGN KEY (sender_id) REFERENCES users (user_id)
