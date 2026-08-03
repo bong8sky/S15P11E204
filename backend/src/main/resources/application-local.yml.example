@@ -18,7 +18,7 @@ jwt:
 # AWS SQS
 # 로컬은 ElasticMQ 사용(무료, SQS 호환):
 #   docker run -d --name helloworld-elasticmq -p 9324:9324 -p 9325:9325 softwaremill/elasticmq-native
-#   (큐 helloworld-follow-events 는 앱이 자동 생성하거나 elasticmq.conf로 사전 선언)
+#   (큐 helloworld-follow-events / helloworld-post-like-events 는 앱이 자동 생성하거나 elasticmq.conf로 사전 선언)
 # credentials는 ElasticMQ에선 아무 값이나 무방(test/test).
 spring.cloud.aws:
   region:
@@ -29,13 +29,17 @@ spring.cloud.aws:
   sqs:
     endpoint: http://localhost:9324   # ElasticMQ. 실제 AWS 사용 시 이 줄 제거
 
-# 팔로우 RDB 비동기 반영(SQS Worker) 설정.
-# 기본값은 코드에 있음(enabled=false, follow-queue=helloworld-follow-events) → application.yml엔 두지 않음.
-# 로컬에서 RDB 비동기 반영까지 켜려면 여기서 true. SQS 없으면 생략(false)해도 Redis 기반 팔로우는 동작.
+# 팔로우/좋아요 RDB 비동기 반영(SQS Worker) 설정.
+# 기본값은 코드에 있음(enabled=false, 큐 이름도 코드 기본값) → application.yml엔 두지 않는다.
+#   ⚠️ 예전에 좋아요 리스너 기본값을 켜짐으로 두고 application.yml에 박아뒀다가, 큐·권한이 없는
+#      환경에서 기동 시 CreateQueue 403 → 앱이 아예 안 뜨는 사고가 났다. 기본값은 반드시 꺼짐.
+# 로컬에서 RDB 비동기 반영까지 켜려면 여기서 true. SQS 없으면 생략(false)해도
+# Redis 기반 팔로우/좋아요는 정상 동작한다(RDB 반영만 안 됨).
 app:
   sqs:
     enabled: true
     follow-queue: helloworld-follow-events
+    post-like-queue: helloworld-post-like-events
 
 # 소셜 로그인(구글). 구글 클라우드 콘솔에서 발급받은 값을 채운다.
 # client-secret은 민감정보 → 실제 값은 절대 커밋 금지(application-local.yml에만, .example엔 placeholder만).
