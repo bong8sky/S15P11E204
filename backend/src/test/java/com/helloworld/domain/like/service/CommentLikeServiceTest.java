@@ -1,5 +1,6 @@
 package com.helloworld.domain.like.service;
 
+import com.helloworld.domain.comment.service.CommentService;
 import com.helloworld.domain.like.dto.response.LikeToggleResponse;
 import com.helloworld.domain.like.entity.CommentLike;
 import com.helloworld.domain.like.mapper.CommentLikeMapper;
@@ -54,6 +55,8 @@ class CommentLikeServiceTest {
     private CommentLikeMapper commentLikeMapper;
     @Mock
     private CommentLikeEventPublisher eventPublisher;
+    @Mock
+    private CommentService commentService;
 
     @InjectMocks
     private CommentLikeService commentLikeService;
@@ -117,7 +120,9 @@ class CommentLikeServiceTest {
             commentLikeService.syncToRdb(new CommentLikeEvent(COMMENT_ID, USER_ID, true));
 
             verify(commentLikeMapper).insertLikeIfAbsent(any(CommentLike.class));
+            verify(commentService).increaseLikeCount(COMMENT_ID);            // comments.like_count +1
             verify(commentLikeMapper, never()).deleteLike(any(), any());
+            verify(commentService, never()).decreaseLikeCount(any());
         }
 
         @Test
@@ -126,7 +131,9 @@ class CommentLikeServiceTest {
             commentLikeService.syncToRdb(new CommentLikeEvent(COMMENT_ID, USER_ID, false));
 
             verify(commentLikeMapper).deleteLike(COMMENT_ID, USER_ID);
+            verify(commentService).decreaseLikeCount(COMMENT_ID);            // comments.like_count -1
             verify(commentLikeMapper, never()).insertLikeIfAbsent(any());
+            verify(commentService, never()).increaseLikeCount(any());
         }
     }
 

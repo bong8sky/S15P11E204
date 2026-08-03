@@ -1,5 +1,6 @@
 package com.helloworld.domain.like.service;
 
+import com.helloworld.domain.comment.service.CommentService;
 import com.helloworld.domain.like.dto.response.LikeToggleResponse;
 import com.helloworld.domain.like.entity.CommentLike;
 import com.helloworld.domain.like.mapper.CommentLikeMapper;
@@ -19,8 +20,8 @@ import java.util.List;
  * 댓글 좋아요 비즈니스 로직. 정본은 Redis, RDB(comment_likes)는 SQS 비동기 백업.
  * (PostLikeService 미러. 단 SQS 발행/소비는 배포 안전한 팔로우 패턴을 따른다.)
  *
- * [1단계] toggle + comment_likes 백업까지. comments.like_count 카운트 갱신은 2단계에서
- *  CommentService.increase/decreaseLikeCount 연동으로 추가한다(지금은 count 미반영 → CommentService 비의존).
+ * 토글은 Redis만 즉시 건드려 응답하고, RDB 반영(comment_likes + comments.like_count)은 SQS Worker가
+ * syncToRdb로 비동기 처리한다. 카운트 갱신은 comment 도메인(CommentService)에 위임한다.
  */
 @Service
 @RequiredArgsConstructor
@@ -33,6 +34,7 @@ public class CommentLikeService {
     private final RedisScript<List> toggleLikeScript;
     private final CommentLikeMapper commentLikeMapper;
     private final CommentLikeEventPublisher eventPublisher;
+    private final CommentService commentService;   // comments.like_count 갱신 위임 (comment 도메인)
 
     /**
      * 좋아요 토글 (있으면 취소, 없으면 등록). Redis Lua 스크립트로 원자적 처리.
@@ -62,9 +64,9 @@ public class CommentLikeService {
     }
 
     /**
-     * Redis 정본을 RDB(comment_likes)에 반영한다. SQS Worker가 이벤트를 소비하며 호출.
-     * INSERT IGNORE / hard delete라 중복 이벤트(at-least-once)에도 멱등하다.
-     * [1단계] comment_likes만 반영. comments.like_count 갱신은 2단계.
+     * Redis 정본을 RDB에 반영한다. SQS Worker가 이벤트를 소비하며 호출.
+     * comment_likes는 INSERT IGNORE / hard delete라 중복 이벤트(at-least-once)에도 멱등하고,
+     * comments.like_count는 comment 도메인에 위임해 ±1 갱신한다(GREATEST로 음수 방지).
      */
     @Transactional
     public void syncToRdb(CommentLikeEvent event) {
@@ -74,8 +76,10 @@ public class CommentLikeService {
                             .commentId(event.getCommentId())
                             .userId(event.getActorUserId())
                             .build());
+            commentService.increaseLikeCount(event.getCommentId());
         } else {
             commentLikeMapper.deleteLike(event.getCommentId(), event.getActorUserId());
+            commentService.decreaseLikeCount(event.getCommentId());
         }
     }
 

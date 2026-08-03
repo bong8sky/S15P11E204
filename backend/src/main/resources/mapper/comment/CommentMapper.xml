@@ -114,4 +114,12 @@
         WHERE post_id = #{postId}
     </update>
 
+    <!-- comments.like_count 증감. addPostCommentCount와 동일 패턴(GREATEST로 음수 방지, 원자적 증감).
+         댓글 좋아요 SQS Worker(CommentLikeService.syncToRdb)가 ±1 로 호출한다. -->
+    <update id="addCommentLikeCount">
+        UPDATE comments
+        SET like_count = GREATEST(like_count + #{delta}, 0)
+        WHERE comment_id = #{commentId}
+    </update>
+
 </mapper>

@@ -110,6 +110,20 @@ public class CommentService {
         return PageResponse.of(items, page, size, totalCount);
     }
 
+    /**
+     * comments.like_count 증감. 댓글 좋아요 도메인(CommentLikeService.syncToRdb)이 SQS Worker
+     * 트랜잭션 안에서 호출한다. posts.comment_count 갱신과 동일한 비정규화 카운트 캐시 패턴이다.
+     */
+    @Transactional
+    public void increaseLikeCount(Long commentId) {
+        commentMapper.addCommentLikeCount(commentId, 1);
+    }
+
+    @Transactional
+    public void decreaseLikeCount(Long commentId) {
+        commentMapper.addCommentLikeCount(commentId, -1);
+    }
+
     /* ===================== 내부 헬퍼 ===================== */
 
     /**

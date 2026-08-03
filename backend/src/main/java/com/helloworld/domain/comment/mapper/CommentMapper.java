@@ -44,4 +44,7 @@ public interface CommentMapper {
 
     /** posts.comment_count 증감. delta는 +1 / -1 */
     int addPostCommentCount(@Param("postId") Long postId, @Param("delta") int delta);
+
+    /** comments.like_count 증감. delta는 +1 / -1 (댓글 좋아요 SQS Worker가 호출) */
+    int addCommentLikeCount(@Param("commentId") Long commentId, @Param("delta") int delta);
 }
