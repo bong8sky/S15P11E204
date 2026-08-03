@@ -13,6 +13,7 @@ import {
   createPost,
   generateAiSummary,
   getGithubRepos,
+  getLikedPosts,
   getPostComments,
   getPostDetail,
   getPostLikes,
@@ -21,6 +22,7 @@ import {
 } from './api'
 import type {
   FeedResponse,
+  LikedPostsResponse,
   PostComment,
   PostCommentsResponse,
   PostCreateRequest,
@@ -35,6 +37,8 @@ const FEED_PAGE_SIZE = 10
 const COMMENT_PAGE_SIZE = 5
 /** 좋아요 목록 페이지 크기 — 명세에 없어 댓글(5)과 같게 맞춤. */
 const LIKE_PAGE_SIZE = 5
+/** 좋아요한 게시물 페이지 크기 (백엔드 UserLikedPostController 기본값 20과 동일). */
+const LIKED_POSTS_PAGE_SIZE = 20
 
 /** 메인 피드 무한 스크롤. postType이 없으면 전체. */
 export function useFeed(postType?: PostType) {
@@ -120,17 +124,23 @@ function patchFeedPost(
 
 /**
  * 좋아요 토글 — 낙관적 업데이트 (명세 확정 UX: 응답 전 즉시 반영, 실패 시 롤백).
- * 모든 탭의 피드 캐시(['posts','feed',*])와 상세 캐시(['posts','detail',id])를 함께
- * 고친다 — 같은 글이 전체 탭·타입 탭·상세 모달 세 곳에 캐시돼 있을 수 있기 때문.
+ * 같은 글이 여러 캐시에 살 수 있어 전부 함께 고친다:
+ *  - 피드 캐시(['posts','feed',*]) — 전체 탭·타입 탭
+ *  - 상세 캐시(['posts','detail',id]) — 상세 모달
+ *  - 좋아요한 게시물 목록(['users',myId,'liked-posts']) — 취소하면 즉시 목록에서 빠지고,
+ *    새로 누르면 서버가 만든 like_id(커서)를 모르므로 무효화로 다시 받아온다.
  */
 export function useToggleLike() {
   const queryClient = useQueryClient()
+  const myUserId = useAuthStore((s) => s.userId)
+  const likedPostsKey = ['users', myUserId, 'liked-posts'] as const
   return useMutation({
     mutationFn: toggleLike,
     onMutate: async (postId) => {
       // 진행 중인 refetch가 낙관적 반영을 옛 서버 값으로 덮지 않게 멈춘다.
       await queryClient.cancelQueries({ queryKey: ['posts', 'feed'] })
       await queryClient.cancelQueries({ queryKey: ['posts', 'detail', postId] })
+      await queryClient.cancelQueries({ queryKey: likedPostsKey })
       const previous = queryClient.getQueriesData<InfiniteData<FeedResponse>>({
         queryKey: ['posts', 'feed'],
       })
@@ -139,6 +149,9 @@ export function useToggleLike() {
         'detail',
         postId,
       ])
+      const previousLiked = queryClient.getQueryData<InfiniteData<LikedPostsResponse>>(
+        likedPostsKey,
+      )
       queryClient.setQueriesData<InfiniteData<FeedResponse>>(
         { queryKey: ['posts', 'feed'] },
         (old) =>
@@ -156,13 +169,28 @@ export function useToggleLike() {
             like_count: old.like_count + (old.is_liked ? -1 : 1),
           },
       )
-      return { previous, previousDetail }
+      // 좋아요 취소라면 목록에서 즉시 뺀다. (누르는 쪽은 like_id를 몰라 onSuccess에서 무효화)
+      queryClient.setQueryData<InfiniteData<LikedPostsResponse>>(
+        likedPostsKey,
+        (old) =>
+          old && {
+            ...old,
+            pages: old.pages.map((page) => ({
+              ...page,
+              items: page.items.filter((item) => item.post_id !== postId),
+            })),
+          },
+      )
+      return { previous, previousDetail, previousLiked }
     },
     onError: (_error, postId, context) => {
       for (const [queryKey, data] of context?.previous ?? [])
         queryClient.setQueryData(queryKey, data)
       if (context?.previousDetail) {
         queryClient.setQueryData(['posts', 'detail', postId], context.previousDetail)
+      }
+      if (context?.previousLiked) {
+        queryClient.setQueryData(likedPostsKey, context.previousLiked)
       }
     },
     // 성공하면 서버가 계산한 최종 값으로 맞춘다 (다른 사용자의 좋아요와 경합 대비).
@@ -175,6 +203,11 @@ export function useToggleLike() {
         ['posts', 'detail', postId],
         (old) => old && { ...old, ...data },
       )
+      // 새로 좋아요를 눌렀다면 목록 맨 앞에 들어가야 하는데, 커서인 like_id는 서버만
+      // 안다 — 항목을 지어내는 대신 무효화로 정본을 다시 받는다.
+      if (data.is_liked) {
+        void queryClient.invalidateQueries({ queryKey: likedPostsKey })
+      }
     },
   })
 }
@@ -200,6 +233,20 @@ export function usePostComments(postId: number) {
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (lastPage) =>
       lastPage.has_next ? (lastPage.next_cursor ?? undefined) : undefined,
+  })
+}
+
+/** 내가 좋아요한 게시물 — 커서(like_id) 무한 스크롤, 좋아요 누른 최신순. */
+export function useLikedPosts(userId: number | null) {
+  return useInfiniteQuery({
+    queryKey: ['users', userId, 'liked-posts'],
+    queryFn: ({ pageParam }) =>
+      getLikedPosts(userId!, { cursor: pageParam, size: LIKED_POSTS_PAGE_SIZE }),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (lastPage) =>
+      lastPage.has_next ? (lastPage.next_cursor ?? undefined) : undefined,
+    // 부팅 직후 userId가 아직 없을 수 있다(silent refresh 중) — 채워지면 자동 시작.
+    enabled: userId !== null,
   })
 }
 

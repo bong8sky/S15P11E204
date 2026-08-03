@@ -11,6 +11,7 @@ import PasswordResetPage from '@/pages/PasswordResetPage'
 import OAuthCallbackPage from '@/pages/OAuthCallbackPage'
 import FeedPage from '@/pages/FeedPage'
 import PostDetailPage from '@/pages/PostDetailPage'
+import LikedPostsPage from '@/pages/LikedPostsPage'
 import SearchPage from '@/pages/SearchPage'
 import ProfilePage from '@/pages/ProfilePage'
 import ProfileSettingsPage from '@/pages/ProfileSettingsPage'
@@ -76,6 +77,8 @@ export const router = createBrowserRouter([
                 children: [{ path: 'posts/:postId', element: <PostDetailPage /> }],
               },
               { path: '/search', element: <SearchPage /> },
+              // 내 좋아요 전용이라 /users/:userId 하위가 아니라 최상위다 (2026-08-03 합의).
+              { path: '/likes', element: <LikedPostsPage /> },
               {
                 path: '/users/:userId',
                 element: <ProfilePage />,

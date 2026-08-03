@@ -1029,6 +1029,56 @@ export const handlers = [
     })
   }),
 
+  // ── 내가 좋아요한 게시물 — 백엔드 실물(UserLikedPostController)이 있어 그 응답
+  // (CursorResponse<LikedPostResponse>, 커서 = like_id)을 그대로 재현한다.
+  // 목록은 mockPosts의 is_liked에서 파생 — 피드에서 하트를 토글하면 여기도 바로 반영된다.
+  // 경로의 userId는 무시한다: 목은 요청자 본인의 좋아요만 흉내낸다.
+  http.get('/api/users/:userId/liked-posts', async ({ request }) => {
+    await delay(350)
+    const url = new URL(request.url)
+    const cursor = Number(url.searchParams.get('cursor')) || null
+    const sizeParam = Number(url.searchParams.get('size'))
+    const size = sizeParam > 0 ? Math.min(sizeParam, 50) : 20
+    // like_id는 post_id 기반 결정적 생성 — 요청 간 커서가 흔들리지 않게. 실제 정렬 기준
+    // (좋아요 누른 최신순)은 목이 알 수 없어 post_id 내림차순으로 갈음한다.
+    const liked = mockPosts
+      .filter((post) => post.is_liked)
+      .sort((a, b) => b.post_id - a.post_id)
+      .map((post) => ({ post, like_id: 500_000 + post.post_id }))
+    const filtered = liked.filter((entry) => cursor === null || entry.like_id < cursor)
+    const page = filtered.slice(0, size)
+    const items = page.map(({ post, like_id }) => {
+      const author = resolveAuthor(post.author)
+      return {
+        like_id,
+        post_id: post.post_id,
+        post_type: post.post_type,
+        content: post.content,
+        // 카드뉴스는 첫 이미지가 대표컷 (실서버 JOIN과 동일).
+        thumbnail_url: post.thumbnail_url ?? post.image_urls[0] ?? null,
+        like_count: post.like_count,
+        comment_count: post.comment_count,
+        author_id: author.user_id,
+        author_nickname: author.nickname,
+        author_profile_image_url: author.profile_image_url,
+        // 좋아요 누른 시각은 목에 없는 정보 — 게시 12시간 뒤로 결정적으로 지어낸다.
+        liked_at: new Date(
+          new Date(post.created_at).getTime() + 12 * 3_600_000,
+        ).toISOString(),
+        post_created_at: post.created_at,
+      }
+    })
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '좋아요한 게시물 조회 성공',
+      data: {
+        items,
+        next_cursor: page.length > 0 ? page[page.length - 1].like_id : null,
+        has_next: filtered.length > size,
+      },
+    })
+  }),
+
   // ── 댓글 목록 — comment_id 내림차순(최신순), 피드와 같은 id 커서 ──
   http.get('/api/posts/:postId/comments', async ({ params, request }) => {
     await delay(300)
