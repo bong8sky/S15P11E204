@@ -71,7 +71,7 @@ class CommentServiceTest {
                 Comment saved = invocation.getArgument(0);
                 saved.setCommentId(COMMENT_ID);
                 return 1;
-            }).given(commentMapper).insertComment(any(Comment.class));
+            }).when(commentMapper).insertComment(any(Comment.class));
 
             CommentCreateResponse response = commentService.createComment(AUTHOR_ID, POST_ID, request);
 
