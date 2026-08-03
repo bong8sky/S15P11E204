@@ -65,21 +65,29 @@ public class CommentLikeService {
 
     /**
      * Redis 정본을 RDB에 반영한다. SQS Worker가 이벤트를 소비하며 호출.
-     * comment_likes는 INSERT IGNORE / hard delete라 중복 이벤트(at-least-once)에도 멱등하고,
-     * comments.like_count는 comment 도메인에 위임해 ±1 갱신한다(GREATEST로 음수 방지).
+     * comment_likes는 INSERT IGNORE / hard delete라 중복 이벤트(at-least-once)에도 멱등하다.
+     *
+     * comments.like_count도 멱등해야 한다 — 실제로 행이 바뀐 경우(insert가 새 행을 넣었거나
+     * delete가 기존 행을 지운 경우)에만 ±1 한다. 그렇지 않으면 SQS가 같은 이벤트를 두 번 전달할 때
+     * comment_likes는 유니크 제약으로 1행을 유지하는데 like_count만 두 번 증가해 어긋난다.
+     * (GREATEST(...,0)는 음수만 막지 초과 카운트는 막지 못한다.)
      */
     @Transactional
     public void syncToRdb(CommentLikeEvent event) {
         if (event.isLiked()) {
-            commentLikeMapper.insertLikeIfAbsent(
+            int inserted = commentLikeMapper.insertLikeIfAbsent(
                     CommentLike.builder()
                             .commentId(event.getCommentId())
                             .userId(event.getActorUserId())
                             .build());
-            commentService.increaseLikeCount(event.getCommentId());
+            if (inserted > 0) {
+                commentService.increaseLikeCount(event.getCommentId());
+            }
         } else {
-            commentLikeMapper.deleteLike(event.getCommentId(), event.getActorUserId());
-            commentService.decreaseLikeCount(event.getCommentId());
+            int deleted = commentLikeMapper.deleteLike(event.getCommentId(), event.getActorUserId());
+            if (deleted > 0) {
+                commentService.decreaseLikeCount(event.getCommentId());
+            }
         }
     }
 

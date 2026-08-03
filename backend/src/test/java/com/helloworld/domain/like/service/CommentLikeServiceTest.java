@@ -115,8 +115,10 @@ class CommentLikeServiceTest {
     class SyncToRdb {
 
         @Test
-        @DisplayName("liked=true 면 comment_likes 에 INSERT 하고 DELETE 하지 않는다")
+        @DisplayName("liked=true & 실제 INSERT 되면 comment_likes 에 INSERT 하고 like_count 를 +1 한다")
         void insertOnLike() {
+            given(commentLikeMapper.insertLikeIfAbsent(any(CommentLike.class))).willReturn(1); // 새 행 1건
+
             commentLikeService.syncToRdb(new CommentLikeEvent(COMMENT_ID, USER_ID, true));
 
             verify(commentLikeMapper).insertLikeIfAbsent(any(CommentLike.class));
@@ -126,13 +128,39 @@ class CommentLikeServiceTest {
         }
 
         @Test
-        @DisplayName("liked=false 면 comment_likes 에서 hard delete 하고 INSERT 하지 않는다")
+        @DisplayName("liked=false & 실제 DELETE 되면 comment_likes 에서 hard delete 하고 like_count 를 -1 한다")
         void deleteOnUnlike() {
+            given(commentLikeMapper.deleteLike(COMMENT_ID, USER_ID)).willReturn(1); // 기존 행 1건 삭제
+
             commentLikeService.syncToRdb(new CommentLikeEvent(COMMENT_ID, USER_ID, false));
 
             verify(commentLikeMapper).deleteLike(COMMENT_ID, USER_ID);
             verify(commentService).decreaseLikeCount(COMMENT_ID);            // comments.like_count -1
             verify(commentLikeMapper, never()).insertLikeIfAbsent(any());
+            verify(commentService, never()).increaseLikeCount(any());
+        }
+
+        @Test
+        @DisplayName("중복 like 이벤트(INSERT IGNORE 0건)면 like_count 를 올리지 않는다 — at-least-once 멱등")
+        void duplicateLikeDoesNotIncrement() {
+            given(commentLikeMapper.insertLikeIfAbsent(any(CommentLike.class))).willReturn(0); // 이미 있어 무시됨
+
+            commentLikeService.syncToRdb(new CommentLikeEvent(COMMENT_ID, USER_ID, true));
+
+            verify(commentLikeMapper).insertLikeIfAbsent(any(CommentLike.class));
+            verify(commentService, never()).increaseLikeCount(any());        // 행이 안 바뀌었으니 카운트도 그대로
+            verify(commentService, never()).decreaseLikeCount(any());
+        }
+
+        @Test
+        @DisplayName("중복 unlike 이벤트(DELETE 0건)면 like_count 를 내리지 않는다 — at-least-once 멱등")
+        void duplicateUnlikeDoesNotDecrement() {
+            given(commentLikeMapper.deleteLike(COMMENT_ID, USER_ID)).willReturn(0); // 지울 행이 없음
+
+            commentLikeService.syncToRdb(new CommentLikeEvent(COMMENT_ID, USER_ID, false));
+
+            verify(commentLikeMapper).deleteLike(COMMENT_ID, USER_ID);
+            verify(commentService, never()).decreaseLikeCount(any());        // 행이 안 바뀌었으니 카운트도 그대로
             verify(commentService, never()).increaseLikeCount(any());
         }
     }

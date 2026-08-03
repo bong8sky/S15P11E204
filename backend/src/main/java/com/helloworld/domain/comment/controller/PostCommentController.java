@@ -48,14 +48,19 @@ public class PostCommentController {
      *  - 클라이언트가 값을 안 보내도 동작하도록 기본값을 준다.
      *  - size는 상한을 두는 편이 안전하다(size=100000 요청으로 DB를 훑지 못하게).
      *    여기서는 Service가 아니라 컨트롤러에서 간단히 잘라낸다.
+     *  - page도 상한을 둔다: Service의 offset = page * size 가 int라, page가 지나치게 크면
+     *    곱셈이 int 범위를 넘어 음수로 뒤집히고(오버플로) SQL OFFSET 음수 → 500이 난다.
+     *    safeSize(≤50) 기준으로 곱해도 int를 넘지 않도록 상한을 건다.
      */
+    private static final int MAX_PAGE = Integer.MAX_VALUE / 50; // safeSize 상한(50)과 곱해도 int 안전
+
     @GetMapping
     public ResponseEntity<ApiResponse<PageResponse<CommentResponse>>> getComments(
             @LoginUserId Long userId,
             @PathVariable Long postId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        int safePage = Math.max(page, 0);
+        int safePage = Math.min(Math.max(page, 0), MAX_PAGE);
         int safeSize = Math.min(Math.max(size, 1), 50);
 
         PageResponse<CommentResponse> data = commentService.getComments(userId, postId, safePage, safeSize);
