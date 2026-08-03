@@ -15,6 +15,7 @@ import ProfilePage from '@/pages/ProfilePage'
 import ProfileSettingsPage from '@/pages/ProfileSettingsPage'
 import GithubConnectPage from '@/pages/GithubConnectPage'
 import ChatListPage from '@/pages/ChatListPage'
+import ChatEmptyState from '@/pages/ChatEmptyState'
 import ChatRoomPage from '@/pages/ChatRoomPage'
 import NotificationsPage from '@/pages/NotificationsPage'
 import NotFoundPage from '@/pages/NotFoundPage'
@@ -64,8 +65,14 @@ export const router = createBrowserRouter([
               { path: 'following', element: <FollowListModal tab="following" /> },
             ],
           },
-          { path: '/chat', element: <ChatListPage /> },
-          { path: '/chat/:roomId', element: <ChatRoomPage /> },
+          {
+            path: '/chat',
+            element: <ChatListPage />,
+            children: [
+              { index: true, element: <ChatEmptyState /> },
+              { path: ':roomId', element: <ChatRoomPage /> },
+            ],
+          },
           { path: '/notifications', element: <NotificationsPage /> },
         ],
       },

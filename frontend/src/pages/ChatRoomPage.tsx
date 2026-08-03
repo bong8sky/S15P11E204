@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { useChatMessages, useChatRooms, useChatRoomLive } from '@/features/chat/hooks'
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
@@ -98,11 +98,8 @@ export default function ChatRoomPage() {
   }
 
   return (
-    <div className="mx-auto flex h-svh max-w-2xl flex-col">
+    <div className="flex h-full flex-col">
       <div className="border-line flex items-center gap-3 border-b p-4">
-        <Link to="/chat" className="text-ink-muted hover:text-ink text-sm">
-          ← 목록
-        </Link>
         <p className="text-ink font-semibold">{partner?.nickname ?? `채팅방 #${roomId}`}</p>
       </div>
 

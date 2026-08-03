@@ -1,24 +1,4 @@
 /**
- * GET /api/users/search?keyword= 의 data.
- *
- * 실제 명세 문서(상태: 개발 예정)는 이 API를 ApiResponse 래퍼 없이 camelCase
- * (`{ "users": [{ "memberId", "nickname", "profileImageUrl" }] }`)로 적어뒀지만,
- * 이 프로젝트는 모든 API가 예외 없이 ApiResponse + snake_case다(백엔드 Jackson 전역
- * 설정 + CLAUDE.md 절대 규칙). 아직 구현 전이라 실제로 만들어지면 컨벤션을 따를
- * 가능성이 높다고 보고, 여기서는 프로젝트 컨벤션 기준으로 타입을 맞춘다.
- * 실제 구현 시 이 부분(필드명·래퍼 유무)을 명세서와 대조해 확인할 것.
- */
-export interface ChatUserSearchResult {
-  user_id: number
-  nickname: string | null
-  profile_image_url: string | null
-}
-
-export interface ChatUserSearchResponse {
-  users: ChatUserSearchResult[]
-}
-
-/**
  * POST /api/chat/rooms 요청/응답.
  * 실제 백엔드(feature/be-chat, ChatRoomController)로 확인 완료한 진짜 계약 —
  * target_user_ids(원소 1개=DIRECT, 2개 이상=GROUP), 응답에 room_type 포함.

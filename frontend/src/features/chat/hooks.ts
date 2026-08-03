@@ -6,7 +6,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from '@tanstack/react-query'
-import { createChatRoom, getChatMessages, getChatRooms, searchChatUsers } from './api'
+import { createChatRoom, getChatMessages, getChatRooms } from './api'
 import type {
   ChatMessage,
   ChatMessageListResponse,
@@ -51,15 +51,6 @@ function appendMessagesToCache(
       return { ...old, pages }
     },
   )
-}
-
-/** keyword가 빈 문자열이면 호출 자체를 안 한다 — 모달을 막 열었을 때 빈 검색을 안 쏘려는 것. */
-export function useChatUserSearch(keyword: string) {
-  return useQuery({
-    queryKey: ['chat', 'users', 'search', keyword],
-    queryFn: () => searchChatUsers(keyword),
-    enabled: keyword.trim().length > 0,
-  })
 }
 
 export function useCreateChatRoom() {

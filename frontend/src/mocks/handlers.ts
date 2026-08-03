@@ -695,31 +695,6 @@ export const handlers = [
     })
   }),
 
-  // ── DM: 유저 검색 ──
-  http.get('/api/users/search', ({ request }) => {
-    const url = new URL(request.url)
-    const keyword = (url.searchParams.get('keyword') ?? '').trim()
-    if (!keyword) {
-      return HttpResponse.json(
-        { status: 'FAIL', code: 'COMMON_INVALID_PARAM', message: '검색어를 입력해주세요.' },
-        { status: 400 },
-      )
-    }
-    const lowerKeyword = keyword.toLowerCase()
-    const users = [...mockProfiles.values()]
-      .filter((p) => p.nickname?.toLowerCase().includes(lowerKeyword))
-      .map((p) => ({
-        user_id: p.user_id,
-        nickname: p.nickname,
-        profile_image_url: p.profile_image_url,
-      }))
-    return HttpResponse.json({
-      status: 'SUCCESS',
-      message: '요청이 처리되었습니다.',
-      data: { users },
-    })
-  }),
-
   // ── DM: 채팅방 생성/재사용 ──
   http.post('/api/chat/rooms', async ({ request }) => {
     const viewerId = getViewerId(request)

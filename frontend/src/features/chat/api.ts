@@ -3,19 +3,9 @@ import type { ApiResponse } from '@/api/types'
 import type {
   ChatMessageListResponse,
   ChatRoomListResponse,
-  ChatUserSearchResponse,
   CreateChatRoomRequest,
   CreateChatRoomResponse,
 } from './types'
-
-/** 닉네임 부분 일치 검색 (DM 상대 찾기). 빈 문자열이면 호출하는 쪽(훅)에서 아예 안 부른다. */
-export async function searchChatUsers(keyword: string) {
-  const { data } = await apiClient.get<ApiResponse<ChatUserSearchResponse>>(
-    '/api/users/search',
-    { params: { keyword } },
-  )
-  return data.data.users
-}
 
 /** 1:1 채팅방 생성/재사용. 이미 상대와 나눈 방이 있으면 새로 안 만들고 그 room_id를 그대로 받는다. */
 export async function createChatRoom(targetUserId: number) {
