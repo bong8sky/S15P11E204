@@ -7,6 +7,7 @@ import type {
   CommentCreateRequest,
   FeedResponse,
   GithubReposResponse,
+  LikedPostsResponse,
   PostComment,
   PostCommentsResponse,
   PostCreateRequest,
@@ -55,6 +56,21 @@ export async function analyzeProject(request: AnalyzeProjectRequest) {
   const { data } = await apiClient.post<ApiResponse<AnalyzeProjectResponse>>(
     '/api/posts/analyze',
     request,
+  )
+  return data.data
+}
+
+/**
+ * 내가 좋아요한 게시물 목록 — 커서(like_id) 기반, 좋아요 누른 최신순.
+ * 이 파일의 다른 함수들과 달리 백엔드 구현이 이미 있다 (features/feed/types.ts 참고).
+ */
+export async function getLikedPosts(
+  userId: number,
+  params: { cursor?: number; size: number },
+) {
+  const { data } = await apiClient.get<ApiResponse<LikedPostsResponse>>(
+    `/api/users/${userId}/liked-posts`,
+    { params },
   )
   return data.data
 }
