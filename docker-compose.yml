@@ -50,6 +50,9 @@ services:
       # AWS SQS 사용 시 채우기 (안 쓰면 비워둬도 무방)
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      # 소셜 로그인(구글). 값은 루트 .env 에서 주입 (커밋 금지)
+      OAUTH_GOOGLE_CLIENT_ID: ${OAUTH_GOOGLE_CLIENT_ID:-}
+      OAUTH_GOOGLE_CLIENT_SECRET: ${OAUTH_GOOGLE_CLIENT_SECRET:-}
     ports:
       - "8080:8080"
 
