@@ -38,3 +38,12 @@ auth:
   refresh-cookie:
     secure: true
     same-site: None
+
+# SQS 큐 이름 (좋아요 등 비동기 이벤트). 큐는 AWS 콘솔(또는 LocalStack/ElasticMQ)에서 미리 만들어둬야 한다.
+# 코드에도 동일한 기본값이 있지만, 여기 둬야 배포 환경에서 환경변수(SQS_*)로 덮어쓸 수 있다.
+app:
+  sqs:
+    post-like-queue: ${SQS_POST_LIKE_QUEUE:post-like-events}
+    # 실제 AWS 큐/자격증명이 없는 개인 로컬 실행에선 false로 두면 SQS 리스너가 아예 안 뜬다
+    # (docker-compose/EC2 배포는 env 미설정 시 기본 true라 영향 없음). 각자 application-local.yml에서 override.
+    listener-enabled: ${SQS_LISTENER_ENABLED:true}
