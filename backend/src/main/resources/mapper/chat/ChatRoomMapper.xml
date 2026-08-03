@@ -53,6 +53,94 @@
     </insert>
 
     <!--
+      읽음 위치 갱신. 현재 값보다 큰 경우에만 올린다.
+      읽음 이벤트는 재연결·지연으로 순서가 뒤바뀌어 도착할 수 있고,
+      조건 없이 덮어쓰면 오래된 이벤트가 나중에 도착해 안읽음 수가 되살아난다.
+    -->
+    <update id="updateLastReadMessageId">
+        UPDATE dm_members
+        SET last_read_message_id = #{messageId}
+        WHERE room_id = #{roomId}
+          AND user_id = #{userId}
+          AND left_at IS NULL
+          AND (last_read_message_id IS NULL OR last_read_message_id &lt; #{messageId})
+    </update>
+
+    <!--
+      대화 목록. 마지막 메시지와 안읽음 수를 한 번의 쿼리로 함께 가져온다(N+1 방지).
+
+      정렬 키는 (마지막 메시지 id DESC, room_id DESC)다.
+      메시지가 없는 방은 COALESCE로 0이 되어 목록 끝에 모인다.
+      커서도 같은 두 값을 쓴다 — 마지막 메시지 id만으로는 값이 같은 방들(특히 0)에서
+      경계가 모호해져 누락·중복이 생긴다.
+    -->
+    <select id="selectRoomSummaries" resultType="com.helloworld.domain.chat.entity.ChatRoomSummary">
+        SELECT r.room_id                AS roomId,
+               r.room_type              AS roomType,
+               r.title                  AS title,
+               me.last_read_message_id  AS lastReadMessageId,
+               lm.message_id            AS lastMessageId,
+               lm.sender_id             AS lastSenderId,
+               lm.content               AS lastContent,
+               lm.deleted_at            AS lastDeletedAt,
+               lm.created_at            AS lastSentAt,
+               (SELECT COUNT(*)
+                  FROM dm_messages u
+                 WHERE u.room_id = r.room_id
+                   AND u.sender_id &lt;&gt; #{userId}
+                   AND (me.last_read_message_id IS NULL
+                        OR u.message_id &gt; me.last_read_message_id)
+               )                        AS unreadCount
+        FROM dm_members me
+        JOIN dm_rooms r ON r.room_id = me.room_id
+        LEFT JOIN dm_messages lm
+               ON lm.message_id = (SELECT MAX(m.message_id)
+                                     FROM dm_messages m
+                                    WHERE m.room_id = r.room_id)
+        WHERE me.user_id = #{userId}
+          AND me.left_at IS NULL
+        <if test="beforeLastMessageId != null and beforeRoomId != null">
+            AND (COALESCE(lm.message_id, 0) &lt; #{beforeLastMessageId}
+                 OR (COALESCE(lm.message_id, 0) = #{beforeLastMessageId}
+                     AND r.room_id &lt; #{beforeRoomId}))
+        </if>
+        ORDER BY COALESCE(lm.message_id, 0) DESC, r.room_id DESC
+        LIMIT #{size}
+    </select>
+
+    <!-- 상대방 정보를 방 목록 전체에 대해 한 번에 조회한다(N+1 방지) -->
+    <select id="selectCounterparts" resultType="com.helloworld.domain.chat.entity.ChatRoomCounterpart">
+        SELECT m.room_id          AS roomId,
+               u.user_id          AS userId,
+               u.nickname         AS nickname,
+               u.profile_image_url AS profileImageUrl
+        FROM dm_members m
+        JOIN users u ON u.user_id = m.user_id
+        WHERE m.user_id &lt;&gt; #{userId}
+          AND m.left_at IS NULL
+          AND m.room_id IN
+          <foreach collection="roomIds" item="roomId" open="(" separator="," close=")">
+              #{roomId}
+          </foreach>
+        ORDER BY m.room_id, u.user_id
+    </select>
+
+    <!-- 전체 안읽음 합계. 방별 계산을 그대로 합친다 -->
+    <select id="selectTotalUnreadCount" resultType="int">
+        SELECT COALESCE(SUM(
+                   (SELECT COUNT(*)
+                      FROM dm_messages u
+                     WHERE u.room_id = me.room_id
+                       AND u.sender_id &lt;&gt; #{userId}
+                       AND (me.last_read_message_id IS NULL
+                            OR u.message_id &gt; me.last_read_message_id))
+               ), 0)
+        FROM dm_members me
+        WHERE me.user_id = #{userId}
+          AND me.left_at IS NULL
+    </select>
+
+    <!--
       방의 현재 참여자인지 확인. left_at이 채워진 행은 방을 나간 사람이므로 제외한다.
       구독·발행 권한 검사에 쓴다(참여자가 아닌 사람이 방 topic에 끼어드는 것을 막는다).
     -->

@@ -1,6 +1,8 @@
 package com.helloworld.domain.chat.controller;
 
 import com.helloworld.domain.chat.dto.request.ChatMessageSendRequest;
+import com.helloworld.domain.chat.dto.request.ChatReadRequest;
+import com.helloworld.domain.chat.dto.response.ChatReadEvent;
 import com.helloworld.domain.chat.service.ChatMessageService;
 import com.helloworld.global.security.StompPrincipal;
 import jakarta.validation.Valid;
@@ -55,5 +57,30 @@ public class ChatStompController {
         // 중복 전송이면 아무것도 뿌리지 않는다.
         // 보낸 사람은 첫 전송 때 이미 브로드캐스트를 받았고, 못 받았다면
         // 재연결 후 갭 복구(GET /api/chat/rooms/{roomId}/messages?after=...)로 따라잡는다.
+    }
+
+    /**
+     * 읽음 처리.
+     *
+     * 발행: /app/chat/rooms/{roomId}/read
+     * 수신: /topic/chat/rooms/{roomId}/read
+     *
+     * 읽음 이벤트를 별도 주소로 보내는 이유: 메시지 주소(/topic/chat/rooms/{roomId})와 섞으면
+     * 구독자가 payload를 보고 "메시지인지 읽음 알림인지" 매번 분기해야 한다.
+     *
+     * 읽음 위치가 실제로 앞으로 갔을 때만 뿌린다. 화면을 열어둔 채 스크롤만 해도
+     * 이벤트가 계속 날아가면 상대 화면이 불필요하게 갱신된다.
+     */
+    @MessageMapping("/chat/rooms/{roomId}/read")
+    public void read(@DestinationVariable Long roomId,
+                     @Valid @Payload ChatReadRequest request,
+                     StompPrincipal principal) {
+        boolean moved = chatMessageService.markAsRead(
+                roomId, principal.userId(), request.getLastReadMessageId());
+
+        if (moved) {
+            messagingTemplate.convertAndSend(ROOM_TOPIC + roomId + "/read",
+                    ChatReadEvent.of(roomId, principal.userId(), request.getLastReadMessageId()));
+        }
     }
 }

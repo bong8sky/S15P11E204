@@ -2,6 +2,11 @@ package com.helloworld.domain.chat.service;
 
 import com.helloworld.domain.chat.dto.request.ChatRoomCreateRequest;
 import com.helloworld.domain.chat.dto.response.ChatRoomCreateResponse;
+import com.helloworld.domain.chat.dto.response.ChatRoomListResponse;
+import com.helloworld.domain.chat.dto.response.ChatRoomSummaryResponse;
+import com.helloworld.domain.chat.dto.response.UnreadCountResponse;
+import com.helloworld.domain.chat.entity.ChatRoomCounterpart;
+import com.helloworld.domain.chat.entity.ChatRoomSummary;
 import com.helloworld.domain.chat.entity.DmRoom;
 import com.helloworld.domain.chat.mapper.ChatRoomMapper;
 import com.helloworld.global.exception.BusinessException;
@@ -13,6 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * 채팅방 생성/재사용 비즈니스 로직. 트랜잭션 경계는 이 계층에만 둔다.
@@ -26,6 +33,9 @@ public class ChatRoomService {
 
     private static final String ROOM_TYPE_DIRECT = "DIRECT";
     private static final String ROOM_TYPE_GROUP = "GROUP";
+
+    private static final int DEFAULT_ROOM_PAGE_SIZE = 20;
+    private static final int MAX_ROOM_PAGE_SIZE = 50;
 
     private final ChatRoomMapper chatRoomMapper;
 
@@ -47,6 +57,60 @@ public class ChatRoomService {
         return isDirect
                 ? createOrGetDirectRoom(myUserId, targetIds.get(0))
                 : createGroupRoom(myUserId, targetIds);
+    }
+
+    /**
+     * 대화 목록 조회. 최신 대화가 먼저 온다.
+     *
+     * N+1을 피하기 위해 쿼리를 <b>두 번만</b> 쓴다.
+     * 1) 방 + 마지막 메시지 + 안읽음 수 (한 방에)
+     * 2) 그 방들의 상대방 정보 (room_id들을 IN으로 묶어 한 번에)
+     *
+     * 방마다 따로 조회하면 방 20개에 41번(1 + 20 + 20)이 나간다.
+     * 목록은 접속마다 호출되는 화면이라 여기서 N+1이 나면 가장 아프다.
+     */
+    @Transactional(readOnly = true)
+    public ChatRoomListResponse getRooms(Long userId, Long beforeLastMessageId,
+                                        Long beforeRoomId, Integer size) {
+        int limit = normalizeSize(size);
+
+        // has_next 판정을 위해 한 건 더 읽는다. COUNT 쿼리를 따로 날리는 것보다 싸다.
+        List<ChatRoomSummary> found = chatRoomMapper.selectRoomSummaries(
+                userId, beforeLastMessageId, beforeRoomId, limit + 1);
+
+        boolean hasNext = found.size() > limit;
+        List<ChatRoomSummary> page = hasNext ? found.subList(0, limit) : found;
+
+        if (page.isEmpty()) {
+            return ChatRoomListResponse.of(List.of(), false);
+        }
+
+        List<Long> roomIds = page.stream().map(ChatRoomSummary::getRoomId).toList();
+        Map<Long, List<ChatRoomCounterpart>> byRoom = chatRoomMapper
+                .selectCounterparts(roomIds, userId).stream()
+                .collect(Collectors.groupingBy(ChatRoomCounterpart::getRoomId));
+
+        List<ChatRoomSummaryResponse> rooms = page.stream()
+                .map(s -> ChatRoomSummaryResponse.of(
+                        s,
+                        byRoom.getOrDefault(s.getRoomId(), List.of()),
+                        ChatMessageService.DELETED_PLACEHOLDER))
+                .toList();
+
+        return ChatRoomListResponse.of(rooms, hasNext);
+    }
+
+    /** 전체 안읽음 합계 (헤더·탭 뱃지용) */
+    @Transactional(readOnly = true)
+    public UnreadCountResponse getTotalUnreadCount(Long userId) {
+        return UnreadCountResponse.of(chatRoomMapper.selectTotalUnreadCount(userId));
+    }
+
+    private int normalizeSize(Integer size) {
+        if (size == null || size <= 0) {
+            return DEFAULT_ROOM_PAGE_SIZE;
+        }
+        return Math.min(size, MAX_ROOM_PAGE_SIZE);
     }
 
     /**
