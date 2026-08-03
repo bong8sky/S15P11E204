@@ -1,5 +1,6 @@
 import { Client, type IMessage } from '@stomp/stompjs'
 import { useSyncExternalStore } from 'react'
+import { useAuthStore } from '@/stores/useAuthStore'
 
 /**
  * 앱 전역 STOMP 연결 1개를 관리한다 (CLAUDE.md 규칙 5 — 컴포넌트·페이지 단위로 새로
@@ -55,7 +56,7 @@ function subscribePersonalQueue() {
   })
 }
 
-function scheduleReconnect(accessToken: string) {
+function scheduleReconnect() {
   if (reconnectAttempt >= MAX_RECONNECT_ATTEMPTS) {
     setStatus('failed') // 더 이상 자동 재시도 안 함 — UI가 "새로고침 해주세요" 안내.
     return
@@ -63,7 +64,19 @@ function scheduleReconnect(accessToken: string) {
   setStatus('reconnecting')
   const delay = INITIAL_RECONNECT_DELAY_MS * 2 ** reconnectAttempt // 1s→2s→4s→8s→16s
   reconnectAttempt += 1
-  reconnectTimer = setTimeout(() => connectStomp(accessToken), delay)
+  reconnectTimer = setTimeout(() => {
+    // 재시도 시점의 "현재" 토큰을 다시 읽는다(명세: 검증 실패 시 토큰 재발급 후 재시도) —
+    // 처음 연결할 때 쓴 토큰을 그대로 재사용하면, 그게 만료된 게 원인이었을 경우
+    // 5번 다 똑같은 이유로 실패한다. api/client.ts의 401 인터셉터가 그 사이 다른
+    // 요청으로 이미 재발급을 끝냈을 수도 있어서, 스토어에서 최신 값을 읽는 것만으로도
+    // 도움이 된다. 로그아웃해서 토큰 자체가 없어졌으면 재연결을 포기한다.
+    const currentToken = useAuthStore.getState().accessToken
+    if (!currentToken) {
+      setStatus('idle')
+      return
+    }
+    connectStomp(currentToken)
+  }, delay)
 }
 
 /**
@@ -96,7 +109,14 @@ export function connectStomp(accessToken: string) {
     },
     onWebSocketClose: () => {
       // status가 'idle'이면 disconnectStomp()로 의도된 종료 — 재연결 안 한다.
-      if (status !== 'idle') scheduleReconnect(accessToken)
+      if (status === 'idle') return
+      // ⚠️ 버그 수정: 여기서 client를 비워주지 않으면, 잠시 뒤 scheduleReconnect가
+      // connectStomp()를 다시 불러도 위쪽의 `if (client) return` 가드에 걸려서
+      // 아무 일도 안 일어난다 — 겉으로는 재연결을 시도하는 것처럼 보이지만 실제로는
+      // 5번 다 헛도는 것이었다. 일반적인 네트워크 끊김(가장 흔한 재연결 사유)이
+      // onStompError를 거치지 않고 곧장 여기로 오기 때문에 특히 치명적이었다.
+      client = null
+      scheduleReconnect()
     },
   })
 
@@ -129,4 +149,24 @@ function subscribeStatus(listener: StatusListener): () => void {
 /** 연결 상태 구독 — 5회 재연결 실패("failed") 시 안내 배너 등에 쓴다. */
 export function useStompConnectionStatus(): StompConnectionStatus {
   return useSyncExternalStore(subscribeStatus, () => status)
+}
+
+/**
+ * 방 topic 등 개인 큐 밖의 임의 destination을 구독하려는 feature(예: 채팅방)가
+ * 직접 client.subscribe()를 호출할 수 있게 인스턴스를 내준다.
+ * socket/useSubscription.ts 정도만 이걸 쓰고, 다른 곳에서 직접 쓰지 않는다.
+ */
+export function getStompClient(): Client | null {
+  return client
+}
+
+/**
+ * SEND 프레임을 보낸다(fire-and-forget — STOMP SEND엔 응답이 없다). 연결 안 돼있으면
+ * 아예 시도하지 않고 false를 돌려준다 — 호출한 쪽(예: 메시지 전송)이 그 자리에서
+ * 바로 실패로 처리할 수 있게.
+ */
+export function publishStomp(destination: string, body: unknown): boolean {
+  if (!client || status !== 'connected') return false
+  client.publish({ destination, body: JSON.stringify(body) })
+  return true
 }

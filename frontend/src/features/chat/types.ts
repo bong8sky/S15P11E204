@@ -88,3 +88,56 @@ export interface ChatMessageListResponse {
   /** before 방향(과거)에 더 있는지 — 무한 스크롤 종료 판단용. */
   has_more: boolean
 }
+
+/**
+ * STOMP SUBSCRIBE /topic/chat/rooms/{room_id} 수신 프레임.
+ * 명세는 ApiResponse 래퍼 없이 camelCase(messageId, senderId, clientMessageId 등)로
+ * 적혀있지만, 이것도 다른 API들과 같은 이유로 프로젝트 컨벤션(snake_case)으로 맞췄다 —
+ * 실제로 백엔드가 이 프레임을 구현하면 필드명을 명세서와 대조해 확인할 것.
+ *
+ * type으로 두 종류를 겸한다(개인 큐와 같은 패턴):
+ * - MESSAGE: 새 메시지. 발신자 본인에게도 에코로 온다 — client_message_id로 낙관적
+ *   렌더링한 말풍선과 매칭해서 "전송 확정"으로 전환한다(메시지 전송 단계에서 쓸 것).
+ * - READ: 상대가 어디까지 읽었는지. 내가 보낸 메시지 중 이 id 이하는 "읽음" 표시.
+ */
+export interface RoomTopicMessageFrame {
+  type: 'MESSAGE'
+  message_id: number
+  room_id: number
+  sender_id: number
+  content: string
+  sent_at: string
+  /** 낙관적 렌더링용 클라이언트 임시 ID. 메시지 전송 단계에서 쓴다. */
+  client_message_id: string | null
+}
+
+export interface RoomTopicReadFrame {
+  type: 'READ'
+  room_id: number
+  reader_id: number
+  last_read_message_id: number
+}
+
+export type RoomTopicFrame = RoomTopicMessageFrame | RoomTopicReadFrame
+
+/**
+ * STOMP SEND /app/chat/rooms/{room_id}/messages 발행 payload. client_message_id는
+ * 클라가 만드는 멱등키 — 형식은 명세에 없어 고유하기만 하면 되므로 임의로 정한다
+ * (features/chat/hooks.ts의 생성 로직 참고).
+ */
+export interface SendChatMessageRequest {
+  client_message_id: string
+  content: string
+}
+
+/**
+ * 낙관적으로 렌더링 중인, 아직 서버 에코로 확정 안 된 메시지.
+ * 'pending' = 에코 대기 중, 'failed' = 타임아웃(10초, 명세에 값 없어 임의 설정) 안에
+ * 에코가 안 와서 실패 처리 — 재전송/삭제 버튼을 보여준다.
+ */
+export interface PendingChatMessage {
+  client_message_id: string
+  content: string
+  sent_at: string
+  status: 'pending' | 'failed'
+}
