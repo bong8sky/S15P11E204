@@ -3,7 +3,6 @@ package com.helloworld.domain.like.service;
 import com.helloworld.domain.like.dto.response.LikeToggleResponse;
 import com.helloworld.domain.like.dto.response.LikedPostResponse;
 import com.helloworld.domain.like.dto.response.PostLikerResponse;
-import com.helloworld.domain.like.entity.PostLike;
 import com.helloworld.domain.like.mapper.PostLikeMapper;
 import com.helloworld.domain.like.messaging.PostLikeEvent;
 import com.helloworld.domain.like.messaging.PostLikeEventPublisher;
@@ -11,6 +10,7 @@ import com.helloworld.domain.post.service.PostService;
 import com.helloworld.domain.user.service.UserService;
 import com.helloworld.global.common.CursorResponse;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Service;
@@ -21,13 +21,17 @@ import java.util.List;
 /**
  * 게시물 좋아요 비즈니스 로직.
  *
- * [학습 포인트] 정본은 Redis, RDB는 비동기 백업 (CLAUDE.md 특수 규칙)
- *  - toggleLike()는 Redis만 원자적으로 건드리고 "즉시" 결과를 반환한다. RDB는 안 건드린다.
- *  - RDB 반영(post_likes insert/delete + posts.like_count 갱신)은
- *    SQS로 이벤트를 발행해 Listener(Worker)가 비동기로 처리한다
- *    (com.helloworld.domain.like.messaging.PostLikeEventListener 참고).
- *  - 그래서 이 클래스엔 @Transactional(RDB 트랜잭션)이 필요 없다 — Redis는 트랜잭션 대상이 아니다.
+ * [정본은 Redis, RDB는 백업] CLAUDE.md 특수 규칙
+ *  - toggleLike()는 Redis를 Lua로 원자적으로 토글하고 "즉시" 결과를 반환한다.
+ *  - RDB 반영(post_likes + posts.like_count)은 SQS 이벤트로 넘겨 Worker가 비동기 처리한다.
+ *
+ * [SQS 폴백] SQS가 아직 배포되지 않은 환경에서도 목록 조회가 동작해야 한다.
+ *  목록 조회 두 개(getLikers/getLikedPosts)는 RDB를 읽는데, Redis와 RDB를 잇는 게 SQS Worker다.
+ *  SQS가 꺼져 있으면 post_likes에 행이 안 쌓여 목록이 영원히 빈 배열이 된다.
+ *  그래서 발행에 실패하면(스위치 off 포함) 같은 반영을 동기로 수행한다.
+ *  SQS가 배포되면 환경변수만 켜서 코드 수정 없이 비동기로 전환된다.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class PostLikeService {
@@ -40,6 +44,7 @@ public class PostLikeService {
     private final PostService postService;
     private final UserService userService;
     private final PostLikeEventPublisher eventPublisher;
+    private final PostLikeRdbSyncer rdbSyncer;
     private final PostLikeMapper postLikeMapper;
 
     /**
@@ -64,10 +69,30 @@ public class PostLikeService {
         boolean liked = numberAt(result, 0) == 1L;
         long likeCount = numberAt(result, 1);
 
-        // RDB 반영은 비동기(SQS)로 위임. 실패해도 사용자 응답(Redis 값)은 이미 확정.
-        eventPublisher.publish(new PostLikeEvent(postId, userId, liked));
+        PostLikeEvent event = new PostLikeEvent(postId, userId, liked);
+
+        // 발행됐으면 Worker가 비동기로 반영한다. 못 했으면(스위치 off / 빈 없음 / 발행 실패)
+        // 여기서 동기로 반영해 목록 조회가 비지 않게 한다.
+        boolean published = eventPublisher.publish(event);
+        if (!published) {
+            syncFallback(event);
+        }
 
         return LikeToggleResponse.of(liked, likeCount);
+    }
+
+    /**
+     * RDB 동기 반영 폴백. 실패해도 예외를 밖으로 던지지 않는다.
+     * 좋아요 결과는 Redis에서 이미 확정됐고 사용자에게 돌려줄 값도 정해졌다.
+     * 여기서 예외가 나가면 멀쩡히 성공한 좋아요가 500으로 뒤집힌다 — RDB는 백업본일 뿐이다.
+     */
+    private void syncFallback(PostLikeEvent event) {
+        try {
+            rdbSyncer.sync(event);
+        } catch (Exception e) {
+            log.warn("좋아요 RDB 동기 반영 실패 (postId={}, actorUserId={}, liked={}): {}",
+                    event.postId(), event.actorUserId(), event.liked(), e.getMessage());
+        }
     }
 
     /** 게시물에 좋아요 누른 사용자 목록 (RDB 조회, 최신순 커서 페이지네이션). */
@@ -86,23 +111,6 @@ public class PostLikeService {
 
         List<LikedPostResponse> fetched = postLikeMapper.selectLikedPostsByUser(userId, cursor, size + 1);
         return CursorResponse.of(fetched, size, LikedPostResponse::getLikeId);
-    }
-
-    /**
-     * Redis 정본을 RDB(post_likes, posts.like_count)에 반영한다.
-     * SQS Listener가 이벤트를 소비하며 호출 — Service 공개 메서드로 둬서 Listener는
-     * "무슨 이벤트인지"만 알고 실제 반영 로직은 여기 그대로 재사용한다.
-     */
-    @Transactional
-    public void syncToRdb(PostLikeEvent event) {
-        if (event.liked()) {
-            postLikeMapper.insertLikeIfAbsent(
-                    PostLike.builder().postId(event.postId()).userId(event.actorUserId()).build());
-            postService.increaseLikeCount(event.postId());
-        } else {
-            postLikeMapper.deleteLike(event.postId(), event.actorUserId());
-            postService.decreaseLikeCount(event.postId());
-        }
     }
 
     private long numberAt(List<Long> list, int index) {

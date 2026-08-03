@@ -13,6 +13,7 @@ import com.helloworld.global.common.CursorResponse;
 import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -24,24 +25,27 @@ import org.springframework.data.redis.core.script.RedisScript;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.never;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * PostLikeService 단위 테스트 (순수 Mockito — 실제 Redis/MySQL/SQS 인프라 불필요).
- * Maven + JDK 17이 설치된 로컬 환경에서 `mvn -pl backend test` (또는 IDE에서 직접 실행)로 돌릴 수 있다.
  *
- * 검증 포인트 (CLAUDE.md 특수 규칙 기준):
- *  1) toggleLike()는 Redis Lua 결과로 즉시 응답을 만들고 SQS 이벤트만 발행한다 — RDB(Mapper)는 절대 직접 건드리지 않는다.
- *  2) syncToRdb()는 이벤트의 liked 값에 따라 insert+increase 또는 delete+decrease를 정확히 호출한다.
- *  3) getLikers()/getLikedPosts()는 존재 확인(post/user) 후 size+1 조회 결과를 CursorResponse로 변환한다.
+ * 검증 포인트:
+ *  1) toggleLike()는 Redis Lua 결과로 즉시 응답을 만든다.
+ *  2) RDB 반영 경로가 SQS 발행 성공 여부에 따라 갈린다 —
+ *     발행되면 Worker에 맡기고, 못 하면 그 자리에서 동기로 반영한다(폴백).
+ *  3) 폴백이 실패해도 좋아요 응답은 성공한다. Redis에서 이미 확정된 결과라 뒤집으면 안 된다.
+ *  4) getLikers()/getLikedPosts()는 존재 확인 후 size+1 조회 결과를 CursorResponse로 변환한다.
+ *
+ * RDB 반영 로직 자체(insert/delete + 카운트 증감)는 PostLikeRdbSyncerTest 담당이다.
  */
 @ExtendWith(MockitoExtension.class)
 class PostLikeServiceTest {
@@ -60,6 +64,8 @@ class PostLikeServiceTest {
     @Mock
     private PostLikeEventPublisher eventPublisher;
     @Mock
+    private PostLikeRdbSyncer rdbSyncer;
+    @Mock
     private PostLikeMapper postLikeMapper;
 
     private PostLikeService postLikeService;
@@ -67,43 +73,114 @@ class PostLikeServiceTest {
     @BeforeEach
     void setUp() {
         postLikeService = new PostLikeService(
-                redisTemplate, toggleLikeScript, postService, userService, eventPublisher, postLikeMapper);
+                redisTemplate, toggleLikeScript, postService, userService,
+                eventPublisher, rdbSyncer, postLikeMapper);
     }
 
-    // ---------- toggleLike ----------
+    /**
+     * SQS가 켜져 있고 발행에 성공한 경우 — 정상 비동기 경로.
+     * RDB 반영은 Worker 몫이라 toggleLike()는 RDB를 건드리지 않아야 한다.
+     */
+    @Nested
+    class SqsOn {
 
-    @Test
-    void toggleLike_whenLiking_returnsLikedTrueAndPublishesEvent() {
-        given(postService.getPostOrThrow(POST_ID)).willReturn(new Post());
-        given(redisTemplate.execute(eq(toggleLikeScript), anyList(), any()))
-                .willReturn(List.of(1L, 5L));
+        @Test
+        void toggleLike_whenLiking_publishesEventAndSkipsSyncFallback() {
+            givenPost();
+            givenRedisToggle(1L, 5L);
+            given(eventPublisher.publish(any())).willReturn(true);
 
-        LikeToggleResponse response = postLikeService.toggleLike(POST_ID, USER_ID);
+            LikeToggleResponse response = postLikeService.toggleLike(POST_ID, USER_ID);
 
-        assertThat(response.getIsLiked()).isTrue();
-        assertThat(response.getLikeCount()).isEqualTo(5L);
+            assertThat(response.getIsLiked()).isTrue();
+            assertThat(response.getLikeCount()).isEqualTo(5L);
 
-        ArgumentCaptor<PostLikeEvent> captor = ArgumentCaptor.forClass(PostLikeEvent.class);
-        verify(eventPublisher).publish(captor.capture());
-        assertThat(captor.getValue()).isEqualTo(new PostLikeEvent(POST_ID, USER_ID, true));
+            ArgumentCaptor<PostLikeEvent> captor = ArgumentCaptor.forClass(PostLikeEvent.class);
+            verify(eventPublisher).publish(captor.capture());
+            assertThat(captor.getValue()).isEqualTo(new PostLikeEvent(POST_ID, USER_ID, true));
 
-        // toggleLike은 RDB를 직접 건드리면 안 된다 (SQS Worker의 syncToRdb에만 위임)
-        verifyNoInteractions(postLikeMapper);
-        verify(postService, never()).increaseLikeCount(any());
-        verify(postService, never()).decreaseLikeCount(any());
+            // 발행됐으니 동기 폴백은 타면 안 된다 (Worker가 처리)
+            verifyNoInteractions(rdbSyncer);
+            verifyNoInteractions(postLikeMapper);
+        }
+
+        @Test
+        void toggleLike_whenUnliking_publishesUnlikeEvent() {
+            givenPost();
+            givenRedisToggle(0L, 3L);
+            given(eventPublisher.publish(any())).willReturn(true);
+
+            LikeToggleResponse response = postLikeService.toggleLike(POST_ID, USER_ID);
+
+            assertThat(response.getIsLiked()).isFalse();
+            assertThat(response.getLikeCount()).isEqualTo(3L);
+            verify(eventPublisher).publish(new PostLikeEvent(POST_ID, USER_ID, false));
+            verifyNoInteractions(rdbSyncer);
+        }
     }
 
-    @Test
-    void toggleLike_whenUnliking_returnsLikedFalse() {
-        given(postService.getPostOrThrow(POST_ID)).willReturn(new Post());
-        given(redisTemplate.execute(eq(toggleLikeScript), anyList(), any()))
-                .willReturn(List.of(0L, 3L));
+    /**
+     * SQS가 꺼져 있거나 발행에 실패한 경우 — 동기 폴백 경로.
+     * 이게 없으면 post_likes에 행이 안 쌓여 좋아요 목록 조회가 영원히 빈 배열이 된다.
+     */
+    @Nested
+    class SqsOff {
 
-        LikeToggleResponse response = postLikeService.toggleLike(POST_ID, USER_ID);
+        @Test
+        void toggleLike_whenPublishReturnsFalse_syncsRdbImmediately() {
+            givenPost();
+            givenRedisToggle(1L, 1L);
+            given(eventPublisher.publish(any())).willReturn(false);
 
-        assertThat(response.getIsLiked()).isFalse();
-        assertThat(response.getLikeCount()).isEqualTo(3L);
-        verify(eventPublisher).publish(new PostLikeEvent(POST_ID, USER_ID, false));
+            LikeToggleResponse response = postLikeService.toggleLike(POST_ID, USER_ID);
+
+            assertThat(response.getIsLiked()).isTrue();
+            assertThat(response.getLikeCount()).isEqualTo(1L);
+
+            // 발행이 안 됐으니 그 자리에서 RDB에 반영해야 한다
+            verify(rdbSyncer).sync(new PostLikeEvent(POST_ID, USER_ID, true));
+        }
+
+        @Test
+        void toggleLike_whenUnlikingWithPublishFalse_syncsUnlikeToRdb() {
+            givenPost();
+            givenRedisToggle(0L, 0L);
+            given(eventPublisher.publish(any())).willReturn(false);
+
+            LikeToggleResponse response = postLikeService.toggleLike(POST_ID, USER_ID);
+
+            assertThat(response.getIsLiked()).isFalse();
+            verify(rdbSyncer).sync(new PostLikeEvent(POST_ID, USER_ID, false));
+        }
+
+        /**
+         * 폴백이 터져도 좋아요는 성공이어야 한다.
+         * Redis 정본은 이미 확정됐고 RDB는 백업본일 뿐이라, 여기서 예외가 나가면
+         * 멀쩡히 성공한 좋아요가 500으로 뒤집힌다.
+         */
+        @Test
+        void toggleLike_whenFallbackThrows_stillReturnsSuccessfulResponse() {
+            givenPost();
+            givenRedisToggle(1L, 7L);
+            given(eventPublisher.publish(any())).willReturn(false);
+            willThrow(new RuntimeException("DB 연결 실패")).given(rdbSyncer).sync(any());
+
+            LikeToggleResponse response = postLikeService.toggleLike(POST_ID, USER_ID);
+
+            assertThat(response.getIsLiked()).isTrue();
+            assertThat(response.getLikeCount()).isEqualTo(7L);
+        }
+
+        @Test
+        void toggleLike_whenFallbackThrows_doesNotPropagateException() {
+            givenPost();
+            givenRedisToggle(1L, 7L);
+            given(eventPublisher.publish(any())).willReturn(false);
+            willThrow(new RuntimeException("DB 연결 실패")).given(rdbSyncer).sync(any());
+
+            assertThatCode(() -> postLikeService.toggleLike(POST_ID, USER_ID))
+                    .doesNotThrowAnyException();
+        }
     }
 
     @Test
@@ -115,13 +192,14 @@ class PostLikeServiceTest {
 
         verifyNoInteractions(redisTemplate);
         verifyNoInteractions(eventPublisher);
+        verifyNoInteractions(rdbSyncer);
     }
 
     // ---------- getLikers ----------
 
     @Test
     void getLikers_whenMoreResultsExist_returnsHasNextTrueWithNextCursor() {
-        given(postService.getPostOrThrow(POST_ID)).willReturn(new Post());
+        givenPost();
         // size=2 요청 -> size+1(3)개를 fetch. 마지막 3번째가 "다음 페이지 있음"의 증거로 잘려나가야 한다.
         given(postLikeMapper.selectLikersByPost(POST_ID, null, 3))
                 .willReturn(List.of(likerOf(103L), likerOf(102L), likerOf(101L)));
@@ -135,7 +213,7 @@ class PostLikeServiceTest {
 
     @Test
     void getLikers_whenResultsFitInPage_returnsHasNextFalseWithNullCursor() {
-        given(postService.getPostOrThrow(POST_ID)).willReturn(new Post());
+        givenPost();
         given(postLikeMapper.selectLikersByPost(POST_ID, null, 3))
                 .willReturn(List.of(likerOf(101L)));
 
@@ -181,34 +259,16 @@ class PostLikeServiceTest {
         verifyNoInteractions(postLikeMapper);
     }
 
-    // ---------- syncToRdb (SQS Worker가 호출하는 RDB 반영 로직) ----------
-
-    @Test
-    void syncToRdb_whenLiked_insertsAndIncreasesLikeCount() {
-        PostLikeEvent event = new PostLikeEvent(POST_ID, USER_ID, true);
-
-        postLikeService.syncToRdb(event);
-
-        verify(postLikeMapper).insertLikeIfAbsent(argThat(like ->
-                like.getPostId().equals(POST_ID) && like.getUserId().equals(USER_ID)));
-        verify(postService).increaseLikeCount(POST_ID);
-        verify(postLikeMapper, never()).deleteLike(any(), any());
-        verify(postService, never()).decreaseLikeCount(any());
-    }
-
-    @Test
-    void syncToRdb_whenUnliked_deletesAndDecreasesLikeCount() {
-        PostLikeEvent event = new PostLikeEvent(POST_ID, USER_ID, false);
-
-        postLikeService.syncToRdb(event);
-
-        verify(postLikeMapper).deleteLike(POST_ID, USER_ID);
-        verify(postService).decreaseLikeCount(POST_ID);
-        verify(postLikeMapper, never()).insertLikeIfAbsent(any());
-        verify(postService, never()).increaseLikeCount(any());
-    }
-
     // ---------- 테스트 데이터 헬퍼 ----------
+
+    private void givenPost() {
+        given(postService.getPostOrThrow(POST_ID)).willReturn(new Post());
+    }
+
+    private void givenRedisToggle(long liked, long count) {
+        given(redisTemplate.execute(eq(toggleLikeScript), anyList(), any()))
+                .willReturn(List.of(liked, count));
+    }
 
     private PostLikerResponse likerOf(Long likeId) {
         PostLikerResponse response = new PostLikerResponse();

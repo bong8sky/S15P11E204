@@ -9,17 +9,20 @@ import org.springframework.stereotype.Component;
 
 /**
  * 좋아요 토글 이벤트를 SQS로 발행한다. (RDB 비동기 반영용)
- * PostLikeService가 Redis 원자적 토글에 성공한 "직후"에 호출한다 — 사용자 응답은 이미 확정된 뒤라
- * 여기서 발행이 늦거나 실패해도 사용자가 느끼는 응답에는 영향이 없다.
  *
- * 팔로우의 FollowEventPublisher와 같은 방식을 따른다:
- *  - app.sqs.enabled=false(기본)면 발행을 건너뛴다. SQS 없이도 Redis 기반 좋아요는 정상 동작하고,
- *    RDB 비동기 반영만 일어나지 않는다.
- *  - SqsTemplate은 ObjectProvider로 선택 주입한다. 이전 버전은 {@code private final SqsTemplate}
- *    필수 주입이라 SQS 자동설정이 없는 환경에서 의존성 해결에 실패했고, 좋아요 하나 때문에
- *    ApplicationContext 전체가 못 떴다.
- *  - sendAsync(논블로킹)로 발행해 좋아요 응답 경로를 막지 않는다. 동기 send()는 큐가 없을 때
- *    CreateQueue 403을 기다리는 시간이 좋아요 API 응답에 그대로 붙는다.
+ * [반환값이 폴백 스위치다] publish()는 "이 이벤트를 Worker가 처리해 줄 것인가"를 boolean으로 알려준다.
+ *  false면 호출자(PostLikeService)가 RDB를 동기로 반영한다. 그래서 여기서 예외를 밖으로 던지면 안 된다 —
+ *  던지면 폴백도 못 타고 좋아요 API가 500이 된다.
+ *
+ *  동기 send()를 쓰는 이유: 폴백 여부를 그 자리에서 판단해야 해서 발행 결과를 동기로 알아야 한다.
+ *  sendAsync면 성공/실패가 나중에 밝혀져 이미 지나간 폴백 시점을 되돌릴 수 없다.
+ *  대기 시간이 길어질 걱정은 두 겹으로 막혀 있다 — 스위치가 꺼져 있으면 SQS를 아예 건드리지 않고,
+ *  켜져 있어도 queue-not-found-strategy=fail 이라 없는 큐는 CreateQueue 없이 즉시 실패한다.
+ *
+ * [스위치가 좋아요 전용인 이유] app.sqs.post-like.enabled 는 팔로우(app.sqs.enabled)와 분리돼 있다.
+ *  공유하면 팀이 팔로우 때문에 켰을 때 좋아요 리스너까지 같이 켜지고, 좋아요 큐가 아직 없으면
+ *  queue-not-found-strategy=fail 이 기동 시점에 터진다. 한 도메인의 설정 변경이 다른 도메인을
+ *  죽이지 않아야 한다는 게 이번 롤백 사고의 교훈이다.
  */
 @Slf4j
 @Component
@@ -28,32 +31,32 @@ public class PostLikeEventPublisher {
 
     private final ObjectProvider<SqsTemplate> sqsTemplateProvider;
 
-    @Value("${app.sqs.enabled:false}")
+    @Value("${app.sqs.post-like.enabled:false}")
     private boolean enabled;
 
-    @Value("${app.sqs.post-like-queue:helloworld-post-like-events}")
+    @Value("${app.sqs.post-like.queue:helloworld-post-like-events}")
     private String queueName;
 
-    public void publish(PostLikeEvent event) {
+    /**
+     * @return true면 SQS에 발행됨(Worker가 RDB를 반영한다).
+     *         false면 발행하지 않았거나 실패 — 호출자가 RDB를 동기로 반영해야 한다.
+     */
+    public boolean publish(PostLikeEvent event) {
         if (!enabled) {
-            return;
+            return false;
         }
         SqsTemplate sqsTemplate = sqsTemplateProvider.getIfAvailable();
         if (sqsTemplate == null) {
-            log.warn("app.sqs.enabled=true 이나 SqsTemplate 빈이 없어 좋아요 이벤트 발행을 건너뜁니다.");
-            return;
+            log.warn("app.sqs.post-like.enabled=true 이나 SqsTemplate 빈이 없어 동기 반영으로 넘깁니다.");
+            return false;
         }
         try {
-            sqsTemplate.sendAsync(queueName, event)
-                    .whenComplete((result, ex) -> {
-                        if (ex != null) {
-                            // Redis가 이미 정본을 갖고 있으니 RDB 반영만 지연될 뿐이다.
-                            log.warn("좋아요 이벤트 발행 실패 (postId={}, actorUserId={}): {}",
-                                    event.postId(), event.actorUserId(), ex.getMessage());
-                        }
-                    });
+            sqsTemplate.send(to -> to.queue(queueName).payload(event));
+            return true;
         } catch (Exception e) {
-            log.warn("좋아요 이벤트 발행 요청 실패 (postId={}): {}", event.postId(), e.getMessage());
+            log.warn("좋아요 이벤트 발행 실패 → 동기 반영으로 넘김 (postId={}, actorUserId={}): {}",
+                    event.postId(), event.actorUserId(), e.getMessage());
+            return false;
         }
     }
 }
