@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import UserAvatar from '@/components/UserAvatar'
 import { formatRelativeTime, toExcerpt } from '../format'
 import { useToggleLike } from '../hooks'
@@ -10,7 +10,6 @@ import type { PostSummary } from '../types'
 const MAX_VISIBLE_TAGS = 4
 
 export default function PostCard({ post }: { post: PostSummary }) {
-  const location = useLocation()
   const [isLikesOpen, setLikesOpen] = useState(false)
   const [isCommentsOpen, setCommentsOpen] = useState(false)
   const { mutate: toggleLike, isPending: isToggling } = useToggleLike()
@@ -30,13 +29,9 @@ export default function PostCard({ post }: { post: PostSummary }) {
 
   return (
     <article className="border-line bg-surface rounded-xl border p-4">
-      {/* 콘텐츠 영역만 상세로 이동 — 좋아요·댓글 버튼은 Link 밖이라 클릭이 새지 않는다. */}
-      <Link
-        to={`/posts/${post.post_id}`}
-        // 상세는 피드 위 모달 오버레이로 열린다 — PostDetailPage가 background 유무로 분기.
-        state={{ background: location }}
-        className="block"
-      >
+      {/* 콘텐츠 영역만 상세로 이동 — 좋아요·댓글 버튼은 Link 밖이라 클릭이 새지 않는다.
+          상세는 자식 라우트 모달로 열린다 (라우터 주석 참고) — state를 실을 필요가 없다. */}
+      <Link to={`/posts/${post.post_id}`} className="block">
         <div className="flex items-center gap-3">
           <UserAvatar user={post.author} />
           <div className="min-w-0 flex-1">

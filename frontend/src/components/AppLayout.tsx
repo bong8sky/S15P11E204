@@ -17,6 +17,7 @@ const NAV = [
   { to: '/', label: '홈', end: true },
   { to: '/notifications', label: '알림' },
   { to: '/chat', label: 'DM' },
+  { to: '/likes', label: '좋아요' },
   { to: '/users/me', label: '프로필' },
 ]
 
