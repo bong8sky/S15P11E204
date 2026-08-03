@@ -41,6 +41,11 @@ public class SecurityConfig {
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         // 인증/토큰 (로그인·재발급 등)
                         .requestMatchers("/api/auth/**").permitAll()
+                        // WebSocket 핸드셰이크. 브라우저 WebSocket API는 Authorization 헤더를 넣을 수 없어
+                        // 핸드셰이크 단계에서는 토큰을 검사할 수 없다.
+                        // 인증은 연결 직후 STOMP CONNECT 프레임에서 StompAuthChannelInterceptor가 수행하며,
+                        // 통과하지 못하면 구독·발행이 전부 차단된다(빈 연결만 열림).
+                        .requestMatchers("/ws/**").permitAll()
                         // 회원가입 · 이메일 중복확인 (비로그인 허용)
                         .requestMatchers(HttpMethod.POST, "/api/users").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/users/check-email").permitAll()
