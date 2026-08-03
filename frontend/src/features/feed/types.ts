@@ -90,6 +90,25 @@ export interface FeedResponse {
   has_next: boolean
 }
 
+// ── 게시글 상세 (백엔드 미구현, 위와 같은 임시 계약) ──
+
+/**
+ * GET /api/posts/{post_id} — 상세는 피드 카드 필드에 링크·요약이 더 붙는다.
+ * content는 Markdown 전문 그대로 렌더한다 (피드는 발췌, 상세는 전문).
+ */
+export interface PostDetailResponse extends PostSummary {
+  github_url: string | null
+  /** 서버 posts.project_link — 좌측 체험 영역 iframe에 넣는 배포 URL. 깃허브 주소가 아니라 아무 배포 사이트나 된다. */
+  deploy_url: string | null
+  /** 서버 posts.ai_summary. null이면 아직 생성 전 — AI 요약 버튼이 생성 API를 부른다. */
+  ai_summary: string | null
+}
+
+/** POST /api/posts/{post_id}/ai-summary — 요약을 생성해 저장하고 돌려준다. */
+export interface AiSummaryResponse {
+  summary: string
+}
+
 // ── 좋아요·댓글 (백엔드 미구현, 위와 같은 임시 계약) ──
 
 /** POST /api/posts/{post_id}/like — 토글 후 서버 기준 최종 상태를 돌려준다. */
@@ -117,4 +136,9 @@ export interface PostCommentsResponse {
   comments: PostComment[]
   next_cursor: number | null
   has_next: boolean
+}
+
+/** POST /api/posts/{post_id}/comments — 응답 data는 생성된 PostComment (낙관적 임시 항목을 서버 값으로 교체용). */
+export interface CommentCreateRequest {
+  content: string
 }

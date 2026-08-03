@@ -1,5 +1,6 @@
 import { delay, http, HttpResponse, passthrough } from 'msw'
 import type {
+  CommentCreateRequest,
   PostAuthor,
   PostComment,
   PostCreateRequest,
@@ -56,6 +57,34 @@ const MOCK_USERS = [
 const MOCK_ME = { user_id: 999, nickname: '나', profile_image_url: null }
 
 const SEED_POSTS: PostSummary[] = [
+  {
+    post_id: 28,
+    post_type: 'PROJECT',
+    author: MOCK_USERS[3],
+    content:
+      '# Block Battle\n\n웹 PvP 블록 퍼즐 게임입니다. 접속하면 바로 상대와 매칭되고 키보드로 조작해요. 왼쪽 데모에서 바로 한 판 해보세요!',
+    thumbnail_url: 'https://picsum.photos/seed/post28/600/338',
+    image_urls: [],
+    tech_stacks: ['JavaScript', 'Canvas', 'Node.js'],
+    like_count: 17,
+    comment_count: 4,
+    is_liked: false,
+    created_at: '2026-08-01T20:15:00Z',
+  },
+  {
+    post_id: 27,
+    post_type: 'PROJECT',
+    author: MOCK_USERS[2],
+    content:
+      '# Tetris Battle Arena\n\n실시간 대전 테트리스를 만들고 있습니다. 배포 사이트가 iframe 삽입을 막아 두어서, 미리보기가 안 뜨면 새 창에서 열어 주세요.',
+    thumbnail_url: null,
+    image_urls: [],
+    tech_stacks: ['TypeScript', 'WebSocket'],
+    like_count: 11,
+    comment_count: 2,
+    is_liked: false,
+    created_at: '2026-07-31T13:40:00Z',
+  },
   {
     post_id: 26,
     post_type: 'PROJECT',
@@ -291,6 +320,106 @@ function commentsOf(post: PostSummary): PostComment[] {
   }))
   commentsCache.set(post.post_id, comments)
   return comments
+}
+
+// ── 게시글 상세 부가정보 — github_url·deploy_url·ai_summary ──
+// PostSummary(피드 카드)에는 없는 상세 전용 컬럼(posts.github_url/project_link/ai_summary).
+// 시드는 SEED_EXTRAS 상수로, 목 모드에서 작성·생성된 값은 sessionStorage 백업으로 관리한다
+// (createdPosts처럼 새로고침 너머로 이어야 "내가 쓴 글의 데모가 사라지는" 혼란이 없다).
+
+interface PostExtras {
+  github_url: string | null
+  deploy_url: string | null
+  ai_summary: string | null
+}
+
+// deploy_url은 iframe 차단 헤더(X-Frame-Options/frame-ancestors)가 없는 실제 사이트로
+// 골랐다 (2026-08-03 응답 헤더 검증) — 라이브 데모를 목에서 실제로 조작해 볼 수 있다.
+// 예외로 27번만 일부러 차단 사이트(tetr.io)다 — "iframe을 거부하는 배포 사이트"가
+// 어떻게 보이는지 확인하는 용도. ai_summary가 이미 있는 글(26)/없는 글(나머지)을 섞었고,
+// "데모 없음" 폴백 상태는 extras가 아예 없는 필러 프로젝트 글(#3·#6 등)이 커버한다.
+// 외부 사이트 사정(차단 헤더 추가·도메인 소멸)으로 깨지면 여기 URL만 갈아끼우면 된다.
+const SEED_EXTRAS: Record<number, Partial<PostExtras>> = {
+  28: {
+    github_url: 'https://github.com/jundev/block-battle',
+    // 비공식 블록퍼즐 게임 — 임베드 허용이라 바로 플레이된다.
+    deploy_url: 'https://tetrio.io',
+  },
+  27: {
+    github_url: 'https://github.com/ssafy/tetris-battle-arena',
+    // X-Frame-Options: SAMEORIGIN — 프레임 안에 브라우저의 거부 화면이 뜬다 (의도된 예시).
+    deploy_url: 'https://tetr.io',
+  },
+  26: {
+    github_url: 'https://github.com/ssafy/hello-world',
+    // React로 만든 TodoMVC — 시드 글 본문(React 프로젝트)과 설정이 맞는다.
+    deploy_url: 'https://todomvc.com/examples/react/dist/',
+    ai_summary:
+      '- **한 줄 소개** — 개발자들이 프로젝트를 공유하고 실시간으로 소통하는 SNS입니다.\n- **핵심 기능** — 피드·게시글, 1:1 채팅, 실시간 알림, GitHub 연동 프로필.\n- **기술 스택** — React 19와 Spring Boot 3를 축으로 MySQL·Redis를 씁니다.',
+  },
+  24: {
+    github_url: 'https://github.com/ssafy/chat-server-poc',
+    // 실시간 협업 그림판 — 실시간 채팅 PoC 글과 결이 맞는다.
+    deploy_url: 'https://excalidraw.com',
+  },
+  22: {
+    github_url: 'https://github.com/devhana/portfolio',
+    // 육각형 테트리스 게임 — 바로 플레이되는 "체험" 확인용.
+    deploy_url: 'https://hextris.io',
+  },
+  21: {
+    github_url: 'https://github.com/ssafy/algo-study',
+    // 문서형 프로젝트 예시 — 스터디 저장소 글과 결이 맞는다.
+    deploy_url: 'https://ko.vitejs.dev',
+  },
+}
+
+const POST_EXTRAS_STORAGE_KEY = 'msw:mockPostExtras'
+
+const savedExtras = new Map<number, PostExtras>(
+  loadJSON<[number, PostExtras][]>(POST_EXTRAS_STORAGE_KEY, []),
+)
+
+function saveExtras() {
+  sessionStorage.setItem(
+    POST_EXTRAS_STORAGE_KEY,
+    JSON.stringify([...savedExtras.entries()]),
+  )
+}
+
+/**
+ * 저장분(작성·요약 생성)과 시드를 **필드별로 병합**한다.
+ *
+ * 링크(github/deploy)는 시드가 우선 — AI 요약 핸들러가 저장할 때 그 시점의 extras를
+ * 통째로 스냅샷하기 때문에, "요약 한 번 생성 → 그 뒤 코드에서 시드 URL 교체 → 옛
+ * 스냅샷이 새 시드를 영영 가림" 함정이 실제로 있었다. 시드 글의 링크는 코드가 정본이다.
+ * ai_summary는 반대로 저장분 우선 — 생성 결과가 시드 초기값보다 최신이다.
+ * 목 모드에서 작성한 글은 시드 항목이 없으므로 자연히 저장분이 그대로 쓰인다.
+ */
+function extrasOf(postId: number): PostExtras {
+  const saved = savedExtras.get(postId)
+  const seed = SEED_EXTRAS[postId]
+  return {
+    github_url: seed?.github_url ?? saved?.github_url ?? null,
+    deploy_url: seed?.deploy_url ?? saved?.deploy_url ?? null,
+    ai_summary: saved?.ai_summary ?? seed?.ai_summary ?? null,
+  }
+}
+
+/** AI 요약 목 생성 — 본문 첫 문장과 기술 스택으로 그럴듯한 마크다운 요약을 만든다. */
+function mockSummaryOf(post: PostSummary): string {
+  const firstLine =
+    post.content
+      .replace(/^#{1,6}\s+.*$/gm, '') // 헤딩 제거
+      .split('\n')
+      .map((line) => line.trim())
+      .find((line) => line.length > 0) ?? '내용이 없는 게시물입니다.'
+  const stacks = post.tech_stacks.length > 0 ? post.tech_stacks.join(', ') : '명시 안 됨'
+  return [
+    `- **한 줄 소개** — ${firstLine}`,
+    `- **기술 스택** — ${stacks}`,
+    `- **읽는 포인트** — ${post.post_type === 'PROJECT' ? '라이브 데모와 저장소 링크에서 구현 디테일을 확인할 수 있어요.' : '카드 이미지를 순서대로 넘기며 핵심만 훑을 수 있어요.'}`,
+  ].join('\n')
 }
 
 // ── github: 연동 계정의 저장소 목록 ─────────────────────────────
@@ -930,6 +1059,90 @@ export const handlers = [
     })
   }),
 
+  // ── 게시글 상세 — 피드 카드 필드 + 상세 전용 컬럼(extrasOf) ──
+  http.get('/api/posts/:postId', async ({ params }) => {
+    await delay(350)
+    const post = mockPosts.find((p) => p.post_id === Number(params.postId))
+    if (!post) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'POST_NOT_FOUND', message: '게시물을 찾을 수 없습니다.' },
+        { status: 404 },
+      )
+    }
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '게시물 조회 성공',
+      data: {
+        ...post,
+        author: resolveAuthor(post.author),
+        ...extrasOf(post.post_id),
+      },
+    })
+  }),
+
+  // ── 댓글 작성 — 생성된 댓글을 돌려준다 (프론트의 낙관적 임시 항목 교체용) ──
+  http.post('/api/posts/:postId/comments', async ({ params, request }) => {
+    await delay(300)
+    const post = mockPosts.find((p) => p.post_id === Number(params.postId))
+    if (!post) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'POST_NOT_FOUND', message: '게시물을 찾을 수 없습니다.' },
+        { status: 404 },
+      )
+    }
+    const body = (await request.json()) as Partial<CommentCreateRequest> | null
+    if (!body || typeof body.content !== 'string' || body.content.trim().length === 0) {
+      return HttpResponse.json(
+        { status: 'FAIL', code: 'COMMON_INVALID_PARAM', message: '잘못된 요청입니다.' },
+        { status: 400 },
+      )
+    }
+    const comments = commentsOf(post)
+    // 시드 대역(post_id*1000+n)보다 항상 큰 id — 최신순(내림차순) 목록의 맨 앞에 온다.
+    const maxId = comments.reduce(
+      (max, comment) => Math.max(max, comment.comment_id),
+      post.post_id * 1000,
+    )
+    const created: PostComment = {
+      comment_id: maxId + 1,
+      author: mockAuthorOf(request),
+      content: body.content,
+      created_at: new Date().toISOString(),
+    }
+    comments.push(created)
+    post.comment_count += 1
+    // 내가 쓴 글이면 바뀐 댓글 수도 그 자리에서 저장한다 (좋아요 토글과 같은 이유).
+    if (createdPosts.includes(post)) saveCreatedPosts()
+    return HttpResponse.json(
+      { status: 'SUCCESS', message: '댓글이 등록되었습니다.', data: created },
+      { status: 201 },
+    )
+  }),
+
+  // ── AI 요약 생성 — 생성 후 저장까지 한다 (다음 상세 조회부터는 ai_summary가 채워져 옴) ──
+  http.post('/api/posts/:postId/ai-summary', async ({ params }) => {
+    await delay(1200) // AI 생성 시간 흉내 — 버튼 로딩 상태 확인용
+    const post = mockPosts.find((p) => p.post_id === Number(params.postId))
+    if (!post) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'POST_NOT_FOUND', message: '게시물을 찾을 수 없습니다.' },
+        { status: 404 },
+      )
+    }
+    const extras = extrasOf(post.post_id)
+    // 이미 있으면 그대로 돌려준다 — 재호출이 요약을 갈아치우지 않게 (멱등).
+    const summary = extras.ai_summary ?? mockSummaryOf(post)
+    if (!extras.ai_summary) {
+      savedExtras.set(post.post_id, { ...extras, ai_summary: summary })
+      saveExtras()
+    }
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: 'AI 요약 생성 성공',
+      data: { summary },
+    })
+  }),
+
   http.get('/api/github/repos', async () => {
     await delay(400)
     return HttpResponse.json({
@@ -1246,6 +1459,13 @@ export const handlers = [
     mockPosts.unshift(created)
     createdPosts.unshift(created)
     saveCreatedPosts()
+    // 상세 전용 컬럼(github_url/project_link/ai_summary)은 PostSummary에 없으므로 따로 저장한다.
+    savedExtras.set(nextPostId, {
+      github_url: body.github_url ?? null,
+      deploy_url: body.deploy_url ?? null,
+      ai_summary: body.summary ?? null,
+    })
+    saveExtras()
     return HttpResponse.json(
       {
         status: 'SUCCESS',

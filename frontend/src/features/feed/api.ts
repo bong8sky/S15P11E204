@@ -1,13 +1,17 @@
 import { apiClient } from '@/api/client'
 import type { ApiResponse } from '@/api/types'
 import type {
+  AiSummaryResponse,
   AnalyzeProjectRequest,
   AnalyzeProjectResponse,
+  CommentCreateRequest,
   FeedResponse,
   GithubReposResponse,
+  PostComment,
   PostCommentsResponse,
   PostCreateRequest,
   PostCreateResponse,
+  PostDetailResponse,
   PostLikesResponse,
   PostType,
   ToggleLikeResponse,
@@ -51,6 +55,31 @@ export async function analyzeProject(request: AnalyzeProjectRequest) {
   const { data } = await apiClient.post<ApiResponse<AnalyzeProjectResponse>>(
     '/api/posts/analyze',
     request,
+  )
+  return data.data
+}
+
+/** 게시글 상세 — 피드 카드 필드 + 전문·링크·AI 요약. */
+export async function getPostDetail(postId: number) {
+  const { data } = await apiClient.get<ApiResponse<PostDetailResponse>>(
+    `/api/posts/${postId}`,
+  )
+  return data.data
+}
+
+/** 댓글 작성 — 생성된 댓글을 돌려준다 (낙관적 임시 항목 교체용). */
+export async function createComment(postId: number, request: CommentCreateRequest) {
+  const { data } = await apiClient.post<ApiResponse<PostComment>>(
+    `/api/posts/${postId}/comments`,
+    request,
+  )
+  return data.data
+}
+
+/** AI 요약 생성 — 서버가 생성·저장 후 요약문을 돌려준다. 이미 ai_summary가 있으면 부르지 않는다. */
+export async function generateAiSummary(postId: number) {
+  const { data } = await apiClient.post<ApiResponse<AiSummaryResponse>>(
+    `/api/posts/${postId}/ai-summary`,
   )
   return data.data
 }

@@ -9,14 +9,25 @@ import { uploadFile } from '@/api/files'
 import { useAuthStore } from '@/stores/useAuthStore'
 import {
   analyzeProject,
+  createComment,
   createPost,
+  generateAiSummary,
   getGithubRepos,
   getPostComments,
+  getPostDetail,
   getPostLikes,
   getPosts,
   toggleLike,
 } from './api'
-import type { FeedResponse, PostCreateRequest, PostSummary, PostType } from './types'
+import type {
+  FeedResponse,
+  PostComment,
+  PostCommentsResponse,
+  PostCreateRequest,
+  PostDetailResponse,
+  PostSummary,
+  PostType,
+} from './types'
 
 /** 피드 무한 스크롤 페이지 크기 (명세: 피드 10). */
 const FEED_PAGE_SIZE = 10
@@ -109,8 +120,8 @@ function patchFeedPost(
 
 /**
  * 좋아요 토글 — 낙관적 업데이트 (명세 확정 UX: 응답 전 즉시 반영, 실패 시 롤백).
- * 모든 탭의 피드 캐시(['posts','feed',*])를 함께 고친다 — 같은 글이 전체 탭과
- * 타입 탭 양쪽에 캐시돼 있을 수 있기 때문.
+ * 모든 탭의 피드 캐시(['posts','feed',*])와 상세 캐시(['posts','detail',id])를 함께
+ * 고친다 — 같은 글이 전체 탭·타입 탭·상세 모달 세 곳에 캐시돼 있을 수 있기 때문.
  */
 export function useToggleLike() {
   const queryClient = useQueryClient()
@@ -119,9 +130,15 @@ export function useToggleLike() {
     onMutate: async (postId) => {
       // 진행 중인 refetch가 낙관적 반영을 옛 서버 값으로 덮지 않게 멈춘다.
       await queryClient.cancelQueries({ queryKey: ['posts', 'feed'] })
+      await queryClient.cancelQueries({ queryKey: ['posts', 'detail', postId] })
       const previous = queryClient.getQueriesData<InfiniteData<FeedResponse>>({
         queryKey: ['posts', 'feed'],
       })
+      const previousDetail = queryClient.getQueryData<PostDetailResponse>([
+        'posts',
+        'detail',
+        postId,
+      ])
       queryClient.setQueriesData<InfiniteData<FeedResponse>>(
         { queryKey: ['posts', 'feed'] },
         (old) =>
@@ -130,17 +147,33 @@ export function useToggleLike() {
             like_count: post.like_count + (post.is_liked ? -1 : 1),
           })),
       )
-      return { previous }
+      queryClient.setQueryData<PostDetailResponse>(
+        ['posts', 'detail', postId],
+        (old) =>
+          old && {
+            ...old,
+            is_liked: !old.is_liked,
+            like_count: old.like_count + (old.is_liked ? -1 : 1),
+          },
+      )
+      return { previous, previousDetail }
     },
-    onError: (_error, _postId, context) => {
+    onError: (_error, postId, context) => {
       for (const [queryKey, data] of context?.previous ?? [])
         queryClient.setQueryData(queryKey, data)
+      if (context?.previousDetail) {
+        queryClient.setQueryData(['posts', 'detail', postId], context.previousDetail)
+      }
     },
     // 성공하면 서버가 계산한 최종 값으로 맞춘다 (다른 사용자의 좋아요와 경합 대비).
     onSuccess: (data, postId) => {
       queryClient.setQueriesData<InfiniteData<FeedResponse>>(
         { queryKey: ['posts', 'feed'] },
         (old) => patchFeedPost(old, postId, () => data),
+      )
+      queryClient.setQueryData<PostDetailResponse>(
+        ['posts', 'detail', postId],
+        (old) => old && { ...old, ...data },
       )
     },
   })
@@ -167,6 +200,126 @@ export function usePostComments(postId: number) {
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (lastPage) =>
       lastPage.has_next ? (lastPage.next_cursor ?? undefined) : undefined,
+  })
+}
+
+/** 게시글 상세 — 상세 모달이 열려 있는 동안만 마운트되므로, 마운트 = 조회 시작이다. */
+export function usePostDetail(postId: number) {
+  return useQuery({
+    queryKey: ['posts', 'detail', postId],
+    queryFn: () => getPostDetail(postId),
+    // URL 파라미터가 숫자가 아니면(NaN) 요청 자체를 보내지 않는다 — 아래 컴포넌트가 에러 UI를 그린다.
+    enabled: Number.isFinite(postId),
+  })
+}
+
+/**
+ * 댓글 작성 — 낙관적 업데이트 (명세 확정 UX: 응답 전 즉시 반영, 실패 시 롤백).
+ * 댓글 목록 첫 페이지에 임시 항목을 끼워 넣고, 피드·상세의 comment_count도 +1 한다.
+ * 성공하면 임시 항목만 서버가 준 진짜 댓글로 교체한다 (목록 refetch 없음).
+ */
+export function useCreateComment(postId: number) {
+  const queryClient = useQueryClient()
+  const myUserId = useAuthStore((s) => s.userId)
+  return useMutation({
+    mutationFn: (content: string) => createComment(postId, { content }),
+    onMutate: async (content) => {
+      await queryClient.cancelQueries({ queryKey: ['posts', 'comments', postId] })
+      await queryClient.cancelQueries({ queryKey: ['posts', 'feed'] })
+      await queryClient.cancelQueries({ queryKey: ['posts', 'detail', postId] })
+      const previousComments = queryClient.getQueryData<
+        InfiniteData<PostCommentsResponse>
+      >(['posts', 'comments', postId])
+      const previousFeed = queryClient.getQueriesData<InfiniteData<FeedResponse>>({
+        queryKey: ['posts', 'feed'],
+      })
+      const previousDetail = queryClient.getQueryData<PostDetailResponse>([
+        'posts',
+        'detail',
+        postId,
+      ])
+      // 작성자 표시는 내 프로필 캐시에서 빌린다 — 서버 응답이 오면 어차피 교체된다.
+      const myProfile =
+        myUserId !== null
+          ? queryClient.getQueryData<{
+              nickname: string | null
+              profile_image_url: string | null
+            }>(['users', myUserId])
+          : undefined
+      const optimistic: PostComment = {
+        // 음수 임시 id — 서버 id와 절대 겹치지 않고, React key로도 안전하다.
+        comment_id: -Date.now(),
+        author: {
+          user_id: myUserId ?? -1,
+          nickname: myProfile?.nickname ?? '나',
+          profile_image_url: myProfile?.profile_image_url ?? null,
+        },
+        content,
+        created_at: new Date().toISOString(),
+      }
+      queryClient.setQueryData<InfiniteData<PostCommentsResponse>>(
+        ['posts', 'comments', postId],
+        (old) =>
+          old && {
+            ...old,
+            pages: old.pages.map((page, index) =>
+              // 최신순 목록이므로 첫 페이지 맨 앞이 "방금 단 댓글" 자리다.
+              index === 0 ? { ...page, comments: [optimistic, ...page.comments] } : page,
+            ),
+          },
+      )
+      queryClient.setQueriesData<InfiniteData<FeedResponse>>(
+        { queryKey: ['posts', 'feed'] },
+        (old) =>
+          patchFeedPost(old, postId, (post) => ({
+            comment_count: post.comment_count + 1,
+          })),
+      )
+      queryClient.setQueryData<PostDetailResponse>(
+        ['posts', 'detail', postId],
+        (old) => old && { ...old, comment_count: old.comment_count + 1 },
+      )
+      return { previousComments, previousFeed, previousDetail, optimisticId: optimistic.comment_id }
+    },
+    onError: (_error, _content, context) => {
+      if (!context) return
+      queryClient.setQueryData(['posts', 'comments', postId], context.previousComments)
+      for (const [queryKey, data] of context.previousFeed)
+        queryClient.setQueryData(queryKey, data)
+      queryClient.setQueryData(['posts', 'detail', postId], context.previousDetail)
+    },
+    onSuccess: (created, _content, context) => {
+      queryClient.setQueryData<InfiniteData<PostCommentsResponse>>(
+        ['posts', 'comments', postId],
+        (old) =>
+          old && {
+            ...old,
+            pages: old.pages.map((page) => ({
+              ...page,
+              comments: page.comments.map((comment) =>
+                comment.comment_id === context.optimisticId ? created : comment,
+              ),
+            })),
+          },
+      )
+    },
+  })
+}
+
+/**
+ * AI 요약 생성. 성공하면 상세 캐시의 ai_summary를 채운다 — 이후 버튼은 접기/펼치기만
+ * 하고 다시 부르지 않는다 (usePostDetail의 데이터가 곧 버튼 상태).
+ */
+export function useGenerateAiSummary(postId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => generateAiSummary(postId),
+    onSuccess: ({ summary }) => {
+      queryClient.setQueryData<PostDetailResponse>(
+        ['posts', 'detail', postId],
+        (old) => old && { ...old, ai_summary: summary },
+      )
+    },
   })
 }
 

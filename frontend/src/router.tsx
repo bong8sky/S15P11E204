@@ -31,6 +31,9 @@ import NotFoundPage from '@/pages/NotFoundPage'
  *  - 내 프로필도 /users/:userId를 쓴다. 사이드바는 /users/me로 보내고 ProfilePage가 'me'를 내 ID로 해석한다.
  *  - 게시물 작성 모달에는 URL을 주지 않는다 (뒤로가기로 작성 중 내용이 날아가는 게 더 나쁨).
  *  - 팔로워/팔로잉 모달은 자식 라우트다 — 프로필이 마운트된 채로 위에 얹히고, 뒤로가기로 닫힌다.
+ *  - 게시글 상세도 같은 패턴의 자식 라우트다. 어디서 진입하든(피드 클릭·검색·프로필·URL 직접)
+ *    피드 위 모달로 열린다 — v7 데이터 라우터는 background-location 이중 렌더를 지원하지
+ *    않아 "직접 진입은 단독 페이지" 분기를 접고 모달로 통일했다 (2026-08-03 합의).
  *  - 최상위에 경로 없는 라우트 하나를 두고 errorElement를 건다. 아래 모든 라우트의
  *    렌더 에러가 여기로 모인다 (경로가 없는 라우트는 element 없이 자식만 그린다).
  */
@@ -67,8 +70,11 @@ export const router = createBrowserRouter([
           {
             element: <AppLayout />,
             children: [
-              { path: '/', element: <FeedPage /> },
-              { path: '/posts/:postId', element: <PostDetailPage /> },
+              {
+                path: '/',
+                element: <FeedPage />,
+                children: [{ path: 'posts/:postId', element: <PostDetailPage /> }],
+              },
               { path: '/search', element: <SearchPage /> },
               {
                 path: '/users/:userId',
