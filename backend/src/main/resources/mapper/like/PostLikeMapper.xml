@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.helloworld.domain.like.mapper.PostLikeMapper">
+
+    <!--
+      좋아요 등록.
+      [학습 포인트] INSERT IGNORE + uk_post_likes(post_id, user_id)
+       - Redis에서 이미 원자적으로 토글을 끝낸 뒤 비동기로 RDB에 반영하는 단계라,
+         혹시 중복 이벤트가 와도(SQS at-least-once) 유니크 제약 덕분에 안전하게 무시된다.
+    -->
+    <insert id="insertLikeIfAbsent">
+        INSERT IGNORE INTO post_likes (post_id, user_id, created_at)
+        VALUES (#{postId}, #{userId}, NOW())
+    </insert>
+
+    <!-- 좋아요 취소 (hard delete, 규약) -->
+    <delete id="deleteLike">
+        DELETE FROM post_likes
+        WHERE post_id = #{postId} AND user_id = #{userId}
+    </delete>
+
+    <!--
+      좋아요 누른 사용자 목록. 최신순(like_id DESC), 커서 기반.
+      [학습 포인트] cursor가 없으면(첫 페이지) 전체에서, 있으면 그보다 작은 like_id부터.
+    -->
+    <select id="selectLikersByPost" resultType="com.helloworld.domain.like.dto.response.PostLikerResponse">
+        SELECT
+            pl.like_id           AS likeId,
+            u.user_id            AS userId,
+            u.nickname           AS nickname,
+            u.profile_image_url  AS profileImageUrl
+        FROM post_likes pl
+        JOIN users u ON u.user_id = pl.user_id
+        WHERE pl.post_id = #{postId}
+        <if test="cursor != null">
+            AND pl.like_id &lt; #{cursor}
+        </if>
+        ORDER BY pl.like_id DESC
+        LIMIT #{limit}
+    </select>
+
+    <!--
+      특정 사용자가 좋아요 누른 게시물 목록. post_likes 기준으로 posts/작성자(users)를 JOIN.
+      좋아요 누른 순(최신순) = pl.like_id DESC, 커서 기반.
+    -->
+    <select id="selectLikedPostsByUser" resultType="com.helloworld.domain.like.dto.response.LikedPostResponse">
+        SELECT
+            pl.like_id              AS likeId,
+            p.post_id               AS postId,
+            p.post_type              AS postType,
+            p.content                AS content,
+            p.thumbnail_url          AS thumbnailUrl,
+            p.like_count             AS likeCount,
+            p.comment_count          AS commentCount,
+            u.user_id                AS authorId,
+            u.nickname                AS authorNickname,
+            u.profile_image_url       AS authorProfileImageUrl,
+            pl.created_at            AS likedAt,
+            p.created_at             AS postCreatedAt
+        FROM post_likes pl
+        JOIN posts p ON p.post_id = pl.post_id
+        JOIN users u ON u.user_id = p.user_id
+        WHERE pl.user_id = #{userId}
+        <if test="cursor != null">
+            AND pl.like_id &lt; #{cursor}
+        </if>
+        ORDER BY pl.like_id DESC
+        LIMIT #{limit}
+    </select>
+
+</mapper>
