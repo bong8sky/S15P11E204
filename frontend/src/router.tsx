@@ -4,12 +4,14 @@ import AppLayout from '@/components/AppLayout'
 import { ProtectedRoute, PublicOnlyRoute } from '@/components/RouteGuards'
 import FollowListModal from '@/features/profile/components/FollowListModal'
 
+import ErrorPage from '@/pages/ErrorPage'
 import LoginPage from '@/pages/LoginPage'
 import SignupPage from '@/pages/SignupPage'
 import PasswordResetPage from '@/pages/PasswordResetPage'
 import OAuthCallbackPage from '@/pages/OAuthCallbackPage'
 import FeedPage from '@/pages/FeedPage'
 import PostDetailPage from '@/pages/PostDetailPage'
+import LikedPostsPage from '@/pages/LikedPostsPage'
 import SearchPage from '@/pages/SearchPage'
 import ProfilePage from '@/pages/ProfilePage'
 import ProfileSettingsPage from '@/pages/ProfileSettingsPage'
@@ -31,57 +33,83 @@ import NotFoundPage from '@/pages/NotFoundPage'
  *  - 내 프로필도 /users/:userId를 쓴다. 사이드바는 /users/me로 보내고 ProfilePage가 'me'를 내 ID로 해석한다.
  *  - 게시물 작성 모달에는 URL을 주지 않는다 (뒤로가기로 작성 중 내용이 날아가는 게 더 나쁨).
  *  - 팔로워/팔로잉 모달은 자식 라우트다 — 프로필이 마운트된 채로 위에 얹히고, 뒤로가기로 닫힌다.
+ *  - 게시글 상세도 같은 패턴의 자식 라우트다. 어디서 진입하든(피드 클릭·검색·프로필·URL 직접)
+ *    피드 위 모달로 열린다 — v7 데이터 라우터는 background-location 이중 렌더를 지원하지
+ *    않아 "직접 진입은 단독 페이지" 분기를 접고 모달로 통일했다 (2026-08-03 합의).
+ *  - 최상위에 경로 없는 라우트 하나를 두고 errorElement를 건다. 아래 모든 라우트의
+ *    렌더 에러가 여기로 모인다 (경로가 없는 라우트는 element 없이 자식만 그린다).
+ *  - 채팅(/chat)은 목록+대화 2단 레이아웃 자식 라우트다 — ChatListPage가 좌측 목록을
+ *    고정으로 띄우고, 방을 고르기 전엔 ChatEmptyState, 고르면 ChatRoomPage가 우측
+ *    Outlet에 들어간다 (2026-08-03 합의).
  */
 export const router = createBrowserRouter([
   {
-    element: <PublicOnlyRoute />,
+    errorElement: <ErrorPage />,
     children: [
-      { path: '/login', element: <LoginPage /> },
-      { path: '/signup', element: <SignupPage /> },
-      { path: '/password/reset', element: <PasswordResetPage /> },
-    ],
-  },
+      /*
+       * OAuth 콜백은 어느 가드에도 넣지 않는다 (중립지대).
+       *
+       * PublicOnlyRoute 안에 두면 안 된다: 이 화면은 인가 코드를 백엔드로 넘겨 토큰을
+       * 받은 뒤 is_new에 따라 /settings/profile 또는 /로 보내는 게 일인데, signIn()으로
+       * accessToken이 생기는 순간 가드의 반사적 이동(location.state.redirectTo 기준)이
+       * is_new 분기와 경합해 엉뚱한 곳으로 튕기는 문제가 실제로 있었다.
+       * LoginForm·SignupForm은 location.state.redirectTo를 미리 심어 이 경합을 피하지만,
+       * 콜백은 구글에서 외부 리다이렉트로 들어와 state가 비어 있어 같은 수를 못 쓴다.
+       * ProtectedRoute도 아니다 — 토큰을 받으러 온 화면이라 아직 미인증이 정상이다.
+       */
+      { path: '/oauth/callback/google', element: <OAuthCallbackPage /> },
 
-  // 로그인 처리 중인 페이지라 PublicOnlyRoute에 안 넣는다 — signIn() 호출 순간
-  // PublicOnlyRoute의 반사적 이동(location.state.redirectTo 기준)이 이 페이지 자신의
-  // is_new 기준 이동(useSocialLogin)과 경합해서 엉뚱한 곳으로 튕기는 문제가 있었다.
-  { path: '/oauth/callback/google', element: <OAuthCallbackPage /> },
-
-  {
-    element: <ProtectedRoute />,
-    children: [
-      // 사이드바가 있는 화면들
       {
-        element: <AppLayout />,
+        element: <PublicOnlyRoute />,
         children: [
-          { path: '/', element: <FeedPage /> },
-          { path: '/posts/:postId', element: <PostDetailPage /> },
-          { path: '/search', element: <SearchPage /> },
-          {
-            path: '/users/:userId',
-            element: <ProfilePage />,
-            children: [
-              { path: 'followers', element: <FollowListModal tab="followers" /> },
-              { path: 'following', element: <FollowListModal tab="following" /> },
-            ],
-          },
-          {
-            path: '/chat',
-            element: <ChatListPage />,
-            children: [
-              { index: true, element: <ChatEmptyState /> },
-              { path: ':roomId', element: <ChatRoomPage /> },
-            ],
-          },
-          { path: '/notifications', element: <NotificationsPage /> },
+          { path: '/login', element: <LoginPage /> },
+          { path: '/signup', element: <SignupPage /> },
+          { path: '/password/reset', element: <PasswordResetPage /> },
         ],
       },
 
-      // 온보딩·설정은 셸 없이 단독 화면 (가입 직후 사이드바를 쓸 수 없는 상태라서)
-      { path: '/settings/profile', element: <ProfileSettingsPage /> },
-      { path: '/settings/github', element: <GithubConnectPage /> },
+      {
+        element: <ProtectedRoute />,
+        children: [
+          // 사이드바가 있는 화면들
+          {
+            element: <AppLayout />,
+            children: [
+              {
+                path: '/',
+                element: <FeedPage />,
+                children: [{ path: 'posts/:postId', element: <PostDetailPage /> }],
+              },
+              { path: '/search', element: <SearchPage /> },
+              // 내 좋아요 전용이라 /users/:userId 하위가 아니라 최상위다 (2026-08-03 합의).
+              { path: '/likes', element: <LikedPostsPage /> },
+              {
+                path: '/users/:userId',
+                element: <ProfilePage />,
+                children: [
+                  { path: 'followers', element: <FollowListModal tab="followers" /> },
+                  { path: 'following', element: <FollowListModal tab="following" /> },
+                ],
+              },
+              {
+                path: '/chat',
+                element: <ChatListPage />,
+                children: [
+                  { index: true, element: <ChatEmptyState /> },
+                  { path: ':roomId', element: <ChatRoomPage /> },
+                ],
+              },
+              { path: '/notifications', element: <NotificationsPage /> },
+            ],
+          },
+
+          // 온보딩·설정은 셸 없이 단독 화면 (가입 직후 사이드바를 쓸 수 없는 상태라서)
+          { path: '/settings/profile', element: <ProfileSettingsPage /> },
+          { path: '/settings/github', element: <GithubConnectPage /> },
+        ],
+      },
+
+      { path: '*', element: <NotFoundPage /> },
     ],
   },
-
-  { path: '*', element: <NotFoundPage /> },
 ])

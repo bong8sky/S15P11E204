@@ -1,10 +1,12 @@
 import { delay, http, HttpResponse, passthrough } from 'msw'
 import type {
+  CommentCreateRequest,
   PostAuthor,
   PostComment,
   PostCreateRequest,
   PostSummary,
 } from '@/features/feed/types'
+import { getFile, putFile } from './fileStore'
 
 /**
  * msw 핸들러 — 개발/테스트 전용, 프로덕션 번들 제외 (main.tsx의 DEV 가드).
@@ -15,10 +17,27 @@ import type {
  * 응답은 실서버와 동일하게 ApiResponse 래퍼 + snake_case (CLAUDE.md 규칙 3·7).
  */
 
-/** 업로드된 목 파일 저장소. 메모리에만 있어 새로고침하면 사라진다 — 목 게시물도 함께 휘발되므로 감수. */
-const uploadedFiles = new Map<string, File>()
+// 업로드된 목 파일은 IndexedDB에 둔다 (./fileStore) — 이유는 그 파일 주석 참고.
 
-let nextPostId = 1000
+/**
+ * sessionStorage 복원 헬퍼. 목 상태(프로필·팔로우 관계·작성한 글)를 새로고침 너머로 잇는다.
+ * 탭을 닫으면(세션 종료) 사라지는 건 그대로 둔다 — 그때는 다시 처음부터 시작.
+ *
+ * 파일 맨 위에 두는 이유: 아래 여러 저장소가 모듈 로드 시점에 이걸 부른다. 함수 선언이라
+ * 호이스팅되긴 하지만, 선언 위치가 사용처보다 아래면 나중에 화살표 함수로 바꾸는 순간
+ * TDZ 에러로 msw가 통째로 안 뜬다. 순서에 기대지 않게 정의를 앞으로 옮겨 뒀다.
+ *
+ * 주의: JSON.parse 결과를 캐스팅할 뿐 런타임 검증은 하지 않는다. 저장한 모양이
+ * 바뀔 수 있는 값이라면 호출하는 쪽에서 형태를 걸러야 한다 (createdPosts 참고).
+ */
+function loadJSON<T>(key: string, fallback: T): T {
+  try {
+    const raw = sessionStorage.getItem(key)
+    return raw ? (JSON.parse(raw) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
 
 // ── 피드 시드 데이터 ─────────────────────────────
 // 이미지는 외부 placeholder(picsum)를 쓴다 — 목 전용 데이터라 앱 코드와 무관하고,
@@ -31,10 +50,41 @@ const MOCK_USERS = [
   { user_id: 104, nickname: 'jun.dev', profile_image_url: null },
 ]
 
-/** 목 모드에서 글을 쓰면 이 계정으로 저장된다 — 실제 로그인 사용자 정보는 목이 알 수 없다. */
+/**
+ * 요청자를 알 수 없을 때(Authorization 헤더 없음) 쓰는 자리표시자 작성자.
+ * 평소에는 mockAuthorOf()가 JWT의 user_id + 저장된 프로필로 진짜 작성자를 만든다.
+ */
 const MOCK_ME = { user_id: 999, nickname: '나', profile_image_url: null }
 
 const SEED_POSTS: PostSummary[] = [
+  {
+    post_id: 28,
+    post_type: 'PROJECT',
+    author: MOCK_USERS[3],
+    content:
+      '# Block Battle\n\n웹 PvP 블록 퍼즐 게임입니다. 접속하면 바로 상대와 매칭되고 키보드로 조작해요. 왼쪽 데모에서 바로 한 판 해보세요!',
+    thumbnail_url: 'https://picsum.photos/seed/post28/600/338',
+    image_urls: [],
+    tech_stacks: ['JavaScript', 'Canvas', 'Node.js'],
+    like_count: 17,
+    comment_count: 4,
+    is_liked: false,
+    created_at: '2026-08-01T20:15:00Z',
+  },
+  {
+    post_id: 27,
+    post_type: 'PROJECT',
+    author: MOCK_USERS[2],
+    content:
+      '# Tetris Battle Arena\n\n실시간 대전 테트리스를 만들고 있습니다. 배포 사이트가 iframe 삽입을 막아 두어서, 미리보기가 안 뜨면 새 창에서 열어 주세요.',
+    thumbnail_url: null,
+    image_urls: [],
+    tech_stacks: ['TypeScript', 'WebSocket'],
+    like_count: 11,
+    comment_count: 2,
+    is_liked: false,
+    created_at: '2026-07-31T13:40:00Z',
+  },
   {
     post_id: 26,
     post_type: 'PROJECT',
@@ -171,8 +221,51 @@ const FILLER_POSTS: PostSummary[] = Array.from({ length: 18 }, (_, index) => {
   }
 })
 
+// 사용자가 목 모드에서 쓴 글만 sessionStorage에 백업한다 — 시드(SEED/FILLER)는 코드에서
+// 다시 만들어지므로 저장할 필요가 없고, 본문은 텍스트라 용량 부담도 없다. 첨부 이미지는
+// 문자열이 아니라서 여기 못 담고 IndexedDB(./fileStore)가 따로 맡는다.
+const CREATED_POSTS_STORAGE_KEY = 'msw:mockCreatedPosts'
+
+/**
+ * 복원한 항목이 지금의 PostSummary 모양인지 확인한다.
+ *
+ * loadJSON은 JSON.parse 결과를 캐스팅만 하므로 타입이 주는 보장이 없다. 개발 중에
+ * PostSummary가 바뀌면(백엔드 계약이 확정되면 반드시 바뀐다) sessionStorage에는 옛 모양이
+ * 그대로 남아 있고, 그 상태로 새로고침하면 mockPostsFor의 post.image_urls[0]이나
+ * post.author.user_id에서 TypeError가 나 프로필 화면이 통째로 죽는다.
+ * 여기서 거르면 옛 항목만 조용히 버려지고 앱은 계속 돈다.
+ */
+function isRestorablePost(value: unknown): value is PostSummary {
+  if (typeof value !== 'object' || value === null) return false
+  const post = value as Partial<PostSummary>
+  return (
+    typeof post.post_id === 'number' &&
+    (post.post_type === 'PROJECT' || post.post_type === 'CARD_NEWS') &&
+    typeof post.content === 'string' &&
+    Array.isArray(post.image_urls) &&
+    Array.isArray(post.tech_stacks) &&
+    typeof post.author === 'object' &&
+    post.author !== null &&
+    typeof post.author.user_id === 'number'
+  )
+}
+
+const restoredPosts = loadJSON<unknown>(CREATED_POSTS_STORAGE_KEY, [])
+// 배열이 아닌 값이 들어있을 수도 있다(직접 수정·다른 버전이 쓴 값) — 그 경우도 통째로 버린다.
+const createdPosts: PostSummary[] = Array.isArray(restoredPosts)
+  ? restoredPosts.filter(isRestorablePost)
+  : []
+
+function saveCreatedPosts() {
+  sessionStorage.setItem(CREATED_POSTS_STORAGE_KEY, JSON.stringify(createdPosts))
+}
+
 /** 피드 목 저장소 — 게시물 생성 목이 여기에 추가해서, 방금 게시한 글이 피드 최상단에 보인다. */
-const mockPosts: PostSummary[] = [...SEED_POSTS, ...FILLER_POSTS]
+const mockPosts: PostSummary[] = [...createdPosts, ...SEED_POSTS, ...FILLER_POSTS]
+
+// 복원한 글보다 큰 값에서 이어간다 — 1000으로 되돌리면 새로고침 후 쓴 글이
+// 복원된 글과 post_id가 겹쳐서 피드 커서·React key가 꼬인다.
+let nextPostId = createdPosts.reduce((max, post) => Math.max(max, post.post_id), 1000)
 
 // ── 좋아요·댓글 시드 생성기 — post_id 기반 결정적 생성 (새로고침해도 같은 목록) ──
 
@@ -227,6 +320,106 @@ function commentsOf(post: PostSummary): PostComment[] {
   }))
   commentsCache.set(post.post_id, comments)
   return comments
+}
+
+// ── 게시글 상세 부가정보 — github_url·deploy_url·ai_summary ──
+// PostSummary(피드 카드)에는 없는 상세 전용 컬럼(posts.github_url/project_link/ai_summary).
+// 시드는 SEED_EXTRAS 상수로, 목 모드에서 작성·생성된 값은 sessionStorage 백업으로 관리한다
+// (createdPosts처럼 새로고침 너머로 이어야 "내가 쓴 글의 데모가 사라지는" 혼란이 없다).
+
+interface PostExtras {
+  github_url: string | null
+  deploy_url: string | null
+  ai_summary: string | null
+}
+
+// deploy_url은 iframe 차단 헤더(X-Frame-Options/frame-ancestors)가 없는 실제 사이트로
+// 골랐다 (2026-08-03 응답 헤더 검증) — 라이브 데모를 목에서 실제로 조작해 볼 수 있다.
+// 예외로 27번만 일부러 차단 사이트(tetr.io)다 — "iframe을 거부하는 배포 사이트"가
+// 어떻게 보이는지 확인하는 용도. ai_summary가 이미 있는 글(26)/없는 글(나머지)을 섞었고,
+// "데모 없음" 폴백 상태는 extras가 아예 없는 필러 프로젝트 글(#3·#6 등)이 커버한다.
+// 외부 사이트 사정(차단 헤더 추가·도메인 소멸)으로 깨지면 여기 URL만 갈아끼우면 된다.
+const SEED_EXTRAS: Record<number, Partial<PostExtras>> = {
+  28: {
+    github_url: 'https://github.com/jundev/block-battle',
+    // 비공식 블록퍼즐 게임 — 임베드 허용이라 바로 플레이된다.
+    deploy_url: 'https://tetrio.io',
+  },
+  27: {
+    github_url: 'https://github.com/ssafy/tetris-battle-arena',
+    // X-Frame-Options: SAMEORIGIN — 프레임 안에 브라우저의 거부 화면이 뜬다 (의도된 예시).
+    deploy_url: 'https://tetr.io',
+  },
+  26: {
+    github_url: 'https://github.com/ssafy/hello-world',
+    // React로 만든 TodoMVC — 시드 글 본문(React 프로젝트)과 설정이 맞는다.
+    deploy_url: 'https://todomvc.com/examples/react/dist/',
+    ai_summary:
+      '- **한 줄 소개** — 개발자들이 프로젝트를 공유하고 실시간으로 소통하는 SNS입니다.\n- **핵심 기능** — 피드·게시글, 1:1 채팅, 실시간 알림, GitHub 연동 프로필.\n- **기술 스택** — React 19와 Spring Boot 3를 축으로 MySQL·Redis를 씁니다.',
+  },
+  24: {
+    github_url: 'https://github.com/ssafy/chat-server-poc',
+    // 실시간 협업 그림판 — 실시간 채팅 PoC 글과 결이 맞는다.
+    deploy_url: 'https://excalidraw.com',
+  },
+  22: {
+    github_url: 'https://github.com/devhana/portfolio',
+    // 육각형 테트리스 게임 — 바로 플레이되는 "체험" 확인용.
+    deploy_url: 'https://hextris.io',
+  },
+  21: {
+    github_url: 'https://github.com/ssafy/algo-study',
+    // 문서형 프로젝트 예시 — 스터디 저장소 글과 결이 맞는다.
+    deploy_url: 'https://ko.vitejs.dev',
+  },
+}
+
+const POST_EXTRAS_STORAGE_KEY = 'msw:mockPostExtras'
+
+const savedExtras = new Map<number, PostExtras>(
+  loadJSON<[number, PostExtras][]>(POST_EXTRAS_STORAGE_KEY, []),
+)
+
+function saveExtras() {
+  sessionStorage.setItem(
+    POST_EXTRAS_STORAGE_KEY,
+    JSON.stringify([...savedExtras.entries()]),
+  )
+}
+
+/**
+ * 저장분(작성·요약 생성)과 시드를 **필드별로 병합**한다.
+ *
+ * 링크(github/deploy)는 시드가 우선 — AI 요약 핸들러가 저장할 때 그 시점의 extras를
+ * 통째로 스냅샷하기 때문에, "요약 한 번 생성 → 그 뒤 코드에서 시드 URL 교체 → 옛
+ * 스냅샷이 새 시드를 영영 가림" 함정이 실제로 있었다. 시드 글의 링크는 코드가 정본이다.
+ * ai_summary는 반대로 저장분 우선 — 생성 결과가 시드 초기값보다 최신이다.
+ * 목 모드에서 작성한 글은 시드 항목이 없으므로 자연히 저장분이 그대로 쓰인다.
+ */
+function extrasOf(postId: number): PostExtras {
+  const saved = savedExtras.get(postId)
+  const seed = SEED_EXTRAS[postId]
+  return {
+    github_url: seed?.github_url ?? saved?.github_url ?? null,
+    deploy_url: seed?.deploy_url ?? saved?.deploy_url ?? null,
+    ai_summary: saved?.ai_summary ?? seed?.ai_summary ?? null,
+  }
+}
+
+/** AI 요약 목 생성 — 본문 첫 문장과 기술 스택으로 그럴듯한 마크다운 요약을 만든다. */
+function mockSummaryOf(post: PostSummary): string {
+  const firstLine =
+    post.content
+      .replace(/^#{1,6}\s+.*$/gm, '') // 헤딩 제거
+      .split('\n')
+      .map((line) => line.trim())
+      .find((line) => line.length > 0) ?? '내용이 없는 게시물입니다.'
+  const stacks = post.tech_stacks.length > 0 ? post.tech_stacks.join(', ') : '명시 안 됨'
+  return [
+    `- **한 줄 소개** — ${firstLine}`,
+    `- **기술 스택** — ${stacks}`,
+    `- **읽는 포인트** — ${post.post_type === 'PROJECT' ? '라이브 데모와 저장소 링크에서 구현 디테일을 확인할 수 있어요.' : '카드 이미지를 순서대로 넘기며 핵심만 훑을 수 있어요.'}`,
+  ].join('\n')
 }
 
 // ── github: 연동 계정의 저장소 목록 ─────────────────────────────
@@ -357,20 +550,11 @@ interface MockProfile {
   profile_image_url: string | null
 }
 
-// 프로필·팔로우 관계는 sessionStorage에 백업해뒀다가 모듈 로드 시 복원한다.
+// 프로필·팔로우 관계도 sessionStorage에 백업한다 (loadJSON은 파일 상단 참고).
 // 새로고침(주소창 직접 입력 포함)해도 안 날아가게 하려는 것 — 페이지 이동마다
 // 9001~9003처럼 링크가 없는 테스트 유저에게 가려면 주소창 입력이 불가피해서
 // 순수 메모리 저장(Map)만으로는 "여러 명 팔로우 → 목록 확인"이 안 됐다.
 // 탭을 닫으면(세션 종료) 사라지는 건 유지 — 그때는 다시 처음부터 시작.
-function loadJSON<T>(key: string, fallback: T): T {
-  try {
-    const raw = sessionStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as T) : fallback
-  } catch {
-    return fallback
-  }
-}
-
 const PROFILES_STORAGE_KEY = 'msw:mockProfiles'
 const FOLLOW_GRAPH_STORAGE_KEY = 'msw:mockFollowGraph'
 
@@ -424,6 +608,42 @@ function getViewerId(request: Request): number | null {
     return sub ? Number(sub) : null
   } catch {
     return null
+  }
+}
+
+/**
+ * 글을 쓰는 순간의 작성자 정보 — 요청자(JWT sub)와 그가 저장해 둔 프로필(mockProfiles)에서 만든다.
+ *
+ * 예전엔 MOCK_ME 상수를 그대로 박아 넣었다. 그래서 (1) 프로필에서 닉네임을 바꿔도 내가 쓴 글의
+ * 작성자는 영영 '나'였고, (2) 작성자 user_id가 999로 고정돼 내 프로필 그리드에서도 내 글을
+ * 찾을 수 없었다. 실제 서버는 인증 주체(user_id)로 저장하므로 그 모양에 맞춘다.
+ */
+function mockAuthorOf(request: Request): PostAuthor {
+  const viewerId = getViewerId(request)
+  if (viewerId === null) return MOCK_ME
+  const profile = mockProfiles.get(viewerId)
+  return {
+    user_id: viewerId,
+    nickname: profile?.nickname ?? MOCK_ME.nickname,
+    profile_image_url: profile?.profile_image_url ?? null,
+  }
+}
+
+/**
+ * 조회 시점의 최신 프로필을 작성자 정보에 덮어쓴다 — 실제 서버가 posts와 users를
+ * JOIN해서 내려주는 것과 같은 효과.
+ *
+ * 게시물이 작성자 이름·사진을 응답에 복사해 들고 있기 때문에(PostAuthor), 저장된 값만
+ * 돌려주면 프로필을 바꿔도 **이미 쓴 글**의 이름이 안 바뀐다. 프로필이 목에 없는
+ * 시드 유저(101~104)는 저장된 값을 그대로 쓴다.
+ */
+function resolveAuthor(author: PostAuthor): PostAuthor {
+  const profile = mockProfiles.get(author.user_id)
+  if (!profile) return author
+  return {
+    user_id: author.user_id,
+    nickname: profile.nickname ?? author.nickname,
+    profile_image_url: profile.profile_image_url ?? author.profile_image_url,
   }
 }
 
@@ -501,28 +721,23 @@ async function resolveUserSummary(userId: number, authHeader: string | null) {
 
 // ── posts: 프로필 하단 게시글 그리드 (백엔드 미구현 — msw 목 대상 임시 계약) ──
 // 명세서에 이 API 문서가 따로 없어서, 팔로우 목록과 같은 형태(content/next_cursor/
-// has_next)로 맞췄다. 결정적(deterministic) 목 데이터라 같은 user_id는 새로고침해도
-// 항상 같은 개수·내용을 돌려준다 — 별도 저장소 없이도 일관되게 보인다.
-const THUMBNAIL_COLORS = ['#f87171', '#fb923c', '#facc15', '#4ade80', '#60a5fa', '#a78bfa']
-
-function placeholderThumbnail(seed: number): string {
-  const color = THUMBNAIL_COLORS[seed % THUMBNAIL_COLORS.length]
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="${color}"/></svg>`
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`
-}
-
+// has_next)로 맞췄다.
+//
+// 피드 저장소(mockPosts)에서 그 사람이 쓴 글만 뽑는다 — 실제 서버가 posts를 작성자로
+// 조회하는 것과 같은 모양이다. 예전엔 user_id로 가짜 목록을 그때그때 지어냈는데,
+// 그러면 목 모드에서 글을 써도(POST /api/posts는 mockPosts에 넣는다) 그리드는 딴 곳을
+// 보고 있어서 "게시물이 프로필에 안 올라간다"가 됐다.
+// 글이 없는 사람은 빈 배열이다(ProfilePage가 그리드를 아예 그리지 않음).
 function mockPostsFor(userId: number) {
-  // 유저마다 게시글 개수가 다르게 보이도록 2~6개 사이에서 결정적으로 정한다.
-  const count = (userId % 5) + 2
-  return Array.from({ length: count }, (_, i) => {
-    const postId = userId * 100 + i
-    return {
-      post_id: postId,
-      // 3개 중 1개는 썸네일 없는 케이스(카드뉴스가 아닌 텍스트 위주 글 등)도 재현.
-      thumbnail_url: i % 3 === 0 ? null : placeholderThumbnail(postId),
-      post_type: i % 2 === 0 ? 'PROJECT' : 'CARD_NEWS',
-    }
-  })
+  return mockPosts
+    .filter((post) => post.author.user_id === userId)
+    .sort((a, b) => b.post_id - a.post_id)
+    .map((post) => ({
+      post_id: post.post_id,
+      // 카드뉴스는 thumbnail_url이 없다 — 실제 서버가 그렇듯 첫 이미지를 대표컷으로 쓴다.
+      thumbnail_url: post.thumbnail_url ?? post.image_urls[0] ?? null,
+      post_type: post.post_type,
+    }))
 }
 
 // ── github: 프로필 기술스택·잔디 ──────────────────────────────────
@@ -578,6 +793,116 @@ function mockContributionsFor(userId: number) {
     date.setDate(date.getDate() - (days - 1 - i))
     return { date: date.toISOString().slice(0, 10), count: seededCount(userId * 1000 + i) }
   })
+}
+
+// ── search: 통합 검색·최근 검색어 (백엔드 domain/search 미구현 — msw 목 대상 임시 계약) ──
+// 노션 명세(검색 실행/최근 검색/기록 저장·삭제)를 백엔드 실제 규약(ApiResponse + snake_case)으로
+// 변환해 재현한다 — 명세와 다르게 정의한 지점은 features/search/types.ts 상단 주석 참고.
+
+const SEARCH_TYPES = ['ALL', 'POST', 'USER', 'TECH_STACK'] as const
+type MockSearchType = (typeof SEARCH_TYPES)[number]
+
+const SEARCH_HISTORY_STORAGE_KEY = 'msw:mockSearchHistory'
+
+interface MockRecentSearch {
+  history_id: number
+  keyword: string
+  type: MockSearchType
+  searched_at: string
+}
+
+// userId -> 최신순 목록. mockProfiles와 같은 이유로 sessionStorage에 백업한다.
+const mockSearchHistory = new Map<number, MockRecentSearch[]>(
+  loadJSON<[number, MockRecentSearch[]][]>(SEARCH_HISTORY_STORAGE_KEY, []),
+)
+
+// 복원한 기록보다 큰 값에서 이어간다 — 겹치면 삭제(history_id 기준)가 엉뚱한 걸 지운다.
+let nextHistoryId =
+  1 + Math.max(0, ...[...mockSearchHistory.values()].flat().map((h) => h.history_id))
+
+function saveSearchHistoryStore() {
+  sessionStorage.setItem(
+    SEARCH_HISTORY_STORAGE_KEY,
+    JSON.stringify([...mockSearchHistory.entries()]),
+  )
+}
+
+/**
+ * 검색 실행·결과 클릭 시 호출 — 같은 검색어는 지우고 최상단에 다시 넣는다
+ * (명세: 중복 시 갱신, 유저당 최대 10개). history_id는 기존 것을 유지해
+ * 화면이 항목을 추적하는 키가 흔들리지 않게 한다.
+ */
+function upsertSearchHistory(userId: number, keyword: string, type: MockSearchType) {
+  const list = mockSearchHistory.get(userId) ?? []
+  const existingIndex = list.findIndex((h) => h.keyword === keyword)
+  const historyId = existingIndex === -1 ? nextHistoryId++ : list[existingIndex].history_id
+  if (existingIndex !== -1) list.splice(existingIndex, 1)
+  list.unshift({
+    history_id: historyId,
+    keyword,
+    type,
+    searched_at: new Date().toISOString(),
+  })
+  mockSearchHistory.set(userId, list.slice(0, 10))
+  saveSearchHistoryStore()
+}
+
+/**
+ * 닉네임 부분 일치 — 시드 사용자 + 이 목이 아는 프로필(테스트유저·직접 저장한 것)을 합친다.
+ * 같은 user_id면 프로필 쪽이 이긴다(닉네임을 바꿨으면 바뀐 이름으로 검색돼야 하므로).
+ * id 내림차순 정렬은 커서 페이징 기준이다.
+ */
+function searchUsersMock(keyword: string) {
+  const kw = keyword.toLowerCase()
+  const byId = new Map<
+    number,
+    { user_id: number; nickname: string; profile_image_url: string | null }
+  >()
+  for (const user of MOCK_USERS) byId.set(user.user_id, user)
+  for (const profile of mockProfiles.values()) {
+    if (profile.nickname) {
+      byId.set(profile.user_id, {
+        user_id: profile.user_id,
+        nickname: profile.nickname,
+        profile_image_url: profile.profile_image_url,
+      })
+    }
+  }
+  return [...byId.values()]
+    .filter((user) => user.nickname.toLowerCase().includes(kw))
+    .sort((a, b) => b.user_id - a.user_id)
+}
+
+/** 본문 부분 일치 — 명세의 '게시물명' 검색인데 posts에 title이 없어 content 매칭으로 대체. */
+function searchPostsMock(keyword: string) {
+  const kw = keyword.toLowerCase()
+  return [...mockPosts]
+    .filter((post) => post.content.toLowerCase().includes(kw))
+    .sort((a, b) => b.post_id - a.post_id)
+    .map((post) => ({
+      post_id: post.post_id,
+      content: post.content,
+      thumbnail_url: post.thumbnail_url ?? post.image_urls[0] ?? null,
+      author: { user_id: post.author.user_id, nickname: post.author.nickname },
+    }))
+}
+
+/** 기술스택 태그 부분 일치 — 검색어와 매칭된 태그만 matched_stacks로 돌려준다. */
+function searchStacksMock(keyword: string) {
+  const kw = keyword.toLowerCase()
+  return [...mockPosts]
+    .map((post) => ({
+      post,
+      matched: post.tech_stacks.filter((tag) => tag.toLowerCase().includes(kw)),
+    }))
+    .filter(({ matched }) => matched.length > 0)
+    .sort((a, b) => b.post.post_id - a.post.post_id)
+    .map(({ post, matched }) => ({
+      post_id: post.post_id,
+      content: post.content,
+      thumbnail_url: post.thumbnail_url ?? post.image_urls[0] ?? null,
+      matched_stacks: matched,
+    }))
 }
 
 // ── 구글 소셜 로그인 ──────────────────────────────────────────
@@ -883,7 +1208,10 @@ export const handlers = [
       .filter((post) => !postType || post.post_type === postType)
       .filter((post) => cursor === null || post.post_id < cursor)
 
-    const posts = filtered.slice(0, size)
+    // 작성자는 저장된 스냅샷이 아니라 조회 시점의 최신 프로필로 채운다(실서버의 JOIN 대용).
+    const posts = filtered
+      .slice(0, size)
+      .map((post) => ({ ...post, author: resolveAuthor(post.author) }))
     return HttpResponse.json({
       status: 'SUCCESS',
       message: '피드 조회 성공',
@@ -907,6 +1235,10 @@ export const handlers = [
     }
     post.is_liked = !post.is_liked
     post.like_count += post.is_liked ? 1 : -1
+    // 사용자가 쓴 글이면 바뀐 좋아요 상태도 그 자리에서 저장한다.
+    // createdPosts와 mockPosts는 같은 객체를 공유하므로, 저장을 미루면 "다음 글을 쓸 때
+    // 이전 글의 좋아요가 덩달아 저장되는" 예측 불가능한 시점이 된다.
+    if (createdPosts.includes(post)) saveCreatedPosts()
     return HttpResponse.json({
       status: 'SUCCESS',
       message: post.is_liked ? '좋아요를 눌렀습니다.' : '좋아요를 취소했습니다.',
@@ -931,7 +1263,7 @@ export const handlers = [
     // 내가 눌렀으면 맨 앞에 나, 나머지는 결정적 가짜 사용자로 like_count를 채운다.
     const othersCount = Math.max(post.like_count - (post.is_liked ? 1 : 0), 0)
     const allUsers = [
-      ...(post.is_liked ? [MOCK_ME] : []),
+      ...(post.is_liked ? [mockAuthorOf(request)] : []),
       ...Array.from({ length: othersCount }, (_, i) => likerOf(post.post_id, i)),
     ]
     const users = allUsers.slice(offset, offset + size)
@@ -942,6 +1274,56 @@ export const handlers = [
         users,
         next_cursor: offset + users.length,
         has_next: offset + users.length < allUsers.length,
+      },
+    })
+  }),
+
+  // ── 내가 좋아요한 게시물 — 백엔드 실물(UserLikedPostController)이 있어 그 응답
+  // (CursorResponse<LikedPostResponse>, 커서 = like_id)을 그대로 재현한다.
+  // 목록은 mockPosts의 is_liked에서 파생 — 피드에서 하트를 토글하면 여기도 바로 반영된다.
+  // 경로의 userId는 무시한다: 목은 요청자 본인의 좋아요만 흉내낸다.
+  http.get('/api/users/:userId/liked-posts', async ({ request }) => {
+    await delay(350)
+    const url = new URL(request.url)
+    const cursor = Number(url.searchParams.get('cursor')) || null
+    const sizeParam = Number(url.searchParams.get('size'))
+    const size = sizeParam > 0 ? Math.min(sizeParam, 50) : 20
+    // like_id는 post_id 기반 결정적 생성 — 요청 간 커서가 흔들리지 않게. 실제 정렬 기준
+    // (좋아요 누른 최신순)은 목이 알 수 없어 post_id 내림차순으로 갈음한다.
+    const liked = mockPosts
+      .filter((post) => post.is_liked)
+      .sort((a, b) => b.post_id - a.post_id)
+      .map((post) => ({ post, like_id: 500_000 + post.post_id }))
+    const filtered = liked.filter((entry) => cursor === null || entry.like_id < cursor)
+    const page = filtered.slice(0, size)
+    const items = page.map(({ post, like_id }) => {
+      const author = resolveAuthor(post.author)
+      return {
+        like_id,
+        post_id: post.post_id,
+        post_type: post.post_type,
+        content: post.content,
+        // 카드뉴스는 첫 이미지가 대표컷 (실서버 JOIN과 동일).
+        thumbnail_url: post.thumbnail_url ?? post.image_urls[0] ?? null,
+        like_count: post.like_count,
+        comment_count: post.comment_count,
+        author_id: author.user_id,
+        author_nickname: author.nickname,
+        author_profile_image_url: author.profile_image_url,
+        // 좋아요 누른 시각은 목에 없는 정보 — 게시 12시간 뒤로 결정적으로 지어낸다.
+        liked_at: new Date(
+          new Date(post.created_at).getTime() + 12 * 3_600_000,
+        ).toISOString(),
+        post_created_at: post.created_at,
+      }
+    })
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '좋아요한 게시물 조회 성공',
+      data: {
+        items,
+        next_cursor: page.length > 0 ? page[page.length - 1].like_id : null,
+        has_next: filtered.length > size,
       },
     })
   }),
@@ -973,6 +1355,90 @@ export const handlers = [
           comments.length > 0 ? comments[comments.length - 1].comment_id : null,
         has_next: filtered.length > size,
       },
+    })
+  }),
+
+  // ── 게시글 상세 — 피드 카드 필드 + 상세 전용 컬럼(extrasOf) ──
+  http.get('/api/posts/:postId', async ({ params }) => {
+    await delay(350)
+    const post = mockPosts.find((p) => p.post_id === Number(params.postId))
+    if (!post) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'POST_NOT_FOUND', message: '게시물을 찾을 수 없습니다.' },
+        { status: 404 },
+      )
+    }
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '게시물 조회 성공',
+      data: {
+        ...post,
+        author: resolveAuthor(post.author),
+        ...extrasOf(post.post_id),
+      },
+    })
+  }),
+
+  // ── 댓글 작성 — 생성된 댓글을 돌려준다 (프론트의 낙관적 임시 항목 교체용) ──
+  http.post('/api/posts/:postId/comments', async ({ params, request }) => {
+    await delay(300)
+    const post = mockPosts.find((p) => p.post_id === Number(params.postId))
+    if (!post) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'POST_NOT_FOUND', message: '게시물을 찾을 수 없습니다.' },
+        { status: 404 },
+      )
+    }
+    const body = (await request.json()) as Partial<CommentCreateRequest> | null
+    if (!body || typeof body.content !== 'string' || body.content.trim().length === 0) {
+      return HttpResponse.json(
+        { status: 'FAIL', code: 'COMMON_INVALID_PARAM', message: '잘못된 요청입니다.' },
+        { status: 400 },
+      )
+    }
+    const comments = commentsOf(post)
+    // 시드 대역(post_id*1000+n)보다 항상 큰 id — 최신순(내림차순) 목록의 맨 앞에 온다.
+    const maxId = comments.reduce(
+      (max, comment) => Math.max(max, comment.comment_id),
+      post.post_id * 1000,
+    )
+    const created: PostComment = {
+      comment_id: maxId + 1,
+      author: mockAuthorOf(request),
+      content: body.content,
+      created_at: new Date().toISOString(),
+    }
+    comments.push(created)
+    post.comment_count += 1
+    // 내가 쓴 글이면 바뀐 댓글 수도 그 자리에서 저장한다 (좋아요 토글과 같은 이유).
+    if (createdPosts.includes(post)) saveCreatedPosts()
+    return HttpResponse.json(
+      { status: 'SUCCESS', message: '댓글이 등록되었습니다.', data: created },
+      { status: 201 },
+    )
+  }),
+
+  // ── AI 요약 생성 — 생성 후 저장까지 한다 (다음 상세 조회부터는 ai_summary가 채워져 옴) ──
+  http.post('/api/posts/:postId/ai-summary', async ({ params }) => {
+    await delay(1200) // AI 생성 시간 흉내 — 버튼 로딩 상태 확인용
+    const post = mockPosts.find((p) => p.post_id === Number(params.postId))
+    if (!post) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'POST_NOT_FOUND', message: '게시물을 찾을 수 없습니다.' },
+        { status: 404 },
+      )
+    }
+    const extras = extrasOf(post.post_id)
+    // 이미 있으면 그대로 돌려준다 — 재호출이 요약을 갈아치우지 않게 (멱등).
+    const summary = extras.ai_summary ?? mockSummaryOf(post)
+    if (!extras.ai_summary) {
+      savedExtras.set(post.post_id, { ...extras, ai_summary: summary })
+      saveExtras()
+    }
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: 'AI 요약 생성 성공',
+      data: { summary },
     })
   }),
 
@@ -1019,7 +1485,7 @@ export const handlers = [
       )
     }
     const fileId = crypto.randomUUID()
-    uploadedFiles.set(fileId, file)
+    await putFile(fileId, file)
     return HttpResponse.json({
       status: 'SUCCESS',
       message: '파일 업로드 성공',
@@ -1028,8 +1494,8 @@ export const handlers = [
   }),
 
   // 업로드한 파일을 그대로 돌려줘서 <img src>가 실제로 보이게 한다.
-  http.get('/api/files/:fileId', ({ params }) => {
-    const file = uploadedFiles.get(params.fileId as string)
+  http.get('/api/files/:fileId', async ({ params }) => {
+    const file = await getFile(params.fileId as string)
     if (!file) return new HttpResponse(null, { status: 404 })
     return new HttpResponse(file, { headers: { 'Content-Type': file.type } })
   }),
@@ -1274,11 +1740,10 @@ export const handlers = [
       )
     }
     nextPostId += 1
-    // 피드 목 저장소에도 넣는다 — 방금 게시한 글이 피드 최상단에 보이게.
-    mockPosts.unshift({
+    const created: PostSummary = {
       post_id: nextPostId,
       post_type: body.post_type,
-      author: MOCK_ME,
+      author: mockAuthorOf(request),
       content: body.content,
       thumbnail_url: body.thumbnail_url ?? null,
       image_urls: body.image_urls ?? [],
@@ -1287,7 +1752,19 @@ export const handlers = [
       comment_count: 0,
       is_liked: false,
       created_at: new Date().toISOString(),
+    }
+    // 피드 목 저장소에 넣는다 — 방금 게시한 글이 피드 최상단에 보이게.
+    // createdPosts에도 같이 넣고 저장해야 새로고침 후에 복원된다 (같은 객체를 공유한다).
+    mockPosts.unshift(created)
+    createdPosts.unshift(created)
+    saveCreatedPosts()
+    // 상세 전용 컬럼(github_url/project_link/ai_summary)은 PostSummary에 없으므로 따로 저장한다.
+    savedExtras.set(nextPostId, {
+      github_url: body.github_url ?? null,
+      deploy_url: body.deploy_url ?? null,
+      ai_summary: body.summary ?? null,
     })
+    saveExtras()
     return HttpResponse.json(
       {
         status: 'SUCCESS',
@@ -1296,5 +1773,169 @@ export const handlers = [
       },
       { status: 201 },
     )
+  }),
+
+  // ── 검색 실행 (통합/카테고리) — 명세: 인증 선택, 로그인 상태면 검색어 자동 저장 ──
+  http.get('/api/search', async ({ request }) => {
+    await delay(350)
+    const url = new URL(request.url)
+    const keyword = (url.searchParams.get('keyword') ?? '').trim()
+    if (keyword.length === 0) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'EMPTY_KEYWORD', message: '검색어를 입력해주세요.' },
+        { status: 400 },
+      )
+    }
+    if (keyword.length < 2) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'KEYWORD_TOO_SHORT', message: '두 글자 이상 입력해주세요.' },
+        { status: 400 },
+      )
+    }
+    const type = (url.searchParams.get('type') ?? 'ALL') as MockSearchType
+    if (!SEARCH_TYPES.includes(type)) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'INVALID_TYPE', message: '지원하지 않는 검색 타입입니다.' },
+        { status: 400 },
+      )
+    }
+    const viewerId = getViewerId(request)
+    if (viewerId !== null) upsertSearchHistory(viewerId, keyword, type)
+
+    if (type === 'ALL') {
+      const users = searchUsersMock(keyword)
+      const posts = searchPostsMock(keyword)
+      const stacks = searchStacksMock(keyword)
+      return HttpResponse.json({
+        status: 'SUCCESS',
+        message: '검색 성공',
+        data: {
+          keyword,
+          type,
+          results: {
+            users: { items: users.slice(0, 3), has_more: users.length > 3 },
+            posts: { items: posts.slice(0, 3), has_more: posts.length > 3 },
+            stacks: { items: stacks.slice(0, 3), has_more: stacks.length > 3 },
+          },
+        },
+      })
+    }
+
+    // 특정 탭 — id 내림차순 커서. 명세상 cursor는 불투명 문자열이라 목에선 마지막 id를 그대로 쓴다.
+    const source =
+      type === 'USER'
+        ? searchUsersMock(keyword)
+        : type === 'POST'
+          ? searchPostsMock(keyword)
+          : searchStacksMock(keyword)
+    const idOf = (item: { user_id: number } | { post_id: number }) =>
+      'user_id' in item ? item.user_id : item.post_id
+    const cursorParam = url.searchParams.get('cursor')
+    const cursorId = cursorParam ? Number(cursorParam) : null
+    const limitParam = Number(url.searchParams.get('limit'))
+    const limit = limitParam > 0 ? Math.min(limitParam, 50) : 20
+    const filtered =
+      cursorId === null ? source : source.filter((item) => idOf(item) < cursorId)
+    const items = filtered.slice(0, limit)
+    const groupKey = type === 'USER' ? 'users' : type === 'POST' ? 'posts' : 'stacks'
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '검색 성공',
+      data: {
+        keyword,
+        type,
+        results: {
+          [groupKey]: {
+            items,
+            next_cursor:
+              items.length > 0 ? String(idOf(items[items.length - 1])) : null,
+            has_next: filtered.length > limit,
+          },
+        },
+      },
+    })
+  }),
+
+  // ── 최근 검색어 조회 — 인증 필수 ──
+  http.get('/api/search/recent', async ({ request }) => {
+    await delay(200)
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    const limitParam = Number(new URL(request.url).searchParams.get('limit'))
+    const limit = limitParam > 0 ? Math.min(limitParam, 20) : 10
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '최근 검색어 조회 성공',
+      data: { recent: (mockSearchHistory.get(viewerId) ?? []).slice(0, limit) },
+    })
+  }),
+
+  // ── 검색 기록 저장/갱신 — 결과 클릭 신호를 기록 순위에 반영 ──
+  http.post('/api/search/history', async ({ request }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    const body = (await request.json()) as { keyword?: string; type?: string } | null
+    const keyword = body?.keyword?.trim()
+    const type = body?.type
+    if (!keyword || !type || !SEARCH_TYPES.includes(type as MockSearchType)) {
+      return HttpResponse.json(
+        { status: 'FAIL', code: 'COMMON_INVALID_PARAM', message: '잘못된 요청입니다.' },
+        { status: 400 },
+      )
+    }
+    upsertSearchHistory(viewerId, keyword, type as MockSearchType)
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '검색 기록이 갱신되었습니다.',
+      data: null,
+    })
+  }),
+
+  // ── 검색 기록 삭제 (개별) — 204 No Content ──
+  http.delete('/api/search/history/:historyId', ({ request, params }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    const historyId = Number(params.historyId)
+    const list = mockSearchHistory.get(viewerId) ?? []
+    const index = list.findIndex((h) => h.history_id === historyId)
+    if (index === -1) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'HISTORY_NOT_FOUND', message: '존재하지 않는 검색기록입니다.' },
+        { status: 404 },
+      )
+    }
+    list.splice(index, 1)
+    mockSearchHistory.set(viewerId, list)
+    saveSearchHistoryStore()
+    return new HttpResponse(null, { status: 204 })
+  }),
+
+  // ── 검색 기록 삭제 (전체) — 204 No Content ──
+  http.delete('/api/search/history', ({ request }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    mockSearchHistory.delete(viewerId)
+    saveSearchHistoryStore()
+    return new HttpResponse(null, { status: 204 })
   }),
 ]

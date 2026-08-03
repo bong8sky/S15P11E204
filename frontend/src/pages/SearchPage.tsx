@@ -1,23 +1,12 @@
-import PageStub from '@/components/PageStub'
+import SearchView from '@/features/search/components/SearchView'
 
 /**
- * 검색 결과.
+ * 검색 — /search?keyword=&type=.
  *
- * 미결: 기능명세서는 "결과 페이지로 이동" + 탭 2종(사용자/게시글),
- *       시퀀스·API는 "검색 모달(오버레이)" + 탭 4종(ALL/USER/POST/TECH_STACK).
- *       모달로 확정되면 이 라우트는 사라지고 AppLayout 위 오버레이로 옮긴다.
+ * 기능명세서(결과 페이지)와 시퀀스·API(검색 모달)가 갈려 있던 것을 **페이지형으로
+ * 확정**(2026-08-01). 탭은 API 명세대로 4종(ALL/POST/USER/TECH_STACK)이고, URL이
+ * 검색 상태의 단일 소스라 뒤로가기·새로고침·링크 공유가 자연스럽다.
  */
 export default function SearchPage() {
-  return (
-    <PageStub
-      title="검색 결과"
-      route="/search"
-      apis={[
-        'GET /api/search?keyword=&type=&cursor=&limit=20',
-        'GET /api/search/recent',
-        'POST /api/search/history',
-      ]}
-      note="입력 디바운스 300ms. 결과 0건은 에러가 아니라 빈 배열 + '검색 결과가 없어요'."
-    />
-  )
+  return <SearchView />
 }

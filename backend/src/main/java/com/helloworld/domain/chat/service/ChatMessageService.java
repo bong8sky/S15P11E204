@@ -1,0 +1,157 @@
+package com.helloworld.domain.chat.service;
+
+import com.helloworld.domain.chat.dto.request.ChatMessageSendRequest;
+import com.helloworld.domain.chat.dto.response.ChatMessageListResponse;
+import com.helloworld.domain.chat.dto.response.ChatMessageResponse;
+import com.helloworld.domain.chat.entity.DmMessage;
+import com.helloworld.domain.chat.mapper.ChatMessageMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * 메시지 전송·조회 비즈니스 로직.
+ *
+ * 참여자 검증은 {@link ChatRoomService#validateParticipant}에 위임한다.
+ * room_id는 클라이언트가 보내는 값이라 조회든 전송이든 매번 확인해야 한다.
+ */
+@Service
+@RequiredArgsConstructor
+public class ChatMessageService {
+
+    private static final String MESSAGE_TYPE_TEXT = "TEXT";
+
+    private static final int DEFAULT_SIZE = 50;
+    private static final int MAX_SIZE = 100;
+
+    private final ChatMessageMapper chatMessageMapper;
+    private final ChatRoomService chatRoomService;
+
+    /**
+     * 전송 결과. {@code created}가 false면 중복 전송이라 새로 저장하지 않았다는 뜻이다.
+     * 컨트롤러가 이 값을 보고 브로드캐스트 여부를 결정한다 — 재시도까지 다시 뿌리면
+     * 방 사람들에게 같은 메시지가 두 번 보인다.
+     */
+    public record SendResult(ChatMessageResponse message, boolean created) {
+    }
+
+    @Transactional
+    public SendResult send(Long roomId, Long senderId, ChatMessageSendRequest request) {
+        chatRoomService.validateParticipant(roomId, senderId);
+
+        String clientMessageId = StringUtils.hasText(request.getClientMessageId())
+                ? request.getClientMessageId()
+                : null;
+
+        DmMessage message = DmMessage.builder()
+                .roomId(roomId)
+                .senderId(senderId)
+                .messageType(MESSAGE_TYPE_TEXT)
+                .content(request.getContent())
+                .clientMessageId(clientMessageId)
+                .build();
+
+        try {
+            chatMessageMapper.insertMessage(message);   // message_id가 채워진다
+        } catch (DuplicateKeyException e) {
+            // 같은 client_message_id로 이미 저장된 메시지가 있다(재시도·중복 클릭).
+            // 여기서 일반 SELECT를 쓰면 안 된다 — REPEATABLE READ 스냅샷 때문에
+            // 동시 요청이 방금 커밋한 행이 보이지 않아 null이 나온다. FOR SHARE로 최신 커밋을 읽는다.
+            DmMessage existing = chatMessageMapper.selectByClientMessageIdForShare(
+                    roomId, senderId, clientMessageId);
+            if (existing == null) {
+                throw e;   // client_message_id 외의 다른 중복이면 감추지 않고 올린다
+            }
+            return new SendResult(ChatMessageResponse.from(existing), false);
+        }
+
+        // insert에는 created_at을 NOW()로 넣었을 뿐이라 객체에는 값이 없다.
+        // 응답 시각을 DB와 맞추려면 다시 읽어야 하지만, 왕복을 늘리지 않기 위해
+        // 방금 만든 값을 그대로 쓰고 시각은 조회 시점에 DB 값이 내려간다(아래 주석 참고).
+        return new SendResult(ChatMessageResponse.from(
+                reload(roomId, senderId, clientMessageId, message)), true);
+    }
+
+    /**
+     * 저장 직후 값을 채워 돌려준다.
+     *
+     * created_at을 DB의 NOW()로 넣기 때문에 자바 쪽 객체에는 시각이 비어 있다.
+     * client_message_id가 있으면 그것으로 다시 읽어 정확한 시각을 채우고,
+     * 없으면(중복 방지를 포기한 클라이언트) 재조회 키가 없으므로 시각 없이 내려간다.
+     * 이 경우 프론트는 수신 시각을 쓰면 된다.
+     */
+    private DmMessage reload(Long roomId, Long senderId, String clientMessageId, DmMessage fallback) {
+        if (clientMessageId == null) {
+            return fallback;
+        }
+        DmMessage saved = chatMessageMapper.selectByClientMessageIdForShare(
+                roomId, senderId, clientMessageId);
+        return saved != null ? saved : fallback;
+    }
+
+    /**
+     * 메시지 목록 조회. 초기 로드 · 위로 스크롤 · 갭 복구를 한 엔드포인트에서 처리한다.
+     *
+     * - 커서 없음: 최신 size건 (채팅방 진입)
+     * - before: 그 id보다 오래된 size건 (위로 스크롤)
+     * - after: 그 id보다 새로운 size건 (재연결 후 놓친 메시지 복구)
+     *
+     * 둘 다 오면 after를 우선한다. 갭 복구가 더 급한 요청이고,
+     * 두 조건을 동시에 만족시키면 범위가 좁아져 클라이언트가 의도한 결과와 달라진다.
+     */
+    @Transactional(readOnly = true)
+    public ChatMessageListResponse getMessages(Long roomId, Long userId,
+                                               Long before, Long after, Integer size) {
+        chatRoomService.validateParticipant(roomId, userId);
+
+        int limit = normalizeSize(size);
+
+        List<DmMessage> found;
+        if (after != null) {
+            found = chatMessageMapper.selectAfter(roomId, after, limit);   // 이미 오름차순
+        } else if (before != null) {
+            found = reverse(chatMessageMapper.selectBefore(roomId, before, limit));
+        } else {
+            found = reverse(chatMessageMapper.selectLatest(roomId, limit));
+        }
+
+        if (found.isEmpty()) {
+            // 커서 기준으로 더 있는지는 여전히 알려줘야 한다.
+            // 예: 갭 복구에서 새 메시지가 없으면 빈 목록 + has_next=false 로 "따라잡았다"를 표현한다.
+            return ChatMessageListResponse.of(List.of(), false, false);
+        }
+
+        Long oldest = found.get(0).getMessageId();
+        Long newest = found.get(found.size() - 1).getMessageId();
+
+        boolean hasPrevious = chatMessageMapper.existsOlderThan(roomId, oldest);
+        boolean hasNext = chatMessageMapper.existsNewerThan(roomId, newest);
+
+        List<ChatMessageResponse> messages = found.stream()
+                .map(ChatMessageResponse::from)
+                .toList();
+
+        return ChatMessageListResponse.of(messages, hasPrevious, hasNext);
+    }
+
+    /** size 보정. 상한을 두지 않으면 한 번에 수만 건을 요청해 서버를 밀어버릴 수 있다. */
+    private int normalizeSize(Integer size) {
+        if (size == null || size <= 0) {
+            return DEFAULT_SIZE;
+        }
+        return Math.min(size, MAX_SIZE);
+    }
+
+    /** DESC로 읽은 결과를 오래된 순으로 뒤집는다(응답 순서를 하나로 고정하기 위해). */
+    private List<DmMessage> reverse(List<DmMessage> messages) {
+        List<DmMessage> copy = new ArrayList<>(messages);
+        Collections.reverse(copy);
+        return copy;
+    }
+}

@@ -1,8 +1,8 @@
 import { getErrorMessage } from '@/api/errors'
 import Modal from '@/components/Modal'
+import UserAvatar from '@/components/UserAvatar'
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
 import { usePostLikes } from '../hooks'
-import UserAvatar from './UserAvatar'
 
 /** 좋아요 누른 사용자 목록 모달 — 20명씩 무한 스크롤. */
 export default function LikeListModal({

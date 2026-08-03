@@ -1,9 +1,9 @@
 import { getErrorMessage } from '@/api/errors'
 import Modal from '@/components/Modal'
+import UserAvatar from '@/components/UserAvatar'
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
 import { formatRelativeTime } from '../format'
 import { usePostComments } from '../hooks'
-import UserAvatar from './UserAvatar'
 
 /**
  * 댓글 목록 모달 — 최신순 5개씩 무한 스크롤.

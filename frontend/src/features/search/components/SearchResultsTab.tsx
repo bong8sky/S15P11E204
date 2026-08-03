@@ -1,0 +1,112 @@
+import { getErrorMessage } from '@/api/errors'
+import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
+import { useSearchTab } from '../hooks'
+import { PostRow, StackRow, UserRow } from './ResultRows'
+import type { SearchTabResponse, SearchTabType } from '../types'
+
+/** 카테고리 탭 — 해당 카테고리만 커서 무한 스크롤 (limit 20). */
+export default function SearchResultsTab({
+  keyword,
+  type,
+  onResultClick,
+}: {
+  keyword: string
+  type: SearchTabType
+  onResultClick: (clickedId: number) => void
+}) {
+  const {
+    data,
+    isPending,
+    isError,
+    error,
+    refetch,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useSearchTab(keyword, type)
+  const sentinelRef = useIntersectionObserver(fetchNextPage, {
+    enabled: hasNextPage && !isFetchingNextPage,
+  })
+
+  if (isPending) {
+    return (
+      <p className="text-ink-subtle py-16 text-center text-sm">검색 중...</p>
+    )
+  }
+  if (isError) {
+    return (
+      <div className="py-16 text-center">
+        <p className="text-danger text-sm">
+          {getErrorMessage(error, '검색에 실패했습니다.')}
+        </p>
+        <button
+          type="button"
+          onClick={() => refetch()}
+          className="border-line hover:bg-surface-muted mt-3 rounded-lg border px-4 py-2 text-sm"
+        >
+          다시 시도
+        </button>
+      </div>
+    )
+  }
+
+  const pages = data.pages
+  const rows = buildRows(pages, type, onResultClick)
+  if (rows.length === 0) {
+    return (
+      <p className="text-ink-subtle py-16 text-center text-sm">
+        검색 결과가 없어요.
+      </p>
+    )
+  }
+
+  return (
+    <>
+      <ul className="mt-2">{rows}</ul>
+      {/* 무한 스크롤 센티널 — 뷰포트에 들어오면 다음 페이지를 받는다. */}
+      <div ref={sentinelRef} aria-hidden className="h-px" />
+      {isFetchingNextPage && (
+        <p className="text-ink-subtle py-4 text-center text-sm">
+          더 불러오는 중...
+        </p>
+      )}
+    </>
+  )
+}
+
+/**
+ * 탭 타입별로 응답 그룹을 꺼내 행 배열로 만든다.
+ * 타입마다 item 모양이 달라서(유니온) 여기서 한 번만 분기한다.
+ */
+function buildRows(
+  pages: SearchTabResponse[],
+  type: SearchTabType,
+  onResultClick: (clickedId: number) => void,
+) {
+  switch (type) {
+    case 'USER':
+      return pages
+        .flatMap((page) => page.results.users?.items ?? [])
+        .map((user) => (
+          <li key={user.user_id}>
+            <UserRow user={user} onClick={() => onResultClick(user.user_id)} />
+          </li>
+        ))
+    case 'POST':
+      return pages
+        .flatMap((page) => page.results.posts?.items ?? [])
+        .map((post) => (
+          <li key={post.post_id}>
+            <PostRow post={post} onClick={() => onResultClick(post.post_id)} />
+          </li>
+        ))
+    case 'TECH_STACK':
+      return pages
+        .flatMap((page) => page.results.stacks?.items ?? [])
+        .map((item) => (
+          <li key={item.post_id}>
+            <StackRow item={item} onClick={() => onResultClick(item.post_id)} />
+          </li>
+        ))
+  }
+}
