@@ -36,8 +36,11 @@ export async function getChatRooms() {
 }
 
 /**
- * 방의 메시지 조회. cursor 없으면 초기 로드(최신 20개), before만 과거 방향 페이징,
+ * 방의 메시지 조회. cursor 없으면 초기 로드, before만 과거 방향 페이징,
  * after만 갭 복구 — 동시 지정 안 함(타입에서부터 막아둔다).
+ *
+ * size를 명시하지 않으면 백엔드 기본값(50)이 나간다 — 무한 스크롤 페이지 크기
+ * 공통 규칙(채팅 메시지 20)에 맞추려고 항상 20을 같이 보낸다.
  */
 export async function getChatMessages(
   roomId: number,
@@ -45,7 +48,7 @@ export async function getChatMessages(
 ) {
   const { data } = await apiClient.get<ApiResponse<ChatMessageListResponse>>(
     `/api/chat/rooms/${roomId}/messages`,
-    { params: cursor },
+    { params: { ...cursor, size: 20 } },
   )
   return data.data
 }

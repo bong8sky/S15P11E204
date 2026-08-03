@@ -655,8 +655,12 @@ function mockMessagesFor(roomId: number, viewerId: number, partnerId: number) {
   const count = 45 + (roomId % 10)
   return Array.from({ length: count }, (_, i) => ({
     message_id: roomId * 1000 + i,
+    room_id: roomId,
     sender_id: i % 2 === 0 ? partnerId : viewerId,
+    message_type: 'TEXT' as const,
     content: MOCK_MESSAGE_TEMPLATES[(roomId + i) % MOCK_MESSAGE_TEMPLATES.length],
+    client_message_id: null,
+    is_deleted: false,
     // 5분 간격, 오름차순(과거 → 최신)이 되도록 뒤로 갈수록(= i가 클수록) 최근 시각.
     sent_at: new Date(Date.now() - (count - i) * 5 * 60_000).toISOString(),
   }))
@@ -853,26 +857,40 @@ export const handlers = [
     mockReadRooms.add(readKeyOf(viewerId, roomId))
     saveReadRooms()
 
+    // 실제 백엔드(ChatMessageListResponse)는 size 미지정 시 50건 기본이지만, 프론트가
+    // 항상 size=20을 보내므로(api.ts) 여기서도 20으로 고정해 실제 동작과 맞춘다.
     let page: typeof allMessages
-    let hasMore: boolean
+    let hasPrevious: boolean
+    let hasNext: boolean
     if (beforeParam) {
       const idx = allMessages.findIndex((m) => m.message_id === Number(beforeParam))
       const upto = idx === -1 ? allMessages.length : idx
       const start = Math.max(0, upto - 20)
       page = allMessages.slice(start, upto)
-      hasMore = start > 0
+      hasPrevious = start > 0
+      hasNext = true
     } else if (afterParam) {
       page = allMessages.filter((m) => m.message_id > Number(afterParam))
-      hasMore = false
+      hasPrevious = true
+      hasNext = false
     } else {
       page = allMessages.slice(-20)
-      hasMore = allMessages.length > 20
+      hasPrevious = allMessages.length > 20
+      hasNext = false
     }
 
     return HttpResponse.json({
       status: 'SUCCESS',
       message: '요청이 처리되었습니다.',
-      data: { messages: page, has_more: hasMore },
+      data: {
+        messages: page,
+        page_info: {
+          has_previous: hasPrevious,
+          has_next: hasNext,
+          oldest_message_id: page[0]?.message_id ?? null,
+          newest_message_id: page[page.length - 1]?.message_id ?? null,
+        },
+      },
     })
   }),
 

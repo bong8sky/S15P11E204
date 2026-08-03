@@ -11,7 +11,7 @@ import type {
   ChatMessage,
   ChatMessageListResponse,
   PendingChatMessage,
-  RoomTopicFrame,
+  RoomTopicMessageFrame,
 } from './types'
 import { useSubscription } from '@/socket/useSubscription'
 import { publishStomp, useStompConnectionStatus } from '@/socket/stompClient'
@@ -100,9 +100,11 @@ export function useChatMessages(roomId: number) {
     queryFn: ({ pageParam }) =>
       getChatMessages(roomId, pageParam !== undefined ? { before: pageParam } : undefined),
     initialPageParam: undefined as number | undefined,
-    getNextPageParam: () => undefined, // 최신 방향으로는 더 안 감 — 초기 로드가 이미 최신 20개
+    getNextPageParam: () => undefined, // 최신 방향으로는 더 안 감 — 초기 로드가 이미 최신 페이지
     getPreviousPageParam: (firstPage) =>
-      firstPage.has_more ? firstPage.messages[0]?.message_id : undefined,
+      firstPage.page_info.has_previous
+        ? (firstPage.page_info.oldest_message_id ?? undefined)
+        : undefined,
   })
 
   useEffect(() => {
@@ -140,7 +142,10 @@ export function useChatMessages(roomId: number) {
 export function useChatRoomLive(roomId: number) {
   const queryClient = useQueryClient()
   const myUserId = useAuthStore((state) => state.userId)
-  const [partnerLastReadMessageId, setPartnerLastReadMessageId] = useState<number | null>(null)
+  // 읽음 이벤트를 실제로 밀어주는 백엔드 핸들러가 아직 없어(handleFrame 주석 참고)
+  // 이 값을 채울 방법이 없다 — 항상 null이라 "읽음" 표시는 지금 절대 안 뜬다.
+  // 백엔드가 붙으면 그때 setter를 다시 추가할 것.
+  const [partnerLastReadMessageId] = useState<number | null>(null)
   const [pendingMessages, setPendingMessages] = useState<PendingChatMessage[]>([])
   // clientMessageId -> 에코 타임아웃 타이머. 에코 도착·재전송·삭제 시 정리한다.
   const timeoutsRef = useRef(new Map<string, ReturnType<typeof setTimeout>>())
@@ -157,36 +162,30 @@ export function useChatRoomLive(roomId: number) {
 
   const handleFrame = useCallback(
     (payload: unknown) => {
-      const frame = payload as RoomTopicFrame
+      // 백엔드가 실제로 뿌리는 프레임엔 type 판별 필드가 없다(RoomTopicMessageFrame
+      // 주석 참고) — 이 topic에 오는 건 항상 새 메시지 하나. 읽음 이벤트는 백엔드에
+      // 아직 핸들러가 없어 여기로 오지 않는다(partnerLastReadMessageId는 그래서 아직
+      // 항상 null — "읽음" 표시가 안 뜨는 게 정상이다).
+      const frame = payload as RoomTopicMessageFrame
 
-      if (frame.type === 'MESSAGE') {
-        if (frame.client_message_id) {
-          clearPendingTimeout(frame.client_message_id)
-          setPendingMessages((prev) =>
-            prev.filter((m) => m.client_message_id !== frame.client_message_id),
-          )
-        }
-        appendMessagesToCache(queryClient, roomId, [
-          {
-            message_id: frame.message_id,
-            sender_id: frame.sender_id,
-            content: frame.content,
-            sent_at: frame.sent_at,
-          },
-        ])
-        // 대화 목록의 마지막 메시지 미리보기·안읽음 수도 갱신 대상이라 같이 무효화한다.
-        queryClient.invalidateQueries({ queryKey: ['chat', 'rooms'] })
+      if (frame.client_message_id) {
+        clearPendingTimeout(frame.client_message_id)
+        setPendingMessages((prev) =>
+          prev.filter((m) => m.client_message_id !== frame.client_message_id),
+        )
+      }
+      appendMessagesToCache(queryClient, roomId, [frame])
+      // 대화 목록의 마지막 메시지 미리보기·안읽음 수도 갱신 대상이라 같이 무효화한다.
+      queryClient.invalidateQueries({ queryKey: ['chat', 'rooms'] })
 
-        // 상대가 보낸 메시지를 지금 방을 보고 있는 중에 실시간으로 받았다 = 바로 읽음.
-        // 내가 보낸 메시지(에코)는 스스로 읽음 처리할 필요가 없으니 대상에서 뺀다.
-        // 멱등이라(명세) 실패해도 재시도 로직 없이 그냥 다음 메시지 때 또 시도되면 그만이다.
-        if (frame.sender_id !== myUserId) {
-          publishStomp(`/app/chat/rooms/${roomId}/read`, {
-            last_read_message_id: frame.message_id,
-          })
-        }
-      } else if (frame.type === 'READ') {
-        setPartnerLastReadMessageId(frame.last_read_message_id)
+      // 상대가 보낸 메시지를 지금 방을 보고 있는 중에 실시간으로 받았다 = 바로 읽음.
+      // 내가 보낸 메시지(에코)는 스스로 읽음 처리할 필요가 없으니 대상에서 뺀다.
+      // ⚠️ 백엔드에 이 destination의 핸들러가 아직 없어(위 주석 참고) 지금은 보내도
+      // 아무 효과가 없다 — 핸들러가 붙으면 바로 동작하도록 미리 남겨둔다.
+      if (frame.sender_id !== myUserId) {
+        publishStomp(`/app/chat/rooms/${roomId}/read`, {
+          last_read_message_id: frame.message_id,
+        })
       }
     },
     [queryClient, roomId, clearPendingTimeout, myUserId],
