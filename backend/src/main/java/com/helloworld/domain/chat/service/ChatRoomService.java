@@ -49,6 +49,20 @@ public class ChatRoomService {
                 : createGroupRoom(myUserId, targetIds);
     }
 
+    /**
+     * 방의 참여자인지 확인하고, 아니면 예외를 던진다.
+     *
+     * WebSocket에서 방 topic을 구독하거나 메시지를 발행할 때 쓴다.
+     * 이 검사가 없으면 로그인한 사용자가 아무 room_id나 넣어 남의 대화를 엿보거나 끼어들 수 있다.
+     * (구독 주소는 클라이언트가 정하는 값이라 신뢰할 수 없다)
+     */
+    @Transactional(readOnly = true)
+    public void validateParticipant(Long roomId, Long userId) {
+        if (!chatRoomMapper.existsMember(roomId, userId)) {
+            throw new BusinessException(ErrorCode.CHAT_NOT_PARTICIPANT);
+        }
+    }
+
     /** 상대 id 목록 정리: null·중복 제거 + 자기 자신 포함 여부 검증 */
     private List<Long> normalizeTargets(Long myUserId, List<Long> rawTargetIds) {
         List<Long> targetIds = rawTargetIds.stream()
