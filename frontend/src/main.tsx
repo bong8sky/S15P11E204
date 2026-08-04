@@ -8,9 +8,14 @@ import { bootstrapAuth } from '@/api/client'
 import { router } from '@/router'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { useBadgeStore } from '@/stores/useBadgeStore'
-import { connectStomp, disconnectStomp, onPersonalMessage } from '@/socket/stompClient'
+import {
+  connectStomp,
+  disconnectStomp,
+  onPersonalMessage,
+  onStompStatusChange,
+} from '@/socket/stompClient'
 import { getChatUnreadCount } from '@/features/chat/api'
-import { handleChatRoomUpdateEvent } from '@/features/chat/hooks'
+import { handleChatRoomUpdateEvent, resyncDmBadge } from '@/features/chat/hooks'
 import './index.css'
 
 /**
@@ -57,6 +62,16 @@ const queryClient = new QueryClient({
  */
 onPersonalMessage((payload) => {
   handleChatRoomUpdateEvent(queryClient, payload, useAuthStore.getState().userId)
+})
+
+/**
+ * 연결(최초·재연결 모두) 성공 시 DM 뱃지·대화 목록을 서버 값으로 재동기화한다.
+ * 뱃지는 개인 큐 push로 +1씩 올리는 러닝 카운터인데, 연결이 끊겨 있던 동안의 push는
+ * 재전송되지 않으므로(개인 큐 특성 — 미접속자에게는 그냥 버려짐) 붙을 때마다 스냅샷으로
+ * 유실분을 흡수한다. 위 로그인 경계의 seed와 겹칠 수 있지만 같은 값을 맞추는 것뿐이라 무해하다.
+ */
+onStompStatusChange((status) => {
+  if (status === 'connected') resyncDmBadge(queryClient)
 })
 
 /**
