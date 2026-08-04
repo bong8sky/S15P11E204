@@ -82,18 +82,12 @@
         WHERE post_id = #{postId}
     </select>
 
-    <!-- like_count 캐시 +1 (Redis 정본 → RDB 비동기 반영) -->
-    <update id="increaseLikeCount">
-        UPDATE posts
-        SET like_count = like_count + 1
-        WHERE post_id = #{postId}
-    </update>
-
-    <!-- like_count 캐시 -1 (0 미만 방지) -->
-    <update id="decreaseLikeCount">
-        UPDATE posts
-        SET like_count = GREATEST(like_count - 1, 0)
-        WHERE post_id = #{postId}
-    </update>
+    <!--
+      like_count 갱신 쿼리를 두지 않는다(팔로우와 같은 구조).
+      좋아요 반영이 부모 posts 행을 UPDATE하면 post_likes의 FK 검사가 잡는 S 락과
+      맞물려 데드락이 났고(동시 10건에서 8건 유실), +1/-1은 SQS 중복 전달에 멱등하지도 않았다.
+      카운트는 정본인 Redis에서 세고, 목록 조회는 실제 post_likes 행 수로 계산한다.
+      자세한 배경은 PostLikeRdbSyncer 자바독 참고.
+    -->
 
 </mapper>
