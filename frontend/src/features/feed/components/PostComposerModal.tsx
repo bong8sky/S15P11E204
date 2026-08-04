@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getErrorMessage } from '@/api/errors'
+import { IMAGE_ACCEPT, validateImageFile } from '@/api/files'
 import Modal from '@/components/Modal'
 import { useAnalyzeProject, useSubmitPost } from '../hooks'
 import type { UploadTarget } from '../hooks'
@@ -15,7 +16,8 @@ import type { GithubRepo, PostType } from '../types'
  * PROJECT는 GitHub 저장소를 선택하면 분석 API가 기술 스택 태그와 본문(README)을
  * 자동으로 채운다 (사용자가 수정한 값이 그대로 저장됨 — 명세 확정). 이미지는 파일 선택 후
  * 게시 확정 시에만 업로드한다 (시퀀스의 Orphan File 방지 흐름).
- * 저장소 목록·분석·업로드 API는 백엔드 미구현이라 msw 목으로 동작한다.
+ * 업로드(POST /api/files)는 실제 백엔드가 붙었다(feature/be-file-upload → MinIO).
+ * 저장소 목록·분석 API는 아직 백엔드 미구현이라 msw 목으로 동작한다.
  * 수정(PATCH /api/posts/{post_id})도 백엔드 미구현이라 지금은 작성 전용이다.
  * AI 요약은 이 화면이 아니라 게시글 상세에서 동작한다 (2026-07-27 확정).
  */
@@ -171,6 +173,14 @@ export default function PostComposerModal({ onClose }: { onClose: () => void }) 
     const file = e.target.files?.[0]
     e.target.value = '' // 같은 파일을 다시 골라도 change가 나가게 리셋
     if (!file) return
+    // 서버 제약(5MB·jpg/png/webp/gif)을 고르는 즉시 확인한다 — 게시 버튼을 누른 뒤
+    // 업로드 단계에서 실패하면 작성하던 흐름이 통째로 끊긴다.
+    const invalidReason = validateImageFile(file)
+    if (invalidReason) {
+      setErrorMessage(invalidReason)
+      return
+    }
+    setErrorMessage('')
     if (thumbnail) URL.revokeObjectURL(thumbnail.previewUrl)
     setThumbnail(pickImage(file))
   }
@@ -187,7 +197,17 @@ export default function PostComposerModal({ onClose }: { onClose: () => void }) 
     const files = Array.from(e.target.files ?? [])
     e.target.value = ''
     if (files.length === 0) return
-    setImages((prev) => [...prev, ...files.map(pickImage)])
+    // 여러 장을 한 번에 고를 수 있어, 문제 있는 것만 빼고 나머지는 받아준다
+    // (한 장 때문에 전부 다시 고르게 하지 않는다).
+    const rejected = files.filter((file) => validateImageFile(file) !== null)
+    const accepted = files.filter((file) => validateImageFile(file) === null)
+    setErrorMessage(
+      rejected.length > 0
+        ? `${rejected.length}장은 제외했어요 — 이미지 5MB 이하(jpg, png, webp, gif)만 올릴 수 있어요.`
+        : '',
+    )
+    if (accepted.length === 0) return
+    setImages((prev) => [...prev, ...accepted.map(pickImage)])
   }
 
   function removeImage(index: number) {
@@ -391,7 +411,7 @@ export default function PostComposerModal({ onClose }: { onClose: () => void }) 
                   {/* display:none(hidden)은 포커스 순서에서 빠진다 — sr-only로 숨겨 키보드 접근을 유지한다. */}
                   <input
                     type="file"
-                    accept="image/*"
+                    accept={IMAGE_ACCEPT}
                     onChange={handleThumbnailChange}
                     className="sr-only"
                   />
@@ -430,7 +450,7 @@ export default function PostComposerModal({ onClose }: { onClose: () => void }) 
               {/* display:none(hidden)은 포커스 순서에서 빠진다 — sr-only로 숨겨 키보드 접근을 유지한다. */}
               <input
                 type="file"
-                accept="image/*"
+                accept={IMAGE_ACCEPT}
                 multiple
                 onChange={handleImagesChange}
                 className="sr-only"

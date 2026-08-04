@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import axios from 'axios'
-import { uploadFile } from '@/api/files'
+import { IMAGE_ACCEPT, uploadFile, validateImageFile } from '@/api/files'
 import { useCreateProfile, useUserProfile } from '../hooks'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { getErrorMessage } from '@/api/errors'
@@ -72,6 +72,15 @@ function ProfileSettingsForm() {
 
   function handleImageChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0] ?? null
+    // 서버가 거절할 파일은 고르는 즉시 알려준다 — 저장 버튼을 누르고 업로드까지 간 뒤에
+    // 실패하면 원인이 이미지였다는 걸 알기 어렵다.
+    const invalidReason = file ? validateImageFile(file) : null
+    if (invalidReason) {
+      setErrorMessage(invalidReason)
+      e.target.value = '' // 같은 파일을 고쳐서 다시 고를 수 있게 비운다
+      return
+    }
+    setErrorMessage('')
     setImageFile(file)
     setNewImagePreviewUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev)
@@ -152,7 +161,7 @@ function ProfileSettingsForm() {
         <input
           id="profileImage"
           type="file"
-          accept="image/*"
+          accept={IMAGE_ACCEPT}
           onChange={handleImageChange}
           className="hidden"
         />
