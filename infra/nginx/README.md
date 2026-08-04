@@ -118,7 +118,7 @@ curl -s -o /dev/null -w "%{http_code}\n" https://i15e204.p.ssafy.io/files/no-suc
 
 | 날짜 | 내용 |
 | --- | --- |
-| 2026-08-04 | `/files/` location(MinIO 프록시) + `/api/`에 `client_max_body_size 6m` 추가 (파일 업로드). **아직 서버 미적용** |
+| 2026-08-04 | `/files/` location(MinIO 프록시) + `/api/`에 `client_max_body_size 6m` 추가 (파일 업로드). **적용 완료.** 백업: 서버 `~/i15e204.nginx.bak.20260804142622`. 확인: `/` 200 · `/api/tags` 401 · `/ws` **101**(채팅 회귀 없음) · `/files/no-such-file.png` **404**(502 아님 = MinIO 도달) · `/files/` 404(목록 차단) |
 | 2026-08-03 | `/ws` location + `websocket-upgrade.conf` 추가 (채팅 WebSocket). 백업: 서버 `~/i15e204.nginx.bak.20260803005841` |
 | 그 이전 | HTTPS(Certbot), `/` 프론트 프록시, `/api/` 백엔드 프록시 — 이 레포에 기록되기 전에 설정됨 |
 

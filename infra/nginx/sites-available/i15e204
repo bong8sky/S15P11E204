@@ -28,8 +28,9 @@ server {
         proxy_set_header Host $host;
 
         # 이미지는 바뀌지 않는다(키가 uuid라 같은 URL이 다른 내용이 될 수 없다).
-        # 브라우저·중간 캐시가 오래 들고 있어도 안전하다.
-        proxy_cache_valid 200 30d;
+        # 브라우저가 오래 들고 있어도 안전하다.
+        # (nginx 자체 캐시는 쓰지 않는다 — proxy_cache_path 없이 proxy_cache_valid만 두면
+        #  아무 일도 하지 않는 죽은 설정이 되어 "캐시하고 있다"는 착각만 남는다)
         add_header Cache-Control "public, max-age=2592000, immutable";
 
         # MinIO의 XML 오류 응답을 그대로 보여줄 필요가 없다
