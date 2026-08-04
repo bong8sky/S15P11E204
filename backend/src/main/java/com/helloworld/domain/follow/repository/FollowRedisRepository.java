@@ -167,7 +167,12 @@ public class FollowRedisRepository {
         List<Long> ids = new ArrayList<>();
         if (members != null) {
             for (String member : members) {
-                ids.add(Long.parseLong(member));
+                try {
+                    ids.add(Long.parseLong(member));
+                } catch (NumberFormatException e) {
+                    // 비정상 멤버 하나가 피드 조회 전체를 500으로 죽이지 않도록 격리(scanAllFollowing과 동일 정책).
+                    log.warn("[feed] user:following:{}의 비정상 멤버 건너뜀: {}", userId, member);
+                }
             }
         }
         return ids;
