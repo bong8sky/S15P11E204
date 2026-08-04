@@ -15,34 +15,70 @@ export interface CreateChatRoomResponse {
 }
 
 /**
- * GET /api/chat/rooms 의 data. 화면 진입 시 1회 스냅샷 — 실시간 갱신(새 메시지·뱃지)은
- * 이 API가 아니라 개인 큐 push 몫(아직 미구현).
+ * GET /api/chat/rooms 의 data.
+ * 실제 백엔드(be-chat-read, ChatRoomController/ChatRoomListResponse)로 확인 완료한
+ * 진짜 계약 — keyword(참여자 이름 검색) + 커서 페이징이 이번에 추가됐다.
  *
- * 실제 명세엔 페이지네이션이 없다 — cursor/size 없이 전체를 한 번에 준다. DM 방
- * 개수는 피드처럼 무한히 쌓이지 않는다고 보고 뺀 것으로 보여, 무한 스크롤 없이
- * 그대로 따른다. 다른 명세들과 같은 이유(ApiResponse+snake_case)로 컨벤션에 맞췄다.
+ * 커서가 두 값인 이유: 정렬 키가 (마지막 메시지 id, room_id)라서다. 마지막 메시지
+ * id만으로는 값이 같은 방들(특히 메시지가 아직 없어 0으로 묶이는 방들)에서 경계가
+ * 모호해 누락·중복이 생긴다. page_info의 두 값을 다음 요청에 그대로 넣는다.
+ *
+ * ⚠️ 쿼리 파라미터는 JSON 바디가 아니라서 Jackson 전역 snake_case 설정이 안 타고 Spring
+ * @RequestParam 이름 그대로 나간다 — keyword/size는 원래 한 단어라 상관없지만, 커서
+ * 두 개(before_last_message_id/before_room_id)는 백엔드가 @RequestParam(name=...)로
+ * snake_case를 명시 고정해뒀다(fix(chat) 커밋). 이름을 안 맞추면 스프링이 조용히
+ * 무시하고 커서 없는 1페이지만 반복해서 내려준다 — api.ts의 getChatRooms 참고.
  */
-export interface ChatRoomParticipant {
+export interface ChatRoomCounterpart {
   user_id: number
   nickname: string | null
   profile_image_url: string | null
+  /**
+   * 이 사람이 현재까지 읽은 마지막 메시지 id (feature/be-chat-counterpart-read로 추가).
+   * 실제 백엔드로 확인 완료 — 아직 하나도 안 읽었으면 이 필드 자체가 응답에서 빠진다
+   * (전역 non_null 설정) — null이 아니라 undefined로 다뤄야 한다.
+   */
+  last_read_message_id?: number
 }
 
 export interface ChatRoomLastMessage {
+  message_id: number
+  sender_id: number
+  /** 삭제된 메시지면 서버가 이미 대체 문구로 치환해서 내려준다(목록에서도 원문 안 보임). */
   content: string
+  is_deleted: boolean
   sent_at: string
 }
 
 export interface ChatRoomSummary {
   room_id: number
-  /** 나를 제외한 참여자 목록. 1:1이면 원소 1개. */
-  participants: ChatRoomParticipant[]
-  last_message: ChatRoomLastMessage
+  room_type: 'DIRECT' | 'GROUP'
+  /** 그룹방 이름. DIRECT면 null — 프론트가 상대 닉네임을 대신 방 제목처럼 쓴다. */
+  title: string | null
+  /** 나를 제외한 참여자. DIRECT면 1명. */
+  counterparts: ChatRoomCounterpart[]
+  /** 아직 메시지가 없는 방이면 null. */
+  last_message: ChatRoomLastMessage | null
   unread_count: number
+  last_read_message_id: number | null
+}
+
+export interface ChatRoomListPageInfo {
+  has_next: boolean
+  /** 다음 요청의 beforeLastMessageId 쿼리 파라미터로 그대로 쓴다. */
+  next_cursor_last_message_id: number | null
+  /** 다음 요청의 beforeRoomId 쿼리 파라미터로 그대로 쓴다. */
+  next_cursor_room_id: number | null
 }
 
 export interface ChatRoomListResponse {
   rooms: ChatRoomSummary[]
+  page_info: ChatRoomListPageInfo
+}
+
+/** GET /api/chat/rooms/unread-count 의 data — 헤더·사이드바 뱃지용 전체 합계. */
+export interface ChatUnreadCountResponse {
+  unread_count: number
 }
 
 /**
@@ -87,19 +123,63 @@ export interface ChatMessageListResponse {
 }
 
 /**
- * STOMP SUBSCRIBE /topic/chat/rooms/{room_id} 수신 프레임.
+ * STOMP SUBSCRIBE /topic/chat/rooms/{room_id} 수신 프레임 (새 메시지).
  *
  * 실제 백엔드(ChatStompController)로 확인 완료 — 처음 설계 때 가정했던
  * `{ type: 'MESSAGE' | 'READ', ... }` 판별 유니언은 실제와 다르다. 서버는 REST 조회와
  * 완전히 같은 ChatMessageResponse(=ChatMessage) 객체를 그대로 방 topic에 뿌린다 —
- * type 필드 자체가 없다. 그래서 지금은 이 topic에 오는 프레임 = 항상 새 메시지 하나다.
- *
- * ⚠️ 읽음 이벤트(SEND /app/chat/rooms/{room_id}/read)는 백엔드에 아직 핸들러가 없다
- * (ChatStompController엔 send 매핑만 있음). 이 topic으로 읽음 이벤트가 오게 될지,
- * 온다면 어떤 필드로 메시지와 구분할지 아직 정해진 바가 없다 — 백엔드가 붙이면
- * features/chat/hooks.ts의 handleFrame을 다시 확인할 것.
+ * type 필드 자체가 없다. 읽음·삭제 이벤트는 이 topic이 아니라 별도 topic
+ * (RoomReadEventFrame·RoomDeletedEventFrame 참고)으로 분리돼 있어, 이 topic에
+ * 오는 프레임은 항상 새 메시지 하나로 취급해도 된다(백엔드 be-chat-read MR로 확정).
  */
 export type RoomTopicMessageFrame = ChatMessage
+
+/**
+ * STOMP SUBSCRIBE /topic/chat/rooms/{room_id}/read 수신 프레임 (읽음 이벤트).
+ * 메시지 topic과 주소를 분리한 이유: 방 topic 프레임엔 type 판별 필드가 없어서,
+ * 같은 주소로 보내면 프론트가 읽음 이벤트를 새 메시지로 착각해 대화창에 추가하게 된다.
+ */
+export interface RoomReadEventFrame {
+  room_id: number
+  user_id: number
+  last_read_message_id: number
+  read_at: string
+}
+
+/**
+ * STOMP SUBSCRIBE /topic/chat/rooms/{room_id}/deleted 수신 프레임 (삭제 이벤트).
+ * content는 서버가 이미 "삭제된 메시지입니다." 등으로 치환해서 내려준다 — 프론트가
+ * 대체 문구를 직접 하드코딩하지 않는다(그러면 실시간 표시와 과거 조회 표시가 어긋난다).
+ */
+export interface RoomDeletedEventFrame {
+  room_id: number
+  message_id: number
+  content: string
+  is_deleted: boolean
+  deleted_at: string
+}
+
+/**
+ * 개인 큐(/user/queue/updates) 수신 프레임 — 실제 백엔드(feature/be-chat-personal-queue,
+ * ChatRoomUpdateEvent)로 확인 완료. 방 topic은 그 방을 열어둔 사람만 받으므로, 다른
+ * 화면에 있는 사람에게 "새 메시지 왔다"를 알려주는 용도(대화 목록 미리보기·뱃지 갱신).
+ *
+ * - type: 이 큐를 채팅·알림이 같이 쓰도록 되어 있어(개인 큐 하나 공용) 판별용으로 있다.
+ *   지금은 CHAT_MESSAGE만 온다 — 다른 값이 오면 무시해야 한다(알림 기능이 나중에 붙임).
+ * - unread_count: 이 이벤트를 받는 사람 기준, **이 방 하나의** 안읽음 수(절대값, 증가분
+ *   아님). 다만 프론트는 이 값을 로그인 시점 seed와 합산할 방법이 없어(방별 초기 분포를
+ *   모름) 실제로는 안 쓰고 "새 메시지 도착" 신호로만 쓴다 — 자세한 이유는
+ *   main.tsx의 등록 코드 주석 참고.
+ * - message.sender_id로 "내가 보낸 메시지의 에코"인지 구분한다 — 보낸 사람도 이 큐를
+ *   받지만(여러 기기 목록 동기화 목적) 자기 메시지는 자기 안읽음에 안 잡힌다.
+ */
+export interface ChatRoomUpdateEvent {
+  /** 지금은 항상 "CHAT_MESSAGE" — 다른 값(향후 알림)이 오면 무시해야 한다. */
+  type: string
+  room_id: number
+  unread_count: number
+  message: ChatMessage
+}
 
 /**
  * STOMP SEND /app/chat/rooms/{room_id}/messages 발행 payload.

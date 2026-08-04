@@ -28,12 +28,16 @@ export function useSubscription(
     if (!client) return
 
     const subscription = client.subscribe(destination, (message) => {
+      let payload: unknown
       try {
-        const payload: unknown = JSON.parse(message.body)
-        onMessageRef.current(payload)
+        payload = JSON.parse(message.body)
       } catch {
-        // 파싱 안 되는 프레임은 무시.
+        // 파싱 안 되는 프레임만 무시. 핸들러 자체의 에러는 여기서 삼키지 않는다 —
+        // 삼키면 "화면이 새로고침 전까지 안 갱신된다" 같은 버그가 콘솔에 아무 흔적도
+        // 안 남기고 조용히 묻혀서 원인을 못 찾는다.
+        return
       }
+      onMessageRef.current(payload)
     })
 
     return () => subscription.unsubscribe()
