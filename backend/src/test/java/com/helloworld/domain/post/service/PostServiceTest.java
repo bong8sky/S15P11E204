@@ -7,8 +7,11 @@ import com.helloworld.domain.post.dto.response.FeedItemResponse;
 import com.helloworld.domain.post.dto.response.FeedListResponse;
 import com.helloworld.domain.post.dto.response.PostAuthorResponse;
 import com.helloworld.domain.post.dto.response.PostDetailResponse;
+import com.helloworld.domain.post.dto.response.UserPostResponse;
 import com.helloworld.domain.post.entity.PostMedia;
 import com.helloworld.domain.post.mapper.PostMapper;
+import com.helloworld.domain.user.service.UserService;
+import com.helloworld.global.common.CursorResponse;
 import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
 import org.junit.jupiter.api.DisplayName;
@@ -25,6 +28,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -49,6 +53,9 @@ class PostServiceTest {
 
     @Mock
     private PostLikeQueryService postLikeQueryService;
+
+    @Mock
+    private UserService userService;
 
     @InjectMocks
     private PostService postService;
@@ -178,7 +185,68 @@ class PostServiceTest {
         verify(postMapper).increaseViewCount(100L);
     }
 
+    private static final Long TARGET = 9L;
+
+    @Test
+    @DisplayName("유저 그리드: 타인 프로필은 공개글만(onlyPublic=true)으로 조회한다")
+    void userPostsOthersPublicOnly() {
+        given(postMapper.selectUserPosts(TARGET, true, null, 16))
+                .willReturn(new ArrayList<>(List.of(userPost(30L), userPost(29L))));
+
+        CursorResponse<UserPostResponse> res = postService.getUserPosts(ME, TARGET, null, 15);
+
+        assertThat(res.getItems()).hasSize(2);
+        assertThat(res.isHasNext()).isFalse();
+        assertThat(res.getNextCursor()).isNull();
+        verify(userService).getUser(TARGET);
+    }
+
+    @Test
+    @DisplayName("유저 그리드: 본인 프로필은 비공개 포함(onlyPublic=false)으로 조회한다")
+    void userPostsOwnerIncludesPrivate() {
+        given(postMapper.selectUserPosts(ME, false, null, 16))
+                .willReturn(new ArrayList<>(List.of(userPost(5L))));
+
+        CursorResponse<UserPostResponse> res = postService.getUserPosts(ME, ME, null, 15);
+
+        assertThat(res.getItems()).hasSize(1);
+        verify(postMapper).selectUserPosts(ME, false, null, 16);
+    }
+
+    @Test
+    @DisplayName("유저 그리드: size+1개가 오면 has_next=true, 마지막을 잘라 next_cursor를 채운다")
+    void userPostsHasNext() {
+        given(postMapper.selectUserPosts(TARGET, true, null, 3))
+                .willReturn(new ArrayList<>(List.of(userPost(30L), userPost(29L), userPost(28L))));
+
+        CursorResponse<UserPostResponse> res = postService.getUserPosts(ME, TARGET, null, 2);
+
+        assertThat(res.getItems()).extracting(UserPostResponse::getPostId).containsExactly(30L, 29L);
+        assertThat(res.isHasNext()).isTrue();
+        assertThat(res.getNextCursor()).isEqualTo(29L);
+    }
+
+    @Test
+    @DisplayName("유저 그리드: 없는 유저면 USER_NOT_FOUND, 조회는 하지 않는다")
+    void userPostsUserNotFound() {
+        given(userService.getUser(TARGET))
+                .willThrow(new BusinessException(ErrorCode.USER_NOT_FOUND));
+
+        assertThatThrownBy(() -> postService.getUserPosts(ME, TARGET, null, 15))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.USER_NOT_FOUND);
+
+        verify(postMapper, never()).selectUserPosts(any(), anyBoolean(), any(), anyInt());
+    }
+
     /* ===================== 픽스처 ===================== */
+
+    private UserPostResponse userPost(long postId) {
+        UserPostResponse item = new UserPostResponse();
+        item.setPostId(postId);
+        return item;
+    }
 
     private PostDetailResponse detail(long postId, long authorId, boolean isPublic, int viewCount) {
         PostAuthorResponse author = new PostAuthorResponse();

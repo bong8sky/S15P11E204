@@ -204,6 +204,24 @@
         UPDATE posts SET view_count = view_count + 1 WHERE post_id = #{postId}
     </update>
 
+    <!--
+      유저 프로필 그리드: 특정 유저 글의 썸네일만 최신순(post_id DESC) 커서 조회.
+      onlyPublic=true(타인)면 공개글만, false(본인)면 비공개 포함. resultType 직매핑(snake→camel).
+    -->
+    <select id="selectUserPosts" resultType="com.helloworld.domain.post.dto.response.UserPostResponse">
+        SELECT post_id, thumbnail_url, post_type
+        FROM posts
+        WHERE user_id = #{userId}
+        <if test="onlyPublic">
+            AND is_public = TRUE
+        </if>
+        <if test="cursor != null">
+            AND post_id &lt; #{cursor}
+        </if>
+        ORDER BY post_id DESC
+        LIMIT #{limit}
+    </select>
+
     <!-- 게시물 단건 조회 -->
     <select id="selectById" resultType="com.helloworld.domain.post.entity.Post">
         SELECT

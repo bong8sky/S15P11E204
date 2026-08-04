@@ -9,9 +9,12 @@ import com.helloworld.domain.post.dto.response.FeedListResponse;
 import com.helloworld.domain.post.dto.response.PageInfoResponse;
 import com.helloworld.domain.post.dto.response.PostCreateResponse;
 import com.helloworld.domain.post.dto.response.PostDetailResponse;
+import com.helloworld.domain.post.dto.response.UserPostResponse;
 import com.helloworld.domain.post.entity.Post;
 import com.helloworld.domain.post.entity.PostMedia;
 import com.helloworld.domain.post.mapper.PostMapper;
+import com.helloworld.domain.user.service.UserService;
+import com.helloworld.global.common.CursorResponse;
 import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -44,6 +47,7 @@ public class PostService {
     private final PostMapper postMapper;
     private final FollowService followService;              // 팔로잉 user_id 목록 (Redis 정본, 피드 기준)
     private final PostLikeQueryService postLikeQueryService; // 좋아요 배치 읽기 (Redis 정본)
+    private final UserService userService;                  // 대상 유저 존재 확인 (그리드 조회 시 USER_NOT_FOUND)
 
     /**
      * 메인 피드 조회 (팔로잉 기반 Pull, post_id 내림차순 커서).
@@ -115,6 +119,24 @@ public class PostService {
                 followService.isFollowing(loginUserId, detail.getAuthor().getUserId()));
 
         return detail;
+    }
+
+    /**
+     * 유저 프로필 그리드 조회 (특정 유저 글의 썸네일만, post_id 내림차순 커서).
+     * 본인 프로필이면 비공개 글까지, 타인 프로필이면 공개 글만 보인다.
+     *
+     * @param viewerId     로그인 사용자 id (인증 필수, 본인/타인 판별용)
+     * @param targetUserId 그리드 주인 user_id (path)
+     * @param cursor       직전 페이지 마지막 post_id (첫 페이지는 null)
+     * @param size         페이지 크기 (컨트롤러에서 clamp)
+     */
+    @Transactional(readOnly = true)
+    public CursorResponse<UserPostResponse> getUserPosts(Long viewerId, Long targetUserId, Long cursor, int size) {
+        userService.getUser(targetUserId); // 없는 유저면 USER_NOT_FOUND
+
+        boolean onlyPublic = !targetUserId.equals(viewerId); // 본인이면 비공개 포함
+        List<UserPostResponse> fetched = postMapper.selectUserPosts(targetUserId, onlyPublic, cursor, size + 1);
+        return CursorResponse.of(fetched, size, UserPostResponse::getPostId);
     }
 
     /** 피드 항목에 이미지(post_medias)와 좋아요(Redis 정본)를 배치로 채운다. */

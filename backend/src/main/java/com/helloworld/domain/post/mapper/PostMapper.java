@@ -2,6 +2,7 @@ package com.helloworld.domain.post.mapper;
 
 import com.helloworld.domain.post.dto.response.FeedItemResponse;
 import com.helloworld.domain.post.dto.response.PostDetailResponse;
+import com.helloworld.domain.post.dto.response.UserPostResponse;
 import com.helloworld.domain.post.entity.Post;
 import com.helloworld.domain.post.entity.PostMedia;
 import org.apache.ibatis.annotations.Mapper;
@@ -79,4 +80,18 @@ public interface PostMapper {
 
     /** 조회수 1 증가. */
     int increaseViewCount(@Param("postId") Long postId);
+
+    /**
+     * 유저 프로필 그리드: 특정 유저의 게시물을 썸네일 3필드만 post_id 내림차순 커서로 조회.
+     * 본인 프로필이면 비공개 글까지 보이도록 onlyPublic=false로 호출한다(타인은 true → 공개글만).
+     *
+     * @param userId     대상 유저 id
+     * @param onlyPublic true면 공개글만(is_public=TRUE), false면 비공개 포함
+     * @param cursor     직전 페이지 마지막 post_id (첫 페이지는 null)
+     * @param limit      가져올 개수 (has_next 판단 위해 보통 size+1)
+     */
+    List<UserPostResponse> selectUserPosts(@Param("userId") Long userId,
+                                           @Param("onlyPublic") boolean onlyPublic,
+                                           @Param("cursor") Long cursor,
+                                           @Param("limit") int limit);
 }
