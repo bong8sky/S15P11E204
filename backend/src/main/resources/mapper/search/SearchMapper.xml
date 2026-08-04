@@ -31,4 +31,77 @@
         WHERE user_id = #{userId}
     </delete>
 
+    <!-- ===================== 통합 검색 ===================== -->
+
+    <!-- 유저 검색: nickname 부분일치(LIKE), user_id 내림차순 커서 -->
+    <select id="searchUsers" resultType="com.helloworld.domain.user.dto.response.UserSummaryResponse">
+        SELECT user_id, nickname, profile_image_url
+        FROM users
+        WHERE nickname LIKE CONCAT('%', #{keyword}, '%') ESCAPE '\\'
+        <if test="cursor != null">
+            AND user_id &lt; #{cursor}
+        </if>
+        ORDER BY user_id DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 게시물 검색 결과 매핑(POST·TECH_STACK 공용). author는 users 조인 중첩 매핑. -->
+    <resultMap id="postSearchResultMap" type="com.helloworld.domain.search.dto.response.PostSearchResult">
+        <id     property="postId"         column="post_id"/>
+        <result property="postType"       column="post_type"/>
+        <result property="thumbnailUrl"   column="thumbnail_url"/>
+        <result property="contentPreview" column="content_preview"/>
+        <result property="createdAt"      column="created_at"/>
+        <association property="author" javaType="com.helloworld.domain.user.dto.response.UserSummaryResponse">
+            <id     property="userId"          column="author_user_id"/>
+            <result property="nickname"        column="author_nickname"/>
+            <result property="profileImageUrl" column="author_profile_image_url"/>
+        </association>
+    </resultMap>
+
+    <!-- 공통 SELECT 컬럼 (게시물 검색 2종 공유). content 앞 100자만 미리보기로. -->
+    <sql id="postSearchColumns">
+        p.post_id            AS post_id,
+        p.post_type          AS post_type,
+        p.thumbnail_url      AS thumbnail_url,
+        LEFT(p.content, 100) AS content_preview,
+        p.created_at         AS created_at,
+        u.user_id            AS author_user_id,
+        u.nickname           AS author_nickname,
+        u.profile_image_url  AS author_profile_image_url
+    </sql>
+
+    <!-- 게시물 본문 검색: ngram FULLTEXT (BOOLEAN MODE, 따옴표 구=연속 부분일치) -->
+    <select id="searchPostsByContent" resultMap="postSearchResultMap">
+        SELECT
+        <include refid="postSearchColumns"/>
+        FROM posts p
+        JOIN users u ON u.user_id = p.user_id
+        WHERE p.is_public = TRUE
+          AND MATCH(p.content) AGAINST(#{booleanQuery} IN BOOLEAN MODE)
+        <if test="cursor != null">
+            AND p.post_id &lt; #{cursor}
+        </if>
+        ORDER BY p.post_id DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 기술스택 검색: tags(TECH) 부분일치 → post_tags → posts (중복 게시물 DISTINCT) -->
+    <select id="searchPostsByTechStack" resultMap="postSearchResultMap">
+        SELECT DISTINCT
+        <include refid="postSearchColumns"/>
+        FROM posts p
+        JOIN users u ON u.user_id = p.user_id
+        JOIN post_tags pt ON pt.post_id = p.post_id
+        JOIN tags t ON t.tag_id = pt.tag_id
+        WHERE t.tag_type = 'TECH'
+          AND t.tag_name LIKE CONCAT('%', #{keyword}, '%') ESCAPE '\\'
+          AND p.is_public = TRUE
+        <if test="cursor != null">
+            AND p.post_id &lt; #{cursor}
+        </if>
+        ORDER BY p.post_id DESC
+        LIMIT #{limit}
+    </select>
+
 </mapper>

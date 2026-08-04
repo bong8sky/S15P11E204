@@ -17,8 +17,7 @@ import java.util.List;
 
 /**
  * 검색 API. 모든 엔드포인트는 로그인(JWT) 후에만 동작한다.
- * 이 슬라이스는 최근 검색어(search_histories) 조회·삭제를 담당한다.
- * (통합/카테고리 검색은 후속 슬라이스에서 추가)
+ * 통합/카테고리 검색 + 최근 검색어(search_histories) 조회·삭제를 담당한다.
  */
 @RestController
 @RequestMapping("/api/search")   // 리소스형, /api/ 접두어(버전 없음)
@@ -26,6 +25,21 @@ import java.util.List;
 public class SearchController {
 
     private final SearchService searchService;
+
+    /**
+     * 통합/카테고리 검색. type=ALL이면 범주별 상위 3건, 단일 범주면 커서 페이징.
+     * keyword는 required=false로 받고 서비스에서 검증한다(누락·빈값 모두 SEARCH_EMPTY_KEYWORD 400).
+     */
+    @GetMapping
+    public ResponseEntity<ApiResponse<Object>> search(
+            @LoginUserId Long userId,
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "type", defaultValue = "ALL") String type,
+            @RequestParam(value = "cursor", required = false) Long cursor,
+            @RequestParam(value = "size", defaultValue = "15") int size) {
+        Object data = searchService.search(userId, keyword, type, cursor, size);
+        return ResponseEntity.ok(ApiResponse.success(data));
+    }
 
     /** 최근 검색어 조회 (최신순, 기본 10개) */
     @GetMapping("/recent")

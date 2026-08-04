@@ -1,7 +1,12 @@
 package com.helloworld.domain.search.service;
 
+import com.helloworld.domain.search.dto.response.PostSearchResult;
 import com.helloworld.domain.search.dto.response.RecentSearchResponse;
+import com.helloworld.domain.search.dto.response.SearchAllResponse;
+import com.helloworld.domain.search.entity.SearchType;
 import com.helloworld.domain.search.mapper.SearchMapper;
+import com.helloworld.domain.user.dto.response.UserSummaryResponse;
+import com.helloworld.global.common.CursorResponse;
 import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -22,8 +27,79 @@ public class SearchService {
 
     /** 최근 검색어 반환 개수 상한 (과대 요청 방지). */
     private static final int MAX_RECENT_LIMIT = 20;
+    /** 검색어 최소 길이 (기능명세 1자 vs API 2자 → API 기준). */
+    private static final int MIN_KEYWORD_LENGTH = 2;
+    /** 단일 범주 검색 페이지 크기 상한. */
+    private static final int MAX_SEARCH_SIZE = 50;
+    /** ALL 검색 시 범주별 미리보기 개수. */
+    private static final int ALL_PREVIEW_SIZE = 3;
 
     private final SearchMapper searchMapper;
+
+    /**
+     * 통합/카테고리 검색. 로그인 필수(컨트롤러 @LoginUserId).
+     * type=ALL이면 범주별 상위 N건 그룹, 단일 범주면 CursorResponse.
+     *
+     * @param loginUserId 로그인 사용자 id (검색어 자동저장 슬라이스에서 사용 예정)
+     * @param keyword     검색어(널/빈값·2자 미만이면 예외)
+     * @param typeRaw     ALL/USER/POST/TECH_STACK (기본 ALL)
+     * @param cursor      단일 범주 커서(직전 마지막 id)
+     * @param size        단일 범주 페이지 크기([1, MAX_SEARCH_SIZE]로 보정)
+     */
+    @Transactional(readOnly = true)
+    public Object search(Long loginUserId, String keyword, String typeRaw, Long cursor, int size) {
+        String kw = validateKeyword(keyword);
+        SearchType type = SearchType.from(typeRaw);
+        int safeSize = Math.min(Math.max(size, 1), MAX_SEARCH_SIZE);
+
+        return switch (type) {
+            case USER -> usersPage(kw, cursor, safeSize);
+            case POST -> postsByContentPage(kw, cursor, safeSize);
+            case TECH_STACK -> postsByTechStackPage(kw, cursor, safeSize);
+            case ALL -> SearchAllResponse.of(
+                    searchMapper.searchUsers(likeEscape(kw), null, ALL_PREVIEW_SIZE),
+                    searchMapper.searchPostsByContent(toBooleanQuery(kw), null, ALL_PREVIEW_SIZE),
+                    searchMapper.searchPostsByTechStack(likeEscape(kw), null, ALL_PREVIEW_SIZE));
+        };
+    }
+
+    private CursorResponse<UserSummaryResponse> usersPage(String kw, Long cursor, int size) {
+        List<UserSummaryResponse> fetched = searchMapper.searchUsers(likeEscape(kw), cursor, size + 1);
+        return CursorResponse.of(fetched, size, UserSummaryResponse::getUserId);
+    }
+
+    private CursorResponse<PostSearchResult> postsByContentPage(String kw, Long cursor, int size) {
+        List<PostSearchResult> fetched = searchMapper.searchPostsByContent(toBooleanQuery(kw), cursor, size + 1);
+        return CursorResponse.of(fetched, size, PostSearchResult::getPostId);
+    }
+
+    private CursorResponse<PostSearchResult> postsByTechStackPage(String kw, Long cursor, int size) {
+        List<PostSearchResult> fetched = searchMapper.searchPostsByTechStack(likeEscape(kw), cursor, size + 1);
+        return CursorResponse.of(fetched, size, PostSearchResult::getPostId);
+    }
+
+    /** 검색어 검증: 널/빈값 → EMPTY, 2자 미만 → TOO_SHORT. 양끝 공백 제거해 반환. */
+    private String validateKeyword(String keyword) {
+        if (keyword == null || keyword.isBlank()) {
+            throw new BusinessException(ErrorCode.SEARCH_EMPTY_KEYWORD);
+        }
+        String trimmed = keyword.trim();
+        if (trimmed.length() < MIN_KEYWORD_LENGTH) {
+            throw new BusinessException(ErrorCode.SEARCH_KEYWORD_TOO_SHORT);
+        }
+        return trimmed;
+    }
+
+    /** LIKE 와일드카드(%,_)·이스케이프 문자(\)를 리터럴로. ESCAPE '\' 와 짝(nickname·tag용). */
+    private String likeEscape(String kw) {
+        return kw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
+    /** ngram BOOLEAN MODE용: 연산자 제거 후 구(phrase)로 감싸 연속 부분일치(content용). */
+    private String toBooleanQuery(String kw) {
+        String cleaned = kw.replaceAll("[+\\-><()~*\"@]", " ").trim();
+        return "\"" + cleaned + "\"";
+    }
 
     /**
      * 최근 검색어 최신순 조회.

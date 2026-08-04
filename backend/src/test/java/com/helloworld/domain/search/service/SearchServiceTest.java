@@ -1,7 +1,10 @@
 package com.helloworld.domain.search.service;
 
 import com.helloworld.domain.search.dto.response.RecentSearchResponse;
+import com.helloworld.domain.search.dto.response.SearchAllResponse;
 import com.helloworld.domain.search.mapper.SearchMapper;
+import com.helloworld.domain.user.dto.response.UserSummaryResponse;
+import com.helloworld.global.common.CursorResponse;
 import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
 import org.junit.jupiter.api.DisplayName;
@@ -114,5 +117,68 @@ class SearchServiceTest {
         searchService.deleteAllRecentSearches(ME);
 
         verify(searchMapper).deleteAllByUser(ME);
+    }
+
+    /* ===================== 통합 검색 ===================== */
+
+    @Test
+    @DisplayName("검색: 키워드가 널/빈값이면 SEARCH_EMPTY_KEYWORD")
+    void searchEmptyKeyword() {
+        assertThatThrownBy(() -> searchService.search(ME, null, "ALL", null, 15))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.SEARCH_EMPTY_KEYWORD);
+    }
+
+    @Test
+    @DisplayName("검색: 키워드가 2자 미만이면 SEARCH_KEYWORD_TOO_SHORT")
+    void searchTooShort() {
+        assertThatThrownBy(() -> searchService.search(ME, "a", "ALL", null, 15))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.SEARCH_KEYWORD_TOO_SHORT);
+    }
+
+    @Test
+    @DisplayName("검색: 알 수 없는 type이면 COMMON_INVALID_PARAM")
+    void searchInvalidType() {
+        assertThatThrownBy(() -> searchService.search(ME, "spring", "WRONG", null, 15))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.COMMON_INVALID_PARAM);
+    }
+
+    @Test
+    @DisplayName("검색: type=ALL이면 3범주 각 상위 3건을 모아 SearchAllResponse 반환")
+    void searchAllReturnsGroups() {
+        given(searchMapper.searchUsers("spring", null, 3)).willReturn(List.of());
+        given(searchMapper.searchPostsByContent("\"spring\"", null, 3)).willReturn(List.of());
+        given(searchMapper.searchPostsByTechStack("spring", null, 3)).willReturn(List.of());
+
+        Object res = searchService.search(ME, "spring", "ALL", null, 15);
+
+        assertThat(res).isInstanceOf(SearchAllResponse.class);
+    }
+
+    @Test
+    @DisplayName("검색: type=USER는 size+1 커서 조회 + 와일드카드 이스케이프 적용")
+    void searchUserEscapesAndPaginates() {
+        given(searchMapper.searchUsers("a\\%b", null, 3))
+                .willReturn(List.of(new UserSummaryResponse()));
+
+        Object res = searchService.search(ME, "a%b", "USER", null, 2);
+
+        assertThat(res).isInstanceOf(CursorResponse.class);
+        verify(searchMapper).searchUsers("a\\%b", null, 3); // % → \% 이스케이프, size 2 → limit 3
+    }
+
+    @Test
+    @DisplayName("검색: type=POST는 boolean phrase로 감싸 ngram 조회한다")
+    void searchPostBuildsBooleanQuery() {
+        given(searchMapper.searchPostsByContent("\"spring\"", null, 3)).willReturn(List.of());
+
+        searchService.search(ME, "spring", "POST", null, 2);
+
+        verify(searchMapper).searchPostsByContent("\"spring\"", null, 3);
     }
 }
