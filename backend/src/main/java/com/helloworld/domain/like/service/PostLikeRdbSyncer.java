@@ -35,13 +35,24 @@ public class PostLikeRdbSyncer {
 
     @Transactional
     public void sync(PostLikeEvent event) {
+        // [순서가 중요하다 — 데드락 방지]
+        // posts.like_count 갱신을 post_likes 변경보다 "먼저" 한다.
+        //
+        // 반대 순서면 데드락이 난다. post_likes의 INSERT/DELETE는 FK(fk_post_likes_post) 검사 때문에
+        // 부모인 posts 행에 S(공유) 락을 잡고, 그 뒤 UPDATE가 같은 행의 X(배타) 락을 요구한다.
+        // 같은 게시물에 두 요청이 겹치면 서로 S를 든 채 X를 기다려 MySQL이 한쪽을 죽인다.
+        // 그 예외는 PostLikeService.syncFallback이 삼키므로(사용자 응답은 이미 확정) 조용히
+        // RDB만 어긋난다 — 10명 동시 좋아요에서 실제로 8건이 유실됐다.
+        //
+        // 먼저 X 락을 잡으면 뒤따르는 요청은 그 X를 기다리기만 하고(S를 든 상태가 아니므로)
+        // 순차 처리된다. "가장 강한 락을 먼저, 항상 같은 순서로" 잡는 것이 데드락 회피의 기본이다.
         if (event.liked()) {
+            postService.increaseLikeCount(event.postId());
             postLikeMapper.insertLikeIfAbsent(
                     PostLike.builder().postId(event.postId()).userId(event.actorUserId()).build());
-            postService.increaseLikeCount(event.postId());
         } else {
-            postLikeMapper.deleteLike(event.postId(), event.actorUserId());
             postService.decreaseLikeCount(event.postId());
+            postLikeMapper.deleteLike(event.postId(), event.actorUserId());
         }
     }
 }
