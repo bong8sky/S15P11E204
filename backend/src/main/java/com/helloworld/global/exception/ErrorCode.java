@@ -47,7 +47,15 @@ public enum ErrorCode {
 
     /* 검색 */
     SEARCH_EMPTY_KEYWORD(HttpStatus.BAD_REQUEST, "SEARCH_EMPTY_KEYWORD", "검색어를 입력해주세요."),
-    SEARCH_KEYWORD_TOO_SHORT(HttpStatus.BAD_REQUEST, "SEARCH_KEYWORD_TOO_SHORT", "두 글자 이상 입력해주세요.");
+    SEARCH_KEYWORD_TOO_SHORT(HttpStatus.BAD_REQUEST, "SEARCH_KEYWORD_TOO_SHORT", "두 글자 이상 입력해주세요."),
+
+    /* 파일 업로드 */
+    FILE_EMPTY(HttpStatus.BAD_REQUEST, "FILE_EMPTY", "파일이 비어 있습니다."),
+    FILE_UNSUPPORTED_TYPE(HttpStatus.BAD_REQUEST, "FILE_UNSUPPORTED_TYPE", "이미지 파일만 업로드할 수 있습니다. (jpg, png, webp, gif)"),
+    // 413이 아니라 400을 쓰는 이유: nginx가 크기 초과를 먼저 잡으면 413 HTML을 반환해
+    // 봉투 규약을 못 지킨다. 앱에 도달한 요청은 형식 오류로 일관되게 처리한다.
+    FILE_TOO_LARGE(HttpStatus.BAD_REQUEST, "FILE_TOO_LARGE", "파일 크기는 5MB를 넘을 수 없습니다."),
+    FILE_UPLOAD_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "FILE_UPLOAD_FAILED", "파일 업로드에 실패했습니다. 잠시 후 다시 시도해주세요.");
 
     private final HttpStatus status;
     private final String code;

@@ -7,6 +7,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /**
  * 모든 예외를 잡아 ApiResponse 에러 포맷으로 변환하는 전역 핸들러.
@@ -34,6 +35,20 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(ErrorCode.COMMON_INVALID_PARAM.getStatus())
                 .body(ApiResponse.fail(ErrorCode.COMMON_INVALID_PARAM.getCode(), message));
+    }
+
+    /*
+     * 업로드 크기 초과 → 400 FILE_TOO_LARGE
+     *
+     * 이 예외는 컨트롤러에 들어오기 전에 스프링이 던진다(multipart 파싱 단계).
+     * 그래서 FileService의 크기 검사로는 잡히지 않고, 이 핸들러가 없으면 아래
+     * handleUnexpected로 떨어져 "서버 내부 오류"(500)가 나간다 — 사용자는 자기 파일이
+     * 큰 것인지 서버가 고장난 것인지 알 수 없다.
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Void>> handleUploadSizeExceeded(MaxUploadSizeExceededException e) {
+        ErrorCode ec = ErrorCode.FILE_TOO_LARGE;
+        return ResponseEntity.status(ec.getStatus()).body(ApiResponse.fail(ec.getCode(), ec.getMessage()));
     }
 
     /* 그 외 예상치 못한 예외 → 500 ERROR */

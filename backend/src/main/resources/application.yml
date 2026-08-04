@@ -6,6 +6,14 @@ spring:
     property-naming-strategy: SNAKE_CASE   # JSON 필드 snake_case 전역 변환 (규약)
     default-property-inclusion: non_null
 
+  # 파일 업로드 크기. 기본값이 파일 1MB / 요청 10MB라 5MB 이미지가 그냥 막힌다.
+  # ⚠️ nginx의 client_max_body_size도 함께 올려야 한다(기본 1MB). 한쪽만 올리면
+  #    nginx가 413을 먼저 반환해 앱 설정이 무의미해진다 — 배포에서만 실패하는 종류다.
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB    # 파일 5MB + multipart 부가 데이터 여유
+
 
 # MyBatis 설정
 mybatis:
@@ -73,3 +81,17 @@ app:
     post-like:
       enabled: ${SQS_POST_LIKE_ENABLED:false}
       queue: ${SQS_POST_LIKE_QUEUE:helloworld-post-like-events}
+
+  # 파일 저장(MinIO). 자격증명은 코드·커밋에 두지 않고 환경변수로만 받는다.
+  #
+  # public-base-url: 브라우저가 이미지를 받아갈 주소의 접두어.
+  #   응답 file_url = {public-base-url}/{객체 키} 로 만들어진다.
+  #   nginx가 이 경로를 MinIO(9000)로 프록시하므로 이미지 트래픽이 앱을 지나지 않는다.
+  #   ⚠️ MinIO 주소(:9000)를 그대로 내려주면 안 된다 — HTTPS가 아니라 브라우저가
+  #      혼합 콘텐츠로 차단하고, 포트가 열려 있다는 사실도 노출된다.
+  minio:
+    endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+    access-key: ${MINIO_ACCESS_KEY:minioadmin}
+    secret-key: ${MINIO_SECRET_KEY:minioadmin}
+    bucket: ${MINIO_BUCKET:helloworld}
+    public-base-url: ${MINIO_PUBLIC_BASE_URL:http://localhost:9000/helloworld}
