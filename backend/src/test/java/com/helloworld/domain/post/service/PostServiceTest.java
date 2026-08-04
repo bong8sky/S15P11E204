@@ -83,7 +83,7 @@ class PostServiceTest {
     @DisplayName("팔로잉이 0명이면 전체 공개 피드로 폴백한다")
     void fallbackFeedForNewUser() {
         given(followService.getFollowingUserIds(ME)).willReturn(List.of());
-        given(postMapper.selectPublicFeed(isNull(), eq(11)))
+        given(postMapper.selectPublicFeed(isNull(), eq(11), eq(ME)))
                 .willReturn(new ArrayList<>(List.of(feedItem(9L))));
         given(postMapper.selectPostImages(List.of(9L))).willReturn(List.of());
         given(postLikeQueryService.getLikeStatuses(List.of(9L), ME)).willReturn(Map.of());

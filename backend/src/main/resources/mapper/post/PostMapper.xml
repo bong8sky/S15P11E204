@@ -117,13 +117,14 @@
         LIMIT #{limit}
     </select>
 
-    <!-- 폴백: 전체 공개 게시물 최신순 커서 조회 -->
+    <!-- 폴백: 전체 공개 게시물 최신순 커서 조회 (본인 글 제외 — 팔로잉 피드와 동작 일치) -->
     <select id="selectPublicFeed" resultMap="feedItemMap">
         SELECT
         <include refid="feedColumns"/>
         FROM posts p
         JOIN users u ON u.user_id = p.user_id
         WHERE p.is_public = TRUE
+          AND p.user_id != #{viewerId}
           <if test="cursor != null">
               AND p.post_id &lt; #{cursor}
           </if>

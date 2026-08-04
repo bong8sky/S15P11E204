@@ -59,7 +59,7 @@ public class PostService {
 
         int fetch = size + 1; // has_next 판단용으로 1개 더 가져온다
         List<FeedItemResponse> rows = followingIds.isEmpty()
-                ? postMapper.selectPublicFeed(cursor, fetch)
+                ? postMapper.selectPublicFeed(cursor, fetch, loginUserId)
                 : postMapper.selectFeedByFollowing(followingIds, cursor, fetch);
 
         boolean hasNext = rows.size() > size;

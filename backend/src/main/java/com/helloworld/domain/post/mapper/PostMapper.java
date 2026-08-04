@@ -45,9 +45,13 @@ public interface PostMapper {
                                                  @Param("cursor") Long cursor,
                                                  @Param("limit") int limit);
 
-    /** 신규 유저(팔로잉 0명) 폴백: 전체 공개 게시물 최신순 커서 조회. (인기순은 게시물 좋아요 부활 후 전환) */
+    /**
+     * 신규 유저(팔로잉 0명) 폴백: 전체 공개 게시물 최신순 커서 조회. (인기순은 게시물 좋아요 부활 후 전환)
+     * 본인 글은 제외한다 — 팔로잉 피드가 자연히 자기 글을 빼는 것과 동작을 일치시킨다.
+     */
     List<FeedItemResponse> selectPublicFeed(@Param("cursor") Long cursor,
-                                            @Param("limit") int limit);
+                                            @Param("limit") int limit,
+                                            @Param("viewerId") Long viewerId);
 
     /** 여러 게시물의 이미지(post_medias, IMAGE)를 post_id·display_order 순으로 배치 조회. */
     List<PostMedia> selectPostImages(@Param("postIds") List<Long> postIds);
