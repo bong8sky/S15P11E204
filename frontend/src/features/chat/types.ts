@@ -23,14 +23,22 @@ export interface CreateChatRoomResponse {
  * id만으로는 값이 같은 방들(특히 메시지가 아직 없어 0으로 묶이는 방들)에서 경계가
  * 모호해 누락·중복이 생긴다. page_info의 두 값을 다음 요청에 그대로 넣는다.
  *
- * ⚠️ 쿼리 파라미터(keyword/beforeLastMessageId/beforeRoomId/size)는 JSON 바디가
- * 아니라서 Jackson 전역 snake_case 설정을 안 타고 Spring @RequestParam 이름 그대로
- * camelCase로 나간다 — 응답 바디(JSON)만 평소대로 snake_case다.
+ * ⚠️ 쿼리 파라미터는 JSON 바디가 아니라서 Jackson 전역 snake_case 설정이 안 타고 Spring
+ * @RequestParam 이름 그대로 나간다 — keyword/size는 원래 한 단어라 상관없지만, 커서
+ * 두 개(before_last_message_id/before_room_id)는 백엔드가 @RequestParam(name=...)로
+ * snake_case를 명시 고정해뒀다(fix(chat) 커밋). 이름을 안 맞추면 스프링이 조용히
+ * 무시하고 커서 없는 1페이지만 반복해서 내려준다 — api.ts의 getChatRooms 참고.
  */
 export interface ChatRoomCounterpart {
   user_id: number
   nickname: string | null
   profile_image_url: string | null
+  /**
+   * 이 사람이 현재까지 읽은 마지막 메시지 id (feature/be-chat-counterpart-read로 추가).
+   * 실제 백엔드로 확인 완료 — 아직 하나도 안 읽었으면 이 필드 자체가 응답에서 빠진다
+   * (전역 non_null 설정) — null이 아니라 undefined로 다뤄야 한다.
+   */
+  last_read_message_id?: number
 }
 
 export interface ChatRoomLastMessage {

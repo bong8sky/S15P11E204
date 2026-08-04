@@ -23,8 +23,12 @@ export async function createChatRoom(targetUserIds: number[]) {
 
 /**
  * 내가 참여 중인 채팅방 목록. keyword를 주면 참여자 이름으로 검색(1:1+단체방 모두 포함).
- * 커서 파라미터명은 실제 쿼리 파라미터 이름을 그대로 쓴다(응답 바디와 달리 camelCase —
- * types.ts의 ChatRoomListResponse 주석 참고). size는 채팅방 목록 공통 규칙(20)으로 고정.
+ * 커서 쿼리 파라미터는 before_last_message_id/before_room_id (snake_case) — 백엔드
+ * ChatRoomController가 @RequestParam(name=...)로 명시 고정했다(fix(chat) 커밋,
+ * develop 머지 완료). 전역 SNAKE_CASE 설정은 JSON 본문에만 적용되고 쿼리 파라미터는
+ * 안 타서, 이름을 안 맞추면 스프링이 조용히 무시하고 커서 없는 1페이지만 계속
+ * 돌려준다(에러도 400도 없음) — 그래서 여기서 명시적으로 snake_case로 보낸다.
+ * size는 채팅방 목록 공통 규칙(20)으로 고정.
  */
 export async function getChatRooms(params?: {
   keyword?: string
@@ -32,7 +36,12 @@ export async function getChatRooms(params?: {
   beforeRoomId?: number
 }) {
   const { data } = await apiClient.get<ApiResponse<ChatRoomListResponse>>('/api/chat/rooms', {
-    params: { ...params, size: 20 },
+    params: {
+      keyword: params?.keyword,
+      before_last_message_id: params?.beforeLastMessageId,
+      before_room_id: params?.beforeRoomId,
+      size: 20,
+    },
   })
   return data.data
 }

@@ -122,10 +122,6 @@ export default function ChatRoomList() {
         )}
       </div>
 
-      <p className="text-ink-subtle border-line border-t p-2 text-xs">
-        새 메시지 실시간 반영(개인 큐 push)은 아직 미구현 — 지금은 진입 시 스냅샷만 보여줌.
-      </p>
-
       {isGroupModalOpen && (
         <CreateGroupChatModal onClose={() => setGroupModalOpen(false)} />
       )}

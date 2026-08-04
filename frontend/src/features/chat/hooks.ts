@@ -15,6 +15,7 @@ import {
 import type {
   ChatMessage,
   ChatMessageListResponse,
+  ChatRoomCounterpart,
   ChatRoomUpdateEvent,
   PendingChatMessage,
   RoomDeletedEventFrame,
@@ -209,6 +210,13 @@ export function useChatMessages(roomId: number) {
         : undefined,
   })
 
+  // 이 페이지는 방을 옮겨도 리마운트되지 않는다(라우트 param만 바뀜) — hasMarkedRead를
+  // roomId가 바뀔 때 리셋해주지 않으면 세션 중 처음 연 방에서만 발행되고 그 뒤로 옮긴
+  // 방들은 영영 읽음 처리가 안 나간다.
+  useEffect(() => {
+    hasMarkedRead.current = false
+  }, [roomId])
+
   useEffect(() => {
     const newestMessageId = query.data?.pages[0]?.page_info.newest_message_id
     if (newestMessageId == null || hasMarkedRead.current) return
@@ -248,15 +256,21 @@ export function useChatMessages(roomId: number) {
  * client_message_id가 없어 "어느 pending 메시지 때문인지"는 특정할 수 없다 — 그래서
  * 특정 말풍선이 아니라 화면 공통 에러 배너(errorMessage)로 보여준다.
  */
-export function useChatRoomLive(roomId: number, myInitialLastReadMessageId?: number | null) {
+export function useChatRoomLive(
+  roomId: number,
+  myInitialLastReadMessageId?: number | null,
+  counterparts?: ChatRoomCounterpart[],
+) {
   const queryClient = useQueryClient()
   const myUserId = useAuthStore((state) => state.userId)
   // 참여자 전원(나 포함)의 읽음 위치. user_id -> last_read_message_id. "이 메시지를 아직
   // 안 읽은 사람 수"를 계산하려면 나를 뺀 나머지가 아니라 "메시지를 보낸 사람 빼고 전원"이
-  // 필요해서 내 위치도 같이 들고 있는다. 세션 중 받은 읽음 이벤트로만 갱신되고, 내 것만
-  // myInitialLastReadMessageId(방 목록 응답)로 입장 시 한 번 seed된다 — 상대들의 과거
-  // 읽음 상태를 미리 알려주는 API는 없어서, 그 사람들이 그동안 아무것도 새로 안 읽었으면
-  // 이 방을 다시 열어도 처음엔 그 사람들 값만 비어있다.
+  // 필요해서 내 위치도 같이 들고 있는다. 세션 중 받은 읽음 이벤트로 갱신되고, 입장 시
+  // 한 번은 방 목록 응답으로 seed된다 — 내 것은 myInitialLastReadMessageId, 상대들 것은
+  // counterparts[].last_read_message_id(feature/be-chat-counterpart-read로 추가된 필드,
+  // 안 읽었으면 필드 자체가 응답에 없음)로 채운다. 이게 없던 때는 상대가 그동안 아무것도
+  // 새로 안 읽었으면 새로고침할 때마다 이미 읽은 메시지도 안읽음으로 잘못 보이는 문제가
+  // 있었다 — 이제 진입 시점 스냅샷이 있어 그 문제가 해소된다.
   const [readPositions, setReadPositions] = useState<Map<number, number>>(new Map())
   const [pendingMessages, setPendingMessages] = useState<PendingChatMessage[]>([])
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -269,18 +283,32 @@ export function useChatRoomLive(roomId: number, myInitialLastReadMessageId?: num
     setReadPositions(new Map())
   }, [roomId])
 
-  // 내 읽음 위치 초기값 seed. roomId 리셋 다음에 실행되도록 선언 순서를 맞췄다(같은 커밋에서
-  // 비우고 바로 다시 채워야 깜빡임 없이 이어진다). 세션 중 이미 self-read 이벤트로 더 최신
-  // 값이 들어와 있으면 덮어쓰지 않는다(FollowButton의 늦게 도착한 조회값 처리와 같은 이유).
+  // 읽음 위치 초기값 seed(나 + 상대 전원). roomId 리셋 다음에 실행되도록 선언 순서를 맞췄다
+  // (같은 커밋에서 비우고 바로 다시 채워야 깜빡임 없이 이어진다).
+  //
+  // 값이 있으면 무조건 덮어쓰지 않고 Math.max로 병합한다 — last_read_message_id는
+  // 절대 줄어들지 않으므로 max가 항상 안전하다. 이게 중요한 이유: 재연결 갭 복구(아래
+  // 참고)로 counterparts 스냅샷이 새로 들어올 때도 이 effect가 다시 돈다. 예전처럼
+  // "이미 값이 있으면 스킵"이었다면, 연결이 끊긴 동안 놓친 읽음 이벤트는 재연결 뒤
+  // 새로고침하기 전까지 영원히 반영이 안 됐다(그룹 채팅에서 재현된 버그의 원인).
   useEffect(() => {
-    if (myInitialLastReadMessageId == null || myUserId === null) return
+    if (myUserId === null) return
     setReadPositions((prev) => {
-      if (prev.has(myUserId)) return prev
       const next = new Map(prev)
-      next.set(myUserId, myInitialLastReadMessageId)
-      return next
+      let changed = false
+      const merge = (userId: number, value: number | null | undefined) => {
+        if (value == null) return
+        const merged = Math.max(next.get(userId) ?? 0, value)
+        if (merged !== next.get(userId)) {
+          next.set(userId, merged)
+          changed = true
+        }
+      }
+      merge(myUserId, myInitialLastReadMessageId)
+      for (const c of counterparts ?? []) merge(c.user_id, c.last_read_message_id)
+      return changed ? next : prev
     })
-  }, [roomId, myInitialLastReadMessageId, myUserId])
+  }, [roomId, myInitialLastReadMessageId, myUserId, counterparts])
 
   useEffect(() => {
     return onPersonalErrorMessage((payload) => {
@@ -328,11 +356,12 @@ export function useChatRoomLive(roomId: number, myInitialLastReadMessageId?: num
 
   useSubscription(destination, handleFrame)
 
-  // 읽음 이벤트 — 서버가 방 전체에 브로드캐스트하므로 내가 보낸 읽음도 되돌아온다.
-  // 누구 것이든 readPositions에 반영한다("안 읽은 사람 수"엔 나도 포함되니까).
-  // 내 user_id로 온 것은 추가로: 내가 보낸 읽음이 서버에 실제로 반영됐다는 확인이라
-  // 이때 비로소 대화 목록의 안읽음 수·사이드바 뱃지를 갱신한다(useChatMessages는
-  // 발행만 하고 반영은 안 한다 — 서버가 실제로 처리했다는 보장이 이 이벤트라서다).
+  // 읽음 이벤트 — 실측 확인 결과, 서버는 내가 보낸 읽음을 "나 자신에게는" 브로드캐스트
+  // 하지 않는다(DIRECT·GROUP 둘 다 동일 — 셀프에코 없음, 백엔드에 수정 요청 예정).
+  // 그래서 frame.user_id === myUserId 분기(사이드바 뱃지·대화목록 안읽음 수 갱신)는
+  // 지금 구조로는 실시간으로 안 타고, 다음 방 재입장·재연결 갭 복구 때만 REST 스냅샷으로
+  // 뒤늦게 맞춰진다. 상대방 읽음 반영(readPositions Map)은 셀프에코와 무관하게 정상
+  // 동작한다 — 다른 사람이 보낸 읽음은 나에게 정상적으로 브로드캐스트된다.
   const readDestination = Number.isFinite(roomId) ? `/topic/chat/rooms/${roomId}/read` : null
   const handleReadFrame = useCallback(
     (payload: unknown) => {
@@ -380,6 +409,11 @@ export function useChatRoomLive(roomId: number, myInitialLastReadMessageId?: num
     const prevStatus = prevSocketStatusRef.current
     prevSocketStatusRef.current = socketStatus
     if (prevStatus !== 'reconnecting' || socketStatus !== 'connected') return
+
+    // 읽음 위치도 같은 갭의 영향을 받는다 — 끊긴 동안 놓친 읽음 브로드캐스트는 재전송이
+    // 안 되므로, 대화 목록을 무효화해서 counterparts[].last_read_message_id 스냅샷을
+    // 새로 받아온다. 위쪽 seed effect가 이 값을 Math.max로 병합해 놓친 만큼 따라잡는다.
+    queryClient.invalidateQueries({ queryKey: ['chat', 'rooms'] })
 
     const cached = queryClient.getQueryData<InfiniteData<ChatMessageListResponse>>([
       'chat',
