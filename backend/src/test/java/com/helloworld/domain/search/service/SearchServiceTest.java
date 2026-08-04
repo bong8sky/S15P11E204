@@ -18,6 +18,8 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
@@ -180,5 +182,25 @@ class SearchServiceTest {
         searchService.search(ME, "spring", "POST", null, 2);
 
         verify(searchMapper).searchPostsByContent("\"spring\"", null, 3);
+    }
+
+    @Test
+    @DisplayName("검색: type=TECH_STACK은 태그 부분일치로 게시물을 커서 조회한다")
+    void searchTechStackPaginates() {
+        given(searchMapper.searchPostsByTechStack("spring", null, 3)).willReturn(List.of());
+
+        Object res = searchService.search(ME, "spring", "TECH_STACK", null, 2);
+
+        assertThat(res).isInstanceOf(CursorResponse.class);
+        verify(searchMapper).searchPostsByTechStack("spring", null, 3); // size 2 → limit 3
+    }
+
+    @Test
+    @DisplayName("검색: 연산자만 있는 키워드(POST)는 content 조회 없이 빈 결과")
+    void searchContentOperatorsOnlyReturnsEmpty() {
+        Object res = searchService.search(ME, "++", "POST", null, 2);
+
+        assertThat(res).isInstanceOf(CursorResponse.class);
+        verify(searchMapper, never()).searchPostsByContent(any(), any(), anyInt());
     }
 }

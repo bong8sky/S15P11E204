@@ -46,7 +46,7 @@
     </select>
 
     <!-- 게시물 검색 결과 매핑(POST·TECH_STACK 공용). author는 users 조인 중첩 매핑. -->
-    <resultMap id="postSearchResultMap" type="com.helloworld.domain.search.dto.response.PostSearchResult">
+    <resultMap id="postSearchResultMap" type="com.helloworld.domain.search.dto.response.PostSearchResponse">
         <id     property="postId"         column="post_id"/>
         <result property="postType"       column="post_type"/>
         <result property="thumbnailUrl"   column="thumbnail_url"/>

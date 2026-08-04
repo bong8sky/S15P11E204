@@ -14,20 +14,20 @@ import java.util.List;
 public class SearchAllResponse {
 
     private final List<UserSummaryResponse> users;
-    private final List<PostSearchResult> posts;
-    private final List<PostSearchResult> techStackPosts;
+    private final List<PostSearchResponse> posts;
+    private final List<PostSearchResponse> techStackPosts;
 
     private SearchAllResponse(List<UserSummaryResponse> users,
-                              List<PostSearchResult> posts,
-                              List<PostSearchResult> techStackPosts) {
+                              List<PostSearchResponse> posts,
+                              List<PostSearchResponse> techStackPosts) {
         this.users = users;
         this.posts = posts;
         this.techStackPosts = techStackPosts;
     }
 
     public static SearchAllResponse of(List<UserSummaryResponse> users,
-                                       List<PostSearchResult> posts,
-                                       List<PostSearchResult> techStackPosts) {
+                                       List<PostSearchResponse> posts,
+                                       List<PostSearchResponse> techStackPosts) {
         return new SearchAllResponse(users, posts, techStackPosts);
     }
 }

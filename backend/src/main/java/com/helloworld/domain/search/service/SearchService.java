@@ -1,6 +1,6 @@
 package com.helloworld.domain.search.service;
 
-import com.helloworld.domain.search.dto.response.PostSearchResult;
+import com.helloworld.domain.search.dto.response.PostSearchResponse;
 import com.helloworld.domain.search.dto.response.RecentSearchResponse;
 import com.helloworld.domain.search.dto.response.SearchAllResponse;
 import com.helloworld.domain.search.entity.SearchType;
@@ -18,7 +18,7 @@ import java.util.List;
 
 /**
  * 검색 비즈니스 로직 (서비스 계층). 트랜잭션 경계는 이 계층에만 둔다.
- * 최근 검색어(search_histories) 조회·삭제를 담당한다.
+ * 통합/카테고리 검색 + 최근 검색어(search_histories) 조회·삭제를 담당한다.
  */
 @Slf4j
 @Service
@@ -53,29 +53,36 @@ public class SearchService {
         int safeSize = Math.min(Math.max(size, 1), MAX_SEARCH_SIZE);
 
         return switch (type) {
-            case USER -> usersPage(kw, cursor, safeSize);
-            case POST -> postsByContentPage(kw, cursor, safeSize);
-            case TECH_STACK -> postsByTechStackPage(kw, cursor, safeSize);
+            case USER -> CursorResponse.of(
+                    fetchUsers(kw, cursor, safeSize + 1), safeSize, UserSummaryResponse::getUserId);
+            case POST -> CursorResponse.of(
+                    fetchPostsByContent(kw, cursor, safeSize + 1), safeSize, PostSearchResponse::getPostId);
+            case TECH_STACK -> CursorResponse.of(
+                    fetchPostsByTechStack(kw, cursor, safeSize + 1), safeSize, PostSearchResponse::getPostId);
             case ALL -> SearchAllResponse.of(
-                    searchMapper.searchUsers(likeEscape(kw), null, ALL_PREVIEW_SIZE),
-                    searchMapper.searchPostsByContent(toBooleanQuery(kw), null, ALL_PREVIEW_SIZE),
-                    searchMapper.searchPostsByTechStack(likeEscape(kw), null, ALL_PREVIEW_SIZE));
+                    fetchUsers(kw, null, ALL_PREVIEW_SIZE),
+                    fetchPostsByContent(kw, null, ALL_PREVIEW_SIZE),
+                    fetchPostsByTechStack(kw, null, ALL_PREVIEW_SIZE));
         };
     }
 
-    private CursorResponse<UserSummaryResponse> usersPage(String kw, Long cursor, int size) {
-        List<UserSummaryResponse> fetched = searchMapper.searchUsers(likeEscape(kw), cursor, size + 1);
-        return CursorResponse.of(fetched, size, UserSummaryResponse::getUserId);
+    /* 범주별 조회 — 이스케이프·정제를 한곳에 모아 ALL·단일 범주가 공유한다. */
+
+    private List<UserSummaryResponse> fetchUsers(String kw, Long cursor, int limit) {
+        return searchMapper.searchUsers(likeEscape(kw), cursor, limit);
     }
 
-    private CursorResponse<PostSearchResult> postsByContentPage(String kw, Long cursor, int size) {
-        List<PostSearchResult> fetched = searchMapper.searchPostsByContent(toBooleanQuery(kw), cursor, size + 1);
-        return CursorResponse.of(fetched, size, PostSearchResult::getPostId);
+    private List<PostSearchResponse> fetchPostsByContent(String kw, Long cursor, int limit) {
+        String cleaned = stripBooleanOperators(kw);
+        if (cleaned.isBlank()) {
+            // 연산자만 남아 검색할 토큰이 없음 → 조회 없이 빈 결과(오해 없게 명시적으로)
+            return List.of();
+        }
+        return searchMapper.searchPostsByContent("\"" + cleaned + "\"", cursor, limit);
     }
 
-    private CursorResponse<PostSearchResult> postsByTechStackPage(String kw, Long cursor, int size) {
-        List<PostSearchResult> fetched = searchMapper.searchPostsByTechStack(likeEscape(kw), cursor, size + 1);
-        return CursorResponse.of(fetched, size, PostSearchResult::getPostId);
+    private List<PostSearchResponse> fetchPostsByTechStack(String kw, Long cursor, int limit) {
+        return searchMapper.searchPostsByTechStack(likeEscape(kw), cursor, limit);
     }
 
     /** 검색어 검증: 널/빈값 → EMPTY, 2자 미만 → TOO_SHORT. 양끝 공백 제거해 반환. */
@@ -90,15 +97,14 @@ public class SearchService {
         return trimmed;
     }
 
-    /** LIKE 와일드카드(%,_)·이스케이프 문자(\)를 리터럴로. ESCAPE '\' 와 짝(nickname·tag용). */
+    /** LIKE 와일드카드(%,_)·이스케이프 문자(\)를 리터럴로. ESCAPE '\\' 와 짝(nickname·tag용). */
     private String likeEscape(String kw) {
         return kw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
-    /** ngram BOOLEAN MODE용: 연산자 제거 후 구(phrase)로 감싸 연속 부분일치(content용). */
-    private String toBooleanQuery(String kw) {
-        String cleaned = kw.replaceAll("[+\\-><()~*\"@]", " ").trim();
-        return "\"" + cleaned + "\"";
+    /** ngram BOOLEAN MODE용 연산자 제거(따옴표 구로 감싸기 전 단계). content용. */
+    private String stripBooleanOperators(String kw) {
+        return kw.replaceAll("[+\\-><()~*\"@]", " ").trim();
     }
 
     /**

@@ -1,6 +1,6 @@
 package com.helloworld.domain.search.mapper;
 
-import com.helloworld.domain.search.dto.response.PostSearchResult;
+import com.helloworld.domain.search.dto.response.PostSearchResponse;
 import com.helloworld.domain.search.dto.response.RecentSearchResponse;
 import com.helloworld.domain.user.dto.response.UserSummaryResponse;
 import org.apache.ibatis.annotations.Mapper;
@@ -36,12 +36,12 @@ public interface SearchMapper {
                                           @Param("limit") int limit);
 
     /** 게시물 검색: content ngram FULLTEXT(post_id 내림차순 커서). booleanQuery는 '"kw"' 형태. */
-    List<PostSearchResult> searchPostsByContent(@Param("booleanQuery") String booleanQuery,
+    List<PostSearchResponse> searchPostsByContent(@Param("booleanQuery") String booleanQuery,
                                                 @Param("cursor") Long cursor,
                                                 @Param("limit") int limit);
 
     /** 기술스택 검색: tags(TECH)→post_tags→posts(post_id 내림차순 커서). keyword는 LIKE 이스케이프된 값. */
-    List<PostSearchResult> searchPostsByTechStack(@Param("keyword") String keyword,
+    List<PostSearchResponse> searchPostsByTechStack(@Param("keyword") String keyword,
                                                   @Param("cursor") Long cursor,
                                                   @Param("limit") int limit);
 }

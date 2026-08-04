@@ -123,6 +123,7 @@ CREATE TABLE posts (
     PRIMARY KEY (post_id),
     KEY idx_posts_user (user_id),
     KEY idx_posts_created (created_at),
+    FULLTEXT KEY ft_posts_content (content) WITH PARSER ngram,
     CONSTRAINT fk_posts_user FOREIGN KEY (user_id) REFERENCES users (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

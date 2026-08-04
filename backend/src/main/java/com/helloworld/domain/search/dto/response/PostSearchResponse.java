@@ -16,7 +16,7 @@ import java.time.LocalDateTime;
 @Getter
 @Setter
 @NoArgsConstructor
-public class PostSearchResult {
+public class PostSearchResponse {
 
     private Long postId;
     private String postType;          // PROJECT / CARD_NEWS
