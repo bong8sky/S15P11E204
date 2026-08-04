@@ -117,6 +117,19 @@ public class FollowService {
         return followRedis.followingIds(userId);
     }
 
+    /**
+     * 게시물 상세 등: viewer가 target을 팔로우 중인지 단건 판단. 콜드 캐시면 warm 후 읽는다.
+     * 자기 자신은 팔로우 대상이 아니므로 항상 false.
+     */
+    @Transactional(readOnly = true)
+    public boolean isFollowing(long viewerId, long targetId) {
+        if (viewerId == targetId) {
+            return false;
+        }
+        ensureFollowingWarm(viewerId);
+        return followRedis.isFollowing(viewerId, targetId);
+    }
+
     @Transactional(readOnly = true)
     public FollowCountResponse followingCount(long userId) {
         ensureUserExists(userId);

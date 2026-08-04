@@ -3,6 +3,7 @@ package com.helloworld.domain.post.controller;
 import com.helloworld.domain.post.dto.request.PostCreateRequest;
 import com.helloworld.domain.post.dto.response.FeedListResponse;
 import com.helloworld.domain.post.dto.response.PostCreateResponse;
+import com.helloworld.domain.post.dto.response.PostDetailResponse;
 import com.helloworld.domain.post.service.PostService;
 import com.helloworld.global.common.ApiResponse;
 import com.helloworld.global.security.LoginUserId;
@@ -80,4 +81,18 @@ public class PostController {
 
     /** 페이지 크기 상한 (과대 요청으로 대량 조회 방지). 명세: 최대 50. */
     private static final int MAX_SIZE = 50;
+
+    /**
+     * 게시물 상세 조회 (GET /api/posts/{postId})
+     *
+     * 작성자·기술스택·이미지·좋아요·팔로우여부를 함께 반환하고, 조회 시 조회수를 1 증가시킨다.
+     * 비공개 글은 작성자 본인만 열람 가능(아니면 403 POST_FORBIDDEN).
+     */
+    @GetMapping("/{postId}")
+    public ResponseEntity<ApiResponse<PostDetailResponse>> getPostDetail(
+            @LoginUserId Long userId,
+            @PathVariable Long postId) {
+        PostDetailResponse data = postService.getPostDetail(userId, postId);
+        return ResponseEntity.ok(ApiResponse.success(data));
+    }
 }

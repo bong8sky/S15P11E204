@@ -8,9 +8,12 @@ import com.helloworld.domain.post.dto.response.FeedItemResponse;
 import com.helloworld.domain.post.dto.response.FeedListResponse;
 import com.helloworld.domain.post.dto.response.PageInfoResponse;
 import com.helloworld.domain.post.dto.response.PostCreateResponse;
+import com.helloworld.domain.post.dto.response.PostDetailResponse;
 import com.helloworld.domain.post.entity.Post;
 import com.helloworld.domain.post.entity.PostMedia;
 import com.helloworld.domain.post.mapper.PostMapper;
+import com.helloworld.global.exception.BusinessException;
+import com.helloworld.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -69,6 +72,49 @@ public class PostService {
 
         Long nextCursor = hasNext ? feeds.get(feeds.size() - 1).getPostId() : null;
         return FeedListResponse.of(feeds, PageInfoResponse.of(nextCursor, hasNext));
+    }
+
+    /**
+     * 게시물 상세 조회. 조회 시 view_count를 1 증가시킨다(그래서 readOnly 아님).
+     * 비공개 글은 작성자 본인만 열람 가능하며, 아니면 POST_FORBIDDEN.
+     *
+     * like_count/is_liked는 Redis 정본, image_urls는 post_medias, tech_stacks는 post_tags,
+     * author.is_following은 팔로우 정본에서 각각 조회해 채운다.
+     *
+     * @param loginUserId 로그인 사용자 id (인증 필수)
+     * @param postId      대상 게시물 id
+     */
+    @Transactional
+    public PostDetailResponse getPostDetail(Long loginUserId, Long postId) {
+        PostDetailResponse detail = postMapper.selectPostDetail(postId);
+        if (detail == null) {
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+        }
+
+        // 비공개 글은 작성자만 열람 가능
+        boolean mine = detail.getAuthor().getUserId().equals(loginUserId);
+        if (Boolean.FALSE.equals(detail.getIsPublic()) && !mine) {
+            throw new BusinessException(ErrorCode.POST_FORBIDDEN);
+        }
+
+        // 조회수 증가(원자적) 후 반영된 값을 응답에 노출
+        postMapper.increaseViewCount(postId);
+        detail.setViewCount(detail.getViewCount() + 1);
+
+        // DB/Redis에서 오는 파생 값들을 채운다
+        detail.setTechStacks(postMapper.selectPostTechStacks(postId));
+        detail.setImageUrls(postMapper.selectPostImages(List.of(postId)).stream()
+                .map(PostMedia::getMediaUrl)
+                .toList());
+
+        PostLikeStatus like = postLikeQueryService.getLikeStatuses(List.of(postId), loginUserId).get(postId);
+        detail.setLikeCount(like != null ? like.likeCount() : 0L);
+        detail.setIsLiked(like != null && like.liked());
+
+        detail.getAuthor().setIsFollowing(
+                followService.isFollowing(loginUserId, detail.getAuthor().getUserId()));
+
+        return detail;
     }
 
     /** 피드 항목에 이미지(post_medias)와 좋아요(Redis 정본)를 배치로 채운다. */

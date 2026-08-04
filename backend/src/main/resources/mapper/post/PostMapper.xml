@@ -144,4 +144,64 @@
         ORDER BY post_id, display_order
     </select>
 
+    <!--
+      게시물 상세 매핑. deploy_url=project_link, summary=ai_summary 로 별칭 매핑한다.
+      like_count/is_liked/image_urls/tech_stacks/author.is_following은 Service가 보완하므로 매핑에 없음.
+      is_public은 접근 제어용(응답 DTO에서 @JsonIgnore).
+    -->
+    <resultMap id="postDetailMap" type="com.helloworld.domain.post.dto.response.PostDetailResponse">
+        <id     property="postId"       column="post_id"/>
+        <result property="postType"     column="post_type"/>
+        <result property="content"      column="content"/>
+        <result property="thumbnailUrl" column="thumbnail_url"/>
+        <result property="githubUrl"    column="github_url"/>
+        <result property="deployUrl"    column="deploy_url"/>
+        <result property="summary"      column="summary"/>
+        <result property="commentCount" column="comment_count"/>
+        <result property="viewCount"    column="view_count"/>
+        <result property="isPublic"     column="is_public"/>
+        <result property="createdAt"    column="created_at"/>
+        <association property="author" javaType="com.helloworld.domain.post.dto.response.PostDetailAuthorResponse">
+            <id     property="userId"          column="author_user_id"/>
+            <result property="nickname"        column="author_nickname"/>
+            <result property="profileImageUrl" column="author_profile_image_url"/>
+        </association>
+    </resultMap>
+
+    <!-- 게시물 상세 1건 (작성자 조인) -->
+    <select id="selectPostDetail" resultMap="postDetailMap">
+        SELECT
+            p.post_id            AS post_id,
+            p.post_type          AS post_type,
+            p.content            AS content,
+            p.thumbnail_url      AS thumbnail_url,
+            p.github_url         AS github_url,
+            p.project_link       AS deploy_url,
+            p.ai_summary         AS summary,
+            p.comment_count      AS comment_count,
+            p.view_count         AS view_count,
+            p.is_public          AS is_public,
+            p.created_at         AS created_at,
+            u.user_id            AS author_user_id,
+            u.nickname           AS author_nickname,
+            u.profile_image_url  AS author_profile_image_url
+        FROM posts p
+        JOIN users u ON u.user_id = p.user_id
+        WHERE p.post_id = #{postId}
+    </select>
+
+    <!-- 게시물 기술 스택 태그명 (post_tags→tags) -->
+    <select id="selectPostTechStacks" resultType="string">
+        SELECT t.tag_name
+        FROM post_tags pt
+        JOIN tags t ON t.tag_id = pt.tag_id
+        WHERE pt.post_id = #{postId}
+        ORDER BY pt.post_tag_id
+    </select>
+
+    <!-- 조회수 1 증가 (원자적) -->
+    <update id="increaseViewCount">
+        UPDATE posts SET view_count = view_count + 1 WHERE post_id = #{postId}
+    </update>
+
 </mapper>

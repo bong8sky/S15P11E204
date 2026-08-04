@@ -5,8 +5,12 @@ import com.helloworld.domain.like.service.PostLikeQueryService;
 import com.helloworld.domain.like.service.PostLikeQueryService.PostLikeStatus;
 import com.helloworld.domain.post.dto.response.FeedItemResponse;
 import com.helloworld.domain.post.dto.response.FeedListResponse;
+import com.helloworld.domain.post.dto.response.PostDetailAuthorResponse;
+import com.helloworld.domain.post.dto.response.PostDetailResponse;
 import com.helloworld.domain.post.entity.PostMedia;
 import com.helloworld.domain.post.mapper.PostMapper;
+import com.helloworld.global.exception.BusinessException;
+import com.helloworld.global.exception.ErrorCode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -111,7 +116,80 @@ class PostServiceTest {
         assertThat(res.getPageInfo().getNextCursor()).isEqualTo(29L);
     }
 
+    @Test
+    @DisplayName("상세: 공개 글이면 파생값을 채우고 조회수를 1 증가시킨다")
+    void detailSuccess() {
+        given(postMapper.selectPostDetail(100L)).willReturn(detail(100L, 5L, true, 10));
+        given(postMapper.selectPostTechStacks(100L)).willReturn(List.of("Spring", "Redis"));
+        given(postMapper.selectPostImages(List.of(100L))).willReturn(List.of(image(100L, "u1.png")));
+        given(postLikeQueryService.getLikeStatuses(List.of(100L), ME))
+                .willReturn(Map.of(100L, new PostLikeStatus(true, 9L)));
+        given(followService.isFollowing(ME, 5L)).willReturn(true);
+
+        PostDetailResponse r = postService.getPostDetail(ME, 100L);
+
+        assertThat(r.getTechStacks()).containsExactly("Spring", "Redis");
+        assertThat(r.getImageUrls()).containsExactly("u1.png");
+        assertThat(r.getLikeCount()).isEqualTo(9L);
+        assertThat(r.getIsLiked()).isTrue();
+        assertThat(r.getViewCount()).isEqualTo(11); // 10 + 1
+        assertThat(r.getAuthor().getIsFollowing()).isTrue();
+        verify(postMapper).increaseViewCount(100L);
+    }
+
+    @Test
+    @DisplayName("상세: 없는 게시물이면 POST_NOT_FOUND, 조회수도 안 올린다")
+    void detailNotFound() {
+        given(postMapper.selectPostDetail(100L)).willReturn(null);
+
+        assertThatThrownBy(() -> postService.getPostDetail(ME, 100L))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.POST_NOT_FOUND);
+
+        verify(postMapper, never()).increaseViewCount(100L);
+    }
+
+    @Test
+    @DisplayName("상세: 비공개 글을 작성자가 아닌 사람이 보면 POST_FORBIDDEN")
+    void detailPrivateForbidden() {
+        given(postMapper.selectPostDetail(100L)).willReturn(detail(100L, 5L, false, 10)); // 작성자 5, 조회자 ME(1)
+
+        assertThatThrownBy(() -> postService.getPostDetail(ME, 100L))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.POST_FORBIDDEN);
+
+        verify(postMapper, never()).increaseViewCount(100L);
+    }
+
+    @Test
+    @DisplayName("상세: 비공개 글이라도 작성자 본인은 열람 가능")
+    void detailPrivateOwnerAllowed() {
+        given(postMapper.selectPostDetail(100L)).willReturn(detail(100L, ME, false, 10)); // 작성자 == ME
+        given(postMapper.selectPostTechStacks(100L)).willReturn(List.of());
+        given(postMapper.selectPostImages(List.of(100L))).willReturn(List.of());
+        given(postLikeQueryService.getLikeStatuses(List.of(100L), ME)).willReturn(Map.of());
+        given(followService.isFollowing(ME, ME)).willReturn(false);
+
+        PostDetailResponse r = postService.getPostDetail(ME, 100L);
+
+        assertThat(r.getViewCount()).isEqualTo(11);
+        verify(postMapper).increaseViewCount(100L);
+    }
+
     /* ===================== 픽스처 ===================== */
+
+    private PostDetailResponse detail(long postId, long authorId, boolean isPublic, int viewCount) {
+        PostDetailAuthorResponse author = new PostDetailAuthorResponse();
+        author.setUserId(authorId);
+        PostDetailResponse d = new PostDetailResponse();
+        d.setPostId(postId);
+        d.setAuthor(author);
+        d.setIsPublic(isPublic);
+        d.setViewCount(viewCount);
+        return d;
+    }
 
     private FeedItemResponse feedItem(long postId) {
         FeedItemResponse item = new FeedItemResponse();

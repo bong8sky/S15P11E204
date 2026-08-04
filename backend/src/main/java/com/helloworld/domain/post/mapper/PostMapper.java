@@ -1,6 +1,7 @@
 package com.helloworld.domain.post.mapper;
 
 import com.helloworld.domain.post.dto.response.FeedItemResponse;
+import com.helloworld.domain.post.dto.response.PostDetailResponse;
 import com.helloworld.domain.post.entity.Post;
 import com.helloworld.domain.post.entity.PostMedia;
 import org.apache.ibatis.annotations.Mapper;
@@ -55,4 +56,17 @@ public interface PostMapper {
 
     /** 여러 게시물의 이미지(post_medias, IMAGE)를 post_id·display_order 순으로 배치 조회. */
     List<PostMedia> selectPostImages(@Param("postIds") List<Long> postIds);
+
+    /**
+     * 게시물 상세 1건 조회(작성자 조인). 없으면 null.
+     * like_count/is_liked/image_urls/tech_stacks/author.is_following은 여기서 채우지 않는다(Service 보완).
+     * is_public은 접근 제어용으로 함께 내려받는다(응답 미노출).
+     */
+    PostDetailResponse selectPostDetail(@Param("postId") Long postId);
+
+    /** 게시물의 기술 스택 태그명 목록(post_tags→tags). */
+    List<String> selectPostTechStacks(@Param("postId") Long postId);
+
+    /** 조회수 1 증가. */
+    int increaseViewCount(@Param("postId") Long postId);
 }
