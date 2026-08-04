@@ -34,8 +34,13 @@ docker exec -it helloworld-mysql mysql -uroot -p helloworld
 | 002 | `tags` 마스터 시드 12건 (초안 — 팀 조정 예정) | ✅ 2026-07-31 |
 | 003 | `users.exp_point` / `level` 컬럼 제거 (미사용) | ✅ 2026-07-31 |
 | 004 | `dm_messages.client_message_id` 추가 + UNIQUE (중복 전송 방지) | ✅ 2026-08-03 |
-| 005 | `dm_messages (room_id, message_id, sender_id)` 인덱스 추가 (대화 목록 성능) | ⬜ 미적용 |
-| 005 | `post_likes` 커서 인덱스 2개 추가 + 중복된 `idx_post_likes_user` 제거 | ⬜ 미적용 |
+| 005 | `dm_messages (room_id, message_id, sender_id)` 인덱스 추가 (대화 목록 성능) | ✅ 2026-08-04 |
+| 006 | `post_likes` 커서 인덱스 2개 추가 + 중복된 `idx_post_likes_user` 제거 | ⬜ 미적용 |
+
+> ⚠️ **번호를 정하기 전에 `git fetch` 후 `origin/develop`의 이 디렉터리를 확인하세요.**
+> 2026-08-04에 두 브랜치가 동시에 `005`를 써서 충돌했습니다
+> (채팅 인덱스 / `post_likes` 인덱스). 아직 적용되지 않은 `post_likes` 쪽을 `006`으로 바꿔 정리했습니다.
+> 이미 운영에 적용된 번호는 바꿀 수 없으니(적용 기록이 어긋납니다), **미적용 쪽을 양보**하면 됩니다.
 
 > **시드 데이터 수정 규칙**: 이미 실행된 파일을 고치면 환경마다 상태가 어긋납니다.
 > 태그를 바꿀 때는 `002`를 수정하지 말고 `003_*.sql`을 새로 만들어 INSERT/UPDATE/DELETE 하세요.

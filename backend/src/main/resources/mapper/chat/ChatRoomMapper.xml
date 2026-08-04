@@ -166,6 +166,27 @@
     </select>
 
     <!--
+      한 방의 참여자 전원 + 각자의 안읽음 수. 메시지 저장 직후 개인 큐 갱신에 쓴다.
+      보낸 사람도 포함한다 — 여러 기기를 쓰면 다른 기기의 목록도 맨 위로 올라와야 하고,
+      sender_id <> user_id 조건 때문에 자기가 보낸 메시지는 자기 안읽음에 잡히지 않는다.
+
+      COALESCE를 쓰는 이유는 selectRoomSummaries와 같다(범위 최적화).
+      방 하나에 대한 조회이고 idx_dm_messages_room_msg가 커버하므로 전송 경로에 부담이 적다.
+    -->
+    <select id="selectMemberUnreadCounts" resultType="com.helloworld.domain.chat.entity.ChatRoomMemberUnread">
+        SELECT me.user_id AS userId,
+               (SELECT COUNT(*)
+                  FROM dm_messages u
+                 WHERE u.room_id = me.room_id
+                   AND u.sender_id &lt;&gt; me.user_id
+                   AND u.message_id &gt; COALESCE(me.last_read_message_id, 0)
+               )        AS unreadCount
+        FROM dm_members me
+        WHERE me.room_id = #{roomId}
+          AND me.left_at IS NULL
+    </select>
+
+    <!--
       방의 현재 참여자인지 확인. left_at이 채워진 행은 방을 나간 사람이므로 제외한다.
       구독·발행 권한 검사에 쓴다(참여자가 아닌 사람이 방 topic에 끼어드는 것을 막는다).
     -->
