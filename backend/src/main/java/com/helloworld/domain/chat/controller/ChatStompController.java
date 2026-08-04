@@ -3,15 +3,24 @@ package com.helloworld.domain.chat.controller;
 import com.helloworld.domain.chat.dto.request.ChatMessageSendRequest;
 import com.helloworld.domain.chat.dto.request.ChatReadRequest;
 import com.helloworld.domain.chat.dto.response.ChatReadEvent;
+import com.helloworld.domain.chat.dto.response.ChatStompErrorResponse;
 import com.helloworld.domain.chat.service.ChatMessageService;
+import com.helloworld.global.exception.BusinessException;
+import com.helloworld.global.exception.ErrorCode;
 import com.helloworld.global.security.StompPrincipal;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.messaging.handler.annotation.DestinationVariable;
+import org.springframework.messaging.handler.annotation.MessageExceptionHandler;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
+// 웹(org.springframework.web.bind)의 동명 클래스가 아니다.
+// STOMP payload 검증 실패는 messaging 쪽 예외로 올라온다.
+import org.springframework.messaging.handler.annotation.support.MethodArgumentNotValidException;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.messaging.simp.annotation.SendToUser;
 import org.springframework.stereotype.Controller;
+import org.springframework.validation.FieldError;
 
 /**
  * 채팅 STOMP 엔드포인트.
@@ -28,6 +37,12 @@ import org.springframework.stereotype.Controller;
 public class ChatStompController {
 
     private static final String ROOM_TOPIC = "/topic/chat/rooms/";
+
+    /**
+     * 오류 통지용 개인 큐. 프론트가 이미 구독 중인 {@code /user/queue/updates}와 나란히 둔다.
+     * ({@code @SendToUser}가 앞에 {@code /user/{sessionId}}를 붙여 보낸 사람에게만 전달한다)
+     */
+    private static final String ERROR_QUEUE = "/queue/errors";
 
     private final ChatMessageService chatMessageService;
     private final SimpMessagingTemplate messagingTemplate;
@@ -82,5 +97,39 @@ public class ChatStompController {
             messagingTemplate.convertAndSend(ROOM_TOPIC + roomId + "/read",
                     ChatReadEvent.of(roomId, principal.userId(), request.getLastReadMessageId()));
         }
+    }
+
+    /**
+     * STOMP 처리 중 발생한 예외를 <b>연결을 끊지 않고</b> 보낸 사람에게만 알린다.
+     *
+     * 이 핸들러가 없으면 스프링이 ERROR 프레임을 보내고 STOMP 규격에 따라 연결을 닫는다.
+     * 그러면 프레임 하나 때문에 소켓 전체가 죽는다 — 예를 들어 방을 나간 뒤 남아 있던
+     * 읽음 이벤트가 한 번 날아가면, 그 사용자의 <b>다른 모든 방 구독까지 전부 끊긴다.</b>
+     *
+     * REST는 GlobalExceptionHandler가 401/403/404를 돌려주고 연결은 그대로 유지되는데,
+     * STOMP는 그 안전망이 없어 여기서 따로 막아야 한다.
+     *
+     * 개인 큐로 보내므로 다른 사용자에게는 노출되지 않는다.
+     */
+    @MessageExceptionHandler(BusinessException.class)
+    @SendToUser(destinations = ERROR_QUEUE, broadcast = false)
+    public ChatStompErrorResponse handleBusinessException(BusinessException e) {
+        return ChatStompErrorResponse.of(e.getErrorCode().getCode(), e.getMessage());
+    }
+
+    /**
+     * payload 검증 실패(@Valid). 1000자 초과·빈 내용·잘못된 id 형식 등.
+     *
+     * 잘못된 입력 하나로 연결이 끊기면 사용자는 "채팅이 갑자기 안 된다"로 겪는다.
+     * 원인을 알려주고 연결은 유지한다.
+     */
+    @MessageExceptionHandler(MethodArgumentNotValidException.class)
+    @SendToUser(destinations = ERROR_QUEUE, broadcast = false)
+    public ChatStompErrorResponse handleValidationException(MethodArgumentNotValidException e) {
+        String message = e.getBindingResult().getFieldErrors().stream()
+                .findFirst()
+                .map(FieldError::getDefaultMessage)
+                .orElse("요청 형식이 올바르지 않습니다.");
+        return ChatStompErrorResponse.of(ErrorCode.COMMON_INVALID_PARAM.getCode(), message);
     }
 }
