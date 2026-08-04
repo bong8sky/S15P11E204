@@ -104,12 +104,21 @@ function markMessageDeletedInCache(
  * "내 읽음이 확인되는 지점"과 "연결이 (다시) 붙은 지점"마다 REST 스냅샷으로 수렴시킨다
  * — 잠깐 어긋나 있어도 다음 수렴 지점에서 반드시 맞는 값으로 돌아온다.
  */
+let resyncDmBadgeInFlight = false
+
 export function resyncDmBadge(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: ['chat', 'room-list'] })
+  // 짧은 시간에 여러 곳(셀프에코·입장 발행 안전망)이 겹쳐 불러도 GET은 1개로 합친다
+  // — api/client.ts의 재발급 공유 Promise와 같은 취지.
+  if (resyncDmBadgeInFlight) return
+  resyncDmBadgeInFlight = true
   void getChatUnreadCount()
     .then((count) => useBadgeStore.getState().setDmUnreadCount(count))
     .catch(() => {
       // 실패해도 옛 값 유지 — 다음 읽음·재연결 때 다시 시도된다.
+    })
+    .finally(() => {
+      resyncDmBadgeInFlight = false
     })
 }
 
@@ -141,6 +150,14 @@ export function handleChatRoomUpdateEvent(
 
   // 대화 목록의 마지막 메시지 미리보기·방별 안읽음 수 갱신.
   queryClient.invalidateQueries({ queryKey: ['chat', 'room-list'] })
+
+  // 그 방의 메시지 캐시에도 반영해 둔다 — payload의 message가 방 topic과 완전히 같은
+  // DTO인 이유가 이 용도다(백엔드 주석: "두 경로의 메시지를 같은 코드로 다룬다").
+  // 방 밖에서 받은 메시지를 캐시에 안 넣어두면, staleTime(30초) 안에 그 방을 다시
+  // 열었을 때 리페치가 없어 새 메시지가 화면에 안 보이고, 입장 읽음 발행도 캐시의
+  // 낡은 newest까지만 커버해 "내가 읽었는데 상대 화면의 안읽음 숫자가 안 사라지는"
+  // 문제가 생긴다. 한 번도 안 연 방은 캐시가 없어 무시된다(첫 입장 때 REST가 채움).
+  appendMessagesToCache(queryClient, event.room_id, [event.message])
 
   if (event.message.sender_id === myUserId) return
   if (event.room_id === useBadgeStore.getState().activeDmRoomId) return
@@ -213,16 +230,22 @@ export function useChatRooms(keyword: string) {
  *
  * ⚠️ 이 REST 조회 자체는 읽음 처리 부수효과가 없다(실제 백엔드 ChatMessageService.
  * getMessages 확인 완료 — 순수 조회, @Transactional(readOnly = true)). 읽음은 STOMP
- * SEND /app/chat/rooms/{room_id}/read로 명시적으로 알려야 서버가 처리한다. 그래서
- * 초기 페이지가 로드되면 그 안의 가장 최신 message_id로 읽음을 발행한다 — "방에
- * 들어와서 이미 쌓여있던 메시지까지 읽었다"는 뜻. 실제로 안읽음 수·뱃지가 줄어드는
- * 것은 서버가 되돌려주는 /topic/chat/rooms/{room_id}/read 이벤트를 받았을 때다
- * (useChatRoomLive의 handleReadFrame이 처리 — 발행과 반영을 분리한 이유는 그 파일 참고).
+ * SEND /app/chat/rooms/{room_id}/read로 명시적으로 알려야 서버가 처리한다. 발행은
+ * "화면이 아는 가장 최신 message_id가 전진할 때마다"다(워터마크 — 아래 ref 주석 참고):
+ * 입장 시 캐시/초기 로드 기준으로 한 번, 이후 리페치·실시간 수신으로 newest가 갱신되면
+ * 그때마다 따라간다. 안읽음 수·뱃지 반영은 서버가 되돌려주는
+ * /topic/chat/rooms/{room_id}/read 이벤트(useChatRoomLive의 handleReadFrame) +
+ * 발행 후 재동기화 안전망(resyncDmBadge)이 담당한다.
  */
 export function useChatMessages(roomId: number) {
   const queryClient = useQueryClient()
   const socketStatus = useStompConnectionStatus()
-  const hasMarkedRead = useRef(false)
+  // 방별 "여기까지 읽음 발행했다" 워터마크. 입장 1회 플래그가 아니라 워터마크인 이유:
+  // 입장 직후 캐시(낡은 newest)로 한 번 발행하고 끝내면, 곧이어 리페치·실시간 수신으로
+  // newest가 전진해도 읽음이 따라가지 않아 서버 안읽음이 남는다 — "내가 다 읽었는데
+  // 상대 화면의 숫자가 안 사라지는" 문제의 원인이었다. newest가 워터마크를 넘을 때마다
+  // 다시 발행한다(값이 같으면 서버가 moved=false로 무시하므로 중복 발행도 무해).
+  const readWatermarkRef = useRef<{ roomId: number; messageId: number } | null>(null)
 
   const query = useInfiniteQuery({
     queryKey: ['chat', 'rooms', roomId, 'messages'],
@@ -236,20 +259,15 @@ export function useChatMessages(roomId: number) {
         : undefined,
   })
 
-  // 이 페이지는 방을 옮겨도 리마운트되지 않는다(라우트 param만 바뀜) — hasMarkedRead를
-  // roomId가 바뀔 때 리셋해주지 않으면 세션 중 처음 연 방에서만 발행되고 그 뒤로 옮긴
-  // 방들은 영영 읽음 처리가 안 나간다.
-  useEffect(() => {
-    hasMarkedRead.current = false
-  }, [roomId])
-
   useEffect(() => {
     const newestMessageId = query.data?.pages[0]?.page_info.newest_message_id
-    if (newestMessageId == null || hasMarkedRead.current) return
+    if (newestMessageId == null) return
     // 연결 전에 발행하면 publishStomp가 조용히 버린다(fire-and-forget) — 새로고침 직후엔
     // REST(메시지 조회)가 STOMP 연결보다 먼저 끝나는 일이 흔해서, 여기서 걸러주지 않으면
     // 입장 읽음이 통째로 유실된다. socketStatus가 deps에 있어 연결되면 다시 시도된다.
     if (socketStatus !== 'connected') return
+    const watermark = readWatermarkRef.current
+    if (watermark && watermark.roomId === roomId && watermark.messageId >= newestMessageId) return
 
     // 매크로태스크로 한 박자 미룬다: 캐시된 방에 재입장하면 데이터가 첫 렌더부터 있어
     // 이 effect가 useChatRoomLive의 구독 effect보다 먼저 실행되는데(훅 호출 순서 = effect
@@ -257,14 +275,11 @@ export function useChatMessages(roomId: number) {
     // 즉시 브로드캐스트하므로 아직 구독 전인 나만 셀프에코를 놓친다 — "서버가 셀프에코를
     // 안 준다"로 보였던 실측의 정체가 이 레이스다(백엔드는 topic 전체 브로드캐스트가 맞음).
     const timer = setTimeout(() => {
-      hasMarkedRead.current = true
       const published = publishStomp(`/app/chat/rooms/${roomId}/read`, {
         last_read_message_id: newestMessageId,
       })
-      if (!published) {
-        hasMarkedRead.current = false // 그 사이 끊겼으면 다음 연결 때 재시도.
-        return
-      }
+      if (!published) return // 그 사이 끊겼으면 워터마크를 안 올렸으니 다음 연결 때 재시도된다.
+      readWatermarkRef.current = { roomId, messageId: newestMessageId }
       // 셀프에코가 어떤 이유로든 안 와도(위 레이스, 이미 최신이라 서버가 이벤트를 생략하는
       // 경우 등) 뱃지가 옛 값에 갇히지 않게, 서버가 읽음을 반영할 시간을 조금 주고 직접
       // 재동기화한다. 에코가 정상히 오면 같은 값을 한 번 더 맞추는 것뿐이라 무해하다.
