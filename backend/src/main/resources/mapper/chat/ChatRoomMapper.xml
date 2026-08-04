@@ -133,12 +133,17 @@
         LIMIT #{size}
     </select>
 
-    <!-- 상대방 정보를 방 목록 전체에 대해 한 번에 조회한다(N+1 방지) -->
+    <!--
+      상대방 정보를 방 목록 전체에 대해 한 번에 조회한다(N+1 방지).
+      last_read_message_id는 목록에서 "내 마지막 메시지를 상대가 읽었나"를 표시하는 데 쓴다
+      (프론트 요청). dm_members에 이미 있는 값이라 조인이 늘지 않는다.
+    -->
     <select id="selectCounterparts" resultType="com.helloworld.domain.chat.entity.ChatRoomCounterpart">
         SELECT m.room_id          AS roomId,
                u.user_id          AS userId,
                u.nickname         AS nickname,
-               u.profile_image_url AS profileImageUrl
+               u.profile_image_url AS profileImageUrl,
+               m.last_read_message_id AS lastReadMessageId
         FROM dm_members m
         JOIN users u ON u.user_id = m.user_id
         WHERE m.user_id &lt;&gt; #{userId}

@@ -36,7 +36,8 @@ public class ChatRoomSummaryResponse {
                                              List<ChatRoomCounterpart> counterparts,
                                              String deletedPlaceholder) {
         List<Counterpart> people = counterparts.stream()
-                .map(c -> new Counterpart(c.getUserId(), c.getNickname(), c.getProfileImageUrl()))
+                .map(c -> new Counterpart(c.getUserId(), c.getNickname(),
+                        c.getProfileImageUrl(), c.getLastReadMessageId()))
                 .toList();
 
         LastMessage last = null;
@@ -62,6 +63,19 @@ public class ChatRoomSummaryResponse {
         private Long userId;
         private String nickname;
         private String profileImageUrl;
+
+        /**
+         * 이 사람이 어디까지 읽었는지. 목록에서 "내 마지막 메시지를 상대가 읽었나"를
+         * 판단하는 데 쓴다(`last_read_message_id >= last_message.message_id`면 읽음).
+         *
+         * <p>아직 아무 메시지도 읽지 않았으면 <b>null이라 응답에서 아예 빠진다</b>
+         * (전역 설정 default-property-inclusion: non_null). 프론트는 "필드가 없음 = 안 읽음"으로 다뤄야 한다.
+         *
+         * <p>남의 읽음 위치를 내려주는 것은 이미 하고 있는 일이다 —
+         * 읽음 이벤트(/topic/chat/rooms/{roomId}/read)가 같은 값을 실시간으로 보낸다.
+         * 이 필드는 목록 진입 시점의 초기값을 채워, 이벤트를 받기 전에도 읽음 표시가 맞게 보이도록 한다.
+         */
+        private Long lastReadMessageId;
     }
 
     /** 메시지가 아직 없는 방은 이 값이 null이다 */
