@@ -5,6 +5,7 @@ import com.helloworld.domain.search.mapper.SearchMapper;
 import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,6 +15,7 @@ import java.util.List;
  * 검색 비즈니스 로직 (서비스 계층). 트랜잭션 경계는 이 계층에만 둔다.
  * 최근 검색어(search_histories) 조회·삭제를 담당한다.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SearchService {
@@ -50,7 +52,12 @@ public class SearchService {
         if (!ownerId.equals(userId)) {
             throw new BusinessException(ErrorCode.SEARCH_HISTORY_FORBIDDEN);
         }
-        searchMapper.deleteById(searchId);
+        // user_id로 스코프해 소유자 것만 삭제(방어 심화). 소유 확인 직후라 보통 1행,
+        // 0행이면 확인~삭제 사이 동시 삭제된 경쟁 상황 → 멱등이라 성공 처리하되 흔적을 남긴다.
+        int deleted = searchMapper.deleteById(searchId, userId);
+        if (deleted == 0) {
+            log.warn("검색 기록 삭제 0행 (경쟁 삭제 추정): searchId={}, userId={}", searchId, userId);
+        }
     }
 
     /** 로그인 사용자의 검색 기록 전체 삭제. */

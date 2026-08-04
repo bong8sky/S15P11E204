@@ -1,5 +1,6 @@
 package com.helloworld.domain.search.service;
 
+import com.helloworld.domain.search.dto.response.RecentSearchResponse;
 import com.helloworld.domain.search.mapper.SearchMapper;
 import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
@@ -12,7 +13,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -53,6 +56,22 @@ class SearchServiceTest {
     }
 
     @Test
+    @DisplayName("최근 검색어: 매퍼가 돌려준 목록을 그대로 반환한다")
+    void getRecentReturnsMapperResult() {
+        RecentSearchResponse row = new RecentSearchResponse();
+        row.setSearchId(5L);
+        row.setKeyword("React");
+        row.setSearchType("TECH_STACK");
+        given(searchMapper.selectRecentByUser(ME, 10)).willReturn(List.of(row));
+
+        List<RecentSearchResponse> result = searchService.getRecentSearches(ME, 10);
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).getKeyword()).isEqualTo("React");
+        assertThat(result.get(0).getSearchType()).isEqualTo("TECH_STACK");
+    }
+
+    @Test
     @DisplayName("삭제: 없는 기록이면 SEARCH_HISTORY_NOT_FOUND, 삭제는 하지 않는다")
     void deleteNotFound() {
         given(searchMapper.selectOwnerId(SEARCH_ID)).willReturn(null);
@@ -62,7 +81,7 @@ class SearchServiceTest {
                 .extracting(e -> ((BusinessException) e).getErrorCode())
                 .isEqualTo(ErrorCode.SEARCH_HISTORY_NOT_FOUND);
 
-        verify(searchMapper, never()).deleteById(SEARCH_ID);
+        verify(searchMapper, never()).deleteById(anyLong(), anyLong());
     }
 
     @Test
@@ -75,17 +94,18 @@ class SearchServiceTest {
                 .extracting(e -> ((BusinessException) e).getErrorCode())
                 .isEqualTo(ErrorCode.SEARCH_HISTORY_FORBIDDEN);
 
-        verify(searchMapper, never()).deleteById(SEARCH_ID);
+        verify(searchMapper, never()).deleteById(anyLong(), anyLong());
     }
 
     @Test
     @DisplayName("삭제: 본인 기록이면 삭제한다")
     void deleteSuccess() {
         given(searchMapper.selectOwnerId(SEARCH_ID)).willReturn(ME);
+        given(searchMapper.deleteById(SEARCH_ID, ME)).willReturn(1);
 
         searchService.deleteRecentSearch(ME, SEARCH_ID);
 
-        verify(searchMapper).deleteById(SEARCH_ID);
+        verify(searchMapper).deleteById(SEARCH_ID, ME);
     }
 
     @Test

@@ -23,6 +23,7 @@
     <delete id="deleteById">
         DELETE FROM search_histories
         WHERE search_id = #{searchId}
+          AND user_id = #{userId}
     </delete>
 
     <delete id="deleteAllByUser">
