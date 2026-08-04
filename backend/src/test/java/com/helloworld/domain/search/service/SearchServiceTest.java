@@ -203,4 +203,26 @@ class SearchServiceTest {
         assertThat(res).isInstanceOf(CursorResponse.class);
         verify(searchMapper, never()).searchPostsByContent(any(), any(), anyInt());
     }
+
+    /* ===================== 검색어 자동저장 ===================== */
+
+    @Test
+    @DisplayName("자동저장: 유효 검색어면 UPSERT 후 최대 10개로 정리한다")
+    void recordSearchUpsertsAndPrunes() {
+        searchService.recordSearch(ME, "spring", "POST");
+
+        verify(searchMapper).upsertHistory(ME, "spring", "POST");
+        verify(searchMapper).pruneHistory(ME, 10);
+    }
+
+    @Test
+    @DisplayName("자동저장: 널/빈값/2자 미만이면 저장하지 않는다")
+    void recordSearchSkipsInvalid() {
+        searchService.recordSearch(ME, null, "ALL");
+        searchService.recordSearch(ME, "   ", "ALL");
+        searchService.recordSearch(ME, "a", "ALL");
+
+        verify(searchMapper, never()).upsertHistory(anyLong(), any(), any());
+        verify(searchMapper, never()).pruneHistory(anyLong(), anyInt());
+    }
 }

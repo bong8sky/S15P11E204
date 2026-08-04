@@ -104,4 +104,28 @@
         LIMIT #{limit}
     </select>
 
+    <!-- ===================== 검색어 자동저장 ===================== -->
+
+    <!-- UPSERT: (user_id, keyword, search_type) UNIQUE(uk_search_histories)라 중복이면 searched_at만 최신화 -->
+    <insert id="upsertHistory">
+        INSERT INTO search_histories (user_id, keyword, search_type, searched_at)
+        VALUES (#{userId}, #{keyword}, #{searchType}, NOW())
+        ON DUPLICATE KEY UPDATE searched_at = NOW()
+    </insert>
+
+    <!-- 최근 keepN개만 남기고 삭제. 파생 테이블(t)로 감싸 같은 테이블 수정+서브쿼리 제약 우회. -->
+    <delete id="pruneHistory">
+        DELETE FROM search_histories
+        WHERE user_id = #{userId}
+          AND search_id NOT IN (
+              SELECT search_id FROM (
+                  SELECT search_id
+                  FROM search_histories
+                  WHERE user_id = #{userId}
+                  ORDER BY searched_at DESC, search_id DESC
+                  LIMIT #{keepN}
+              ) t
+          )
+    </delete>
+
 </mapper>

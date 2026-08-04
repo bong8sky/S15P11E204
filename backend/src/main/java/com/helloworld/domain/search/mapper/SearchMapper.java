@@ -44,4 +44,14 @@ public interface SearchMapper {
     List<PostSearchResponse> searchPostsByTechStack(@Param("keyword") String keyword,
                                                   @Param("cursor") Long cursor,
                                                   @Param("limit") int limit);
+
+    /* ===================== 검색어 자동저장 ===================== */
+
+    /** 검색어 저장(UPSERT). uk_search_histories 중복이면 searched_at만 최신화(최상단). */
+    int upsertHistory(@Param("userId") Long userId,
+                      @Param("keyword") String keyword,
+                      @Param("searchType") String searchType);
+
+    /** 유저의 최근 keepN개만 남기고 오래된 검색 기록 삭제. */
+    int pruneHistory(@Param("userId") Long userId, @Param("keepN") int keepN);
 }

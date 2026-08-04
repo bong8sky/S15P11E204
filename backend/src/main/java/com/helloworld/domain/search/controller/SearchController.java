@@ -38,6 +38,8 @@ public class SearchController {
             @RequestParam(value = "cursor", required = false) Long cursor,
             @RequestParam(value = "size", defaultValue = "15") int size) {
         Object data = searchService.search(userId, keyword, type, cursor, size);
+        // 검색 성공 시에만(위에서 예외 없으면) 검색어를 비동기로 자동저장(best-effort)
+        searchService.recordSearch(userId, keyword, type);
         return ResponseEntity.ok(ApiResponse.success(data));
     }
 

@@ -11,6 +11,7 @@ import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,6 +34,8 @@ public class SearchService {
     private static final int MAX_SEARCH_SIZE = 50;
     /** ALL 검색 시 범주별 미리보기 개수. */
     private static final int ALL_PREVIEW_SIZE = 3;
+    /** 유저당 보관하는 최근 검색어 최대 개수. */
+    private static final int MAX_STORED_HISTORY = 10;
 
     private final SearchMapper searchMapper;
 
@@ -64,6 +67,35 @@ public class SearchService {
                     fetchPostsByContent(kw, null, ALL_PREVIEW_SIZE),
                     fetchPostsByTechStack(kw, null, ALL_PREVIEW_SIZE));
         };
+    }
+
+    /**
+     * 검색어 자동저장(best-effort, 비동기). 검색 실행 후 컨트롤러가 호출한다.
+     * UPSERT(같은 keyword+type이면 최신화)로 중복을 원자적으로 흡수하고, 유저당 최대 10개만 남긴다.
+     * 별도 스레드·트랜잭션에서 돌며 실패해도 검색 응답에는 영향 없다(로그만).
+     *
+     * @param userId     로그인 사용자 id
+     * @param rawKeyword 원본 검색어
+     * @param rawType    ALL/USER/POST/TECH_STACK
+     */
+    @Async
+    @Transactional
+    public void recordSearch(Long userId, String rawKeyword, String rawType) {
+        if (rawKeyword == null || rawKeyword.isBlank()) {
+            return;
+        }
+        String keyword = rawKeyword.trim();
+        if (keyword.length() < MIN_KEYWORD_LENGTH) {
+            return; // 정상 경로에선 이미 검증됨. 방어적으로 한 번 더.
+        }
+        try {
+            String type = SearchType.from(rawType).name();
+            searchMapper.upsertHistory(userId, keyword, type);
+            searchMapper.pruneHistory(userId, MAX_STORED_HISTORY);
+        } catch (Exception e) {
+            // 자동저장은 부가 기능 — 실패해도 검색 자체엔 영향 주지 않는다.
+            log.warn("검색어 자동저장 실패: userId={}, keyword={}", userId, keyword, e);
+        }
     }
 
     /* 범주별 조회 — 이스케이프·정제를 한곳에 모아 ALL·단일 범주가 공유한다. */

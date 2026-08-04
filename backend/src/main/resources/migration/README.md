@@ -37,6 +37,7 @@ docker exec -it helloworld-mysql mysql -uroot -p helloworld
 | 005 | `dm_messages (room_id, message_id, sender_id)` 인덱스 추가 (대화 목록 성능) | ✅ 2026-08-04 |
 | 006 | `post_likes` 커서 인덱스 2개 추가 + 중복된 `idx_post_likes_user` 제거 | ⬜ 미적용 |
 | 007 | `posts.content` ngram FULLTEXT 인덱스 추가 (검색 파트 — **없으면 통합검색 기본(ALL)이 500**) | ⬜ 미적용 |
+| 008 | `search_histories (user_id, keyword, search_type)` UNIQUE 추가 (검색어 자동저장 UPSERT 원자성) | ⬜ 미적용 |
 
 > ⚠️ **번호를 정하기 전에 `git fetch` 후 `origin/develop`의 이 디렉터리를 확인하세요.**
 > 2026-08-04에 두 브랜치가 동시에 `005`를 써서 충돌했습니다
