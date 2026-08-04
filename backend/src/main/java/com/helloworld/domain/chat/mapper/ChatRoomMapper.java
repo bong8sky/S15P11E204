@@ -1,6 +1,7 @@
 package com.helloworld.domain.chat.mapper;
 
 import com.helloworld.domain.chat.entity.ChatRoomCounterpart;
+import com.helloworld.domain.chat.entity.ChatRoomMemberUnread;
 import com.helloworld.domain.chat.entity.ChatRoomSummary;
 import com.helloworld.domain.chat.entity.DmRoom;
 import org.apache.ibatis.annotations.Mapper;
@@ -71,4 +72,12 @@ public interface ChatRoomMapper {
 
     /** 전체 안읽음 합계 (앱 아이콘·헤더 뱃지용) */
     int selectTotalUnreadCount(@Param("userId") Long userId);
+
+    /**
+     * 한 방의 현재 참여자 전원과 <b>각자의</b> 안읽음 수.
+     *
+     * 개인 큐 갱신에 쓴다. 읽은 위치가 사람마다 다르므로 안읽음 수도 사람마다 다르고,
+     * 참여자별로 따로 조회하면 단체방에서 N+1이 된다. 그래서 한 번에 받는다.
+     */
+    List<ChatRoomMemberUnread> selectMemberUnreadCounts(@Param("roomId") Long roomId);
 }

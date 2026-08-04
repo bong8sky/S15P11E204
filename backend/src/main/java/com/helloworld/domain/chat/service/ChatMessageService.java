@@ -3,6 +3,7 @@ package com.helloworld.domain.chat.service;
 import com.helloworld.domain.chat.dto.request.ChatMessageSendRequest;
 import com.helloworld.domain.chat.dto.response.ChatMessageListResponse;
 import com.helloworld.domain.chat.dto.response.ChatMessageResponse;
+import com.helloworld.domain.chat.entity.ChatRoomMemberUnread;
 import com.helloworld.domain.chat.entity.DmMessage;
 import com.helloworld.domain.chat.mapper.ChatMessageMapper;
 import com.helloworld.domain.chat.mapper.ChatRoomMapper;
@@ -44,8 +45,12 @@ public class ChatMessageService {
      * 전송 결과. {@code created}가 false면 중복 전송이라 새로 저장하지 않았다는 뜻이다.
      * 컨트롤러가 이 값을 보고 브로드캐스트 여부를 결정한다 — 재시도까지 다시 뿌리면
      * 방 사람들에게 같은 메시지가 두 번 보인다.
+     *
+     * {@code memberUnreads}는 개인 큐 갱신용으로, 새로 저장된 경우에만 채워진다
+     * (중복 전송이면 안읽음 수가 달라지지 않으므로 알릴 것이 없다).
      */
-    public record SendResult(ChatMessageResponse message, boolean created) {
+    public record SendResult(ChatMessageResponse message, boolean created,
+                             List<ChatRoomMemberUnread> memberUnreads) {
     }
 
     @Transactional
@@ -75,14 +80,23 @@ public class ChatMessageService {
             if (existing == null) {
                 throw e;   // client_message_id 외의 다른 중복이면 감추지 않고 올린다
             }
-            return new SendResult(ChatMessageResponse.from(existing), false);
+            return new SendResult(ChatMessageResponse.from(existing), false, List.of());
         }
+
+        // 참여자별 안읽음 수를 같은 트랜잭션 안에서 읽는다. 방금 넣은 메시지는 자기 트랜잭션에서
+        // 보이므로 이번 메시지까지 포함된 값이 나온다.
+        //
+        // 다른 사람이 거의 동시에 보낸 메시지는 이 스냅샷에 안 잡힐 수 있는데,
+        // STOMP 인바운드 채널이 단일 스레드라(WebSocketConfig) 같은 순간에 두 전송 트랜잭션이
+        // 겹치지 않아 실제로는 발생하지 않는다. 나중에 그 스레드 수를 늘린다면
+        // 이 값이 낮게 나온 이벤트가 늦게 도착해 뱃지가 어긋날 수 있으니 함께 검토해야 한다.
+        List<ChatRoomMemberUnread> memberUnreads = chatRoomMapper.selectMemberUnreadCounts(roomId);
 
         // insert에는 created_at을 NOW()로 넣었을 뿐이라 객체에는 값이 없다.
         // 응답 시각을 DB와 맞추려면 다시 읽어야 하지만, 왕복을 늘리지 않기 위해
         // 방금 만든 값을 그대로 쓰고 시각은 조회 시점에 DB 값이 내려간다(아래 주석 참고).
         return new SendResult(ChatMessageResponse.from(
-                reload(roomId, senderId, clientMessageId, message)), true);
+                reload(roomId, senderId, clientMessageId, message)), true, memberUnreads);
     }
 
     /**
