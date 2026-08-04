@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -80,19 +81,32 @@ public class PostService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.POST_NOT_FOUND));
     }
 
-    /** image_urls를 순번과 함께 post_medias(IMAGE)로 저장 */
+    /**
+     * image_urls를 순번과 함께 post_medias(IMAGE)로 저장.
+     *
+     * <p>빈 문자열을 걸러내는 이유: 그대로 넣으면 media_url이 빈 값인 행이 생겨
+     * 목록에서 깨진 이미지로 보인다. 걸러낸 뒤 순번을 다시 매겨 display_order에
+     * 구멍이 생기지 않게 한다(0,1,2...). 기술스택 저장도 같은 방식으로 빈 값을 건너뛴다.
+     */
     private void saveImages(Long postId, List<String> imageUrls) {
         if (CollectionUtils.isEmpty(imageUrls)) {
             return;
         }
         List<PostMedia> medias = new ArrayList<>();
-        for (int i = 0; i < imageUrls.size(); i++) {
+        int order = 0;
+        for (String url : imageUrls) {
+            if (!StringUtils.hasText(url)) {
+                continue;
+            }
             medias.add(PostMedia.builder()
                     .postId(postId)
                     .mediaType("IMAGE")
-                    .mediaUrl(imageUrls.get(i))
-                    .displayOrder(i)
+                    .mediaUrl(url.trim())
+                    .displayOrder(order++)
                     .build());
+        }
+        if (medias.isEmpty()) {
+            return;
         }
         postMapper.insertPostMedias(medias);
     }
