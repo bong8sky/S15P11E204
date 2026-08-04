@@ -85,13 +85,19 @@ public class PostLikeService {
      * RDB 동기 반영 폴백. 실패해도 예외를 밖으로 던지지 않는다.
      * 좋아요 결과는 Redis에서 이미 확정됐고 사용자에게 돌려줄 값도 정해졌다.
      * 여기서 예외가 나가면 멀쩡히 성공한 좋아요가 500으로 뒤집힌다 — RDB는 백업본일 뿐이다.
+     *
+     * <p><b>예외 객체를 함께 남기는 이유</b>: 여기서 삼킨 실패는 사용자에게도, 응답에도 드러나지 않는다.
+     * 로그가 유일한 흔적이라 원인이 로그에 남지 않으면 사실상 진단이 불가능하다.
+     * 실제로 {@code e.getMessage()}만 찍던 동안 데드락 예외의 메시지가 비어 있어서
+     * 로그가 "실패 (postId=3, ...): "로 끝났고, InnoDB 상태를 직접 조회해야 원인을 찾을 수 있었다.
      */
     private void syncFallback(PostLikeEvent event) {
         try {
             rdbSyncer.sync(event);
         } catch (Exception e) {
-            log.warn("좋아요 RDB 동기 반영 실패 (postId={}, actorUserId={}, liked={}): {}",
-                    event.postId(), event.actorUserId(), event.liked(), e.getMessage());
+            log.warn("좋아요 RDB 동기 반영 실패 — Redis와 RDB가 어긋난 상태로 남는다 "
+                            + "(postId={}, actorUserId={}, liked={})",
+                    event.postId(), event.actorUserId(), event.liked(), e);
         }
     }
 
