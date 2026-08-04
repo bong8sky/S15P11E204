@@ -6,6 +6,7 @@ import com.helloworld.global.exception.ErrorCode;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -51,7 +52,16 @@ public class FileService {
 
     private static final DateTimeFormatter KEY_PREFIX = DateTimeFormatter.ofPattern("yyyy/MM");
 
-    private final MinioClient minioClient;
+    /**
+     * MinIO 클라이언트를 <b>직접 주입받지 않는 이유</b> (2026-08-04 운영 장애):
+     * 자격증명이 비어 있으면 클라이언트 빈이 만들어지지 않는다(null). 그때 직접 주입받으면
+     * 이 서비스 생성이 실패하고 스프링 컨텍스트가 통째로 취소되어 <b>앱이 크래시 루프에 빠진다</b> —
+     * 업로드와 무관한 로그인·피드·채팅까지 멈춘다. 실제로 환경변수를 잘못된 위치에 넣어 그렇게 됐다.
+     *
+     * {@code ObjectProvider}로 받으면 없을 때 null이 나오므로, 업로드 요청만 실패시키고
+     * 앱은 정상 기동한다. 팔로우·좋아요가 {@code SqsTemplate}에 쓰는 것과 같은 패턴이다.
+     */
+    private final ObjectProvider<MinioClient> minioClientProvider;
 
     @Value("${app.minio.bucket}")
     private String bucket;
@@ -71,6 +81,14 @@ public class FileService {
         String contentType = ALLOWED.get(extension);
         if (contentType == null) {
             throw new BusinessException(ErrorCode.FILE_UNSUPPORTED_TYPE);
+        }
+
+        MinioClient minioClient = minioClientProvider.getIfAvailable();
+        if (minioClient == null) {
+            // 설정이 없어 클라이언트를 못 만든 상태. 사용자에게는 일시적 실패로 보이고,
+            // 서버 로그에는 원인(설정 누락)이 기동 시점에 이미 경고로 남아 있다.
+            log.error("[minio] 클라이언트가 없어 업로드를 처리할 수 없습니다. app.minio.* 설정을 확인하세요.");
+            throw new BusinessException(ErrorCode.FILE_UPLOAD_FAILED);
         }
 
         String key = buildKey(extension);

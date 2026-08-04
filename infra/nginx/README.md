@@ -59,9 +59,11 @@
 
 | 설정 | 없으면 생기는 일 |
 | --- | --- |
-| `client_max_body_size 6m` (`/api/`에) | 기본 1MB. **5MB 이미지가 nginx에서 413으로 막힌다** — 앱 설정만 올려도 소용없다 |
+| `client_max_body_size 20m` (`/api/`에) | 기본 1MB. **5MB 이미지가 nginx에서 413으로 막힌다** — 앱 설정만 올려도 소용없다. 앱 한도(5MB)보다 넉넉히 두는 이유는 아래 참고 |
 | `Cache-Control immutable` | 같은 이미지를 매번 다시 받는다. 키가 uuid라 내용이 바뀔 수 없어 안전하다 |
 | `proxy_intercept_errors` | 없는 파일에 MinIO의 XML 오류가 그대로 노출된다 |
+
+⚠️ **nginx 한도는 앱 한도보다 넉넉해야 한다.** 둘을 같은 값(6m/5MB)으로 뒀다가, 초과 업로드에서 nginx가 먼저 잡아 **봉투 없는 413 HTML**을 반환했다. 프론트가 `FILE_TOO_LARGE`를 읽을 수 없어 "왜 실패했는지" 안내가 불가능했다. 지금은 nginx 20m / 앱 5MB로, **크기 판정을 앱이 하고 규약대로 400 + 코드**로 응답한다. nginx는 말도 안 되는 크기만 막는 마지막 방어선이다.
 
 ⚠️ **MinIO 주소(`:9000`)를 프론트에 직접 내려주면 안 된다.** HTTPS가 아니라 브라우저가 혼합 콘텐츠로 차단하고, 포트가 열려 있다는 사실도 드러난다. 백엔드는 `app.minio.public-base-url`(= `https://i15e204.p.ssafy.io/files`)만 응답에 담는다.
 
@@ -118,7 +120,8 @@ curl -s -o /dev/null -w "%{http_code}\n" https://i15e204.p.ssafy.io/files/no-suc
 
 | 날짜 | 내용 |
 | --- | --- |
-| 2026-08-04 | `/files/` location(MinIO 프록시) + `/api/`에 `client_max_body_size 6m` 추가 (파일 업로드). **적용 완료.** 백업: 서버 `~/i15e204.nginx.bak.20260804142622`. 확인: `/` 200 · `/api/tags` 401 · `/ws` **101**(채팅 회귀 없음) · `/files/no-such-file.png` **404**(502 아님 = MinIO 도달) · `/files/` 404(목록 차단) |
+| 2026-08-04 | `client_max_body_size` 6m → **20m**. 같은 값이면 초과 업로드에서 nginx가 먼저 잡아 봉투 없는 413 HTML이 나갔다(프론트가 사유를 읽을 수 없음). 백업: `~/i15e204.nginx.bak.20260804145243` |
+| 2026-08-04 | `/files/` location(MinIO 프록시) + `/api/`에 `client_max_body_size` 추가 (파일 업로드). **적용 완료.** 백업: 서버 `~/i15e204.nginx.bak.20260804142622`. 확인: `/` 200 · `/api/tags` 401 · `/ws` **101**(채팅 회귀 없음) · `/files/no-such-file.png` **404**(502 아님 = MinIO 도달) · `/files/` 404(목록 차단) |
 | 2026-08-03 | `/ws` location + `websocket-upgrade.conf` 추가 (채팅 WebSocket). 백업: 서버 `~/i15e204.nginx.bak.20260803005841` |
 | 그 이전 | HTTPS(Certbot), `/` 프론트 프록시, `/api/` 백엔드 프록시 — 이 레포에 기록되기 전에 설정됨 |
 
