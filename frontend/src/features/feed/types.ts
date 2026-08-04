@@ -90,6 +90,25 @@ export interface FeedResponse {
   has_next: boolean
 }
 
+// ── 게시글 상세 (백엔드 미구현, 위와 같은 임시 계약) ──
+
+/**
+ * GET /api/posts/{post_id} — 상세는 피드 카드 필드에 링크·요약이 더 붙는다.
+ * content는 Markdown 전문 그대로 렌더한다 (피드는 발췌, 상세는 전문).
+ */
+export interface PostDetailResponse extends PostSummary {
+  github_url: string | null
+  /** 서버 posts.project_link — 좌측 체험 영역 iframe에 넣는 배포 URL. 깃허브 주소가 아니라 아무 배포 사이트나 된다. */
+  deploy_url: string | null
+  /** 서버 posts.ai_summary. null이면 아직 생성 전 — AI 요약 버튼이 생성 API를 부른다. */
+  ai_summary: string | null
+}
+
+/** POST /api/posts/{post_id}/ai-summary — 요약을 생성해 저장하고 돌려준다. */
+export interface AiSummaryResponse {
+  summary: string
+}
+
 // ── 좋아요·댓글 (백엔드 미구현, 위와 같은 임시 계약) ──
 
 /** POST /api/posts/{post_id}/like — 토글 후 서버 기준 최종 상태를 돌려준다. */
@@ -101,6 +120,39 @@ export interface ToggleLikeResponse {
 /** GET /api/posts/{post_id}/likes — 좋아요 누른 사용자 목록. */
 export interface PostLikesResponse {
   users: PostAuthor[]
+  next_cursor: number | null
+  has_next: boolean
+}
+
+// ── 내가 좋아요한 게시물 (GET /api/users/{user_id}/liked-posts) ──
+// 위의 임시 계약들과 달리 **백엔드 구현이 이미 있다** (UserLikedPostController, 2026-08-03
+// develop 머지). 아래 타입은 그 실물(LikedPostResponse + CursorResponse)을 그대로 옮긴 것.
+
+/**
+ * 좋아요한 게시물 1개 — post_likes 기준으로 posts·users를 JOIN한 결과.
+ * 피드(PostSummary)와 달리 작성자가 중첩 객체(author)가 아니라 평평한 필드로 온다.
+ */
+export interface LikedPostItem {
+  /** 커서로 쓰는 값 (post_likes.like_id). 목록은 이 값 내림차순 = 좋아요 누른 최신순. */
+  like_id: number
+  post_id: number
+  post_type: PostType
+  content: string
+  /** 카드뉴스는 첫 이미지가 대표컷으로 들어온다 (서버 JOIN 기준). */
+  thumbnail_url: string | null
+  like_count: number
+  comment_count: number
+  author_id: number
+  author_nickname: string
+  author_profile_image_url: string | null
+  /** 내가 좋아요를 누른 시각 (post_likes.created_at). */
+  liked_at: string
+  post_created_at: string
+}
+
+/** 백엔드 공통 CursorResponse<T> 포맷 — 피드의 FeedResponse(posts)와 달리 items 키다. */
+export interface LikedPostsResponse {
+  items: LikedPostItem[]
   next_cursor: number | null
   has_next: boolean
 }
@@ -117,4 +169,9 @@ export interface PostCommentsResponse {
   comments: PostComment[]
   next_cursor: number | null
   has_next: boolean
+}
+
+/** POST /api/posts/{post_id}/comments — 응답 data는 생성된 PostComment (낙관적 임시 항목을 서버 값으로 교체용). */
+export interface CommentCreateRequest {
+  content: string
 }

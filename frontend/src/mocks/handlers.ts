@@ -1,5 +1,6 @@
 import { delay, http, HttpResponse, passthrough } from 'msw'
 import type {
+  CommentCreateRequest,
   PostAuthor,
   PostComment,
   PostCreateRequest,
@@ -56,6 +57,34 @@ const MOCK_USERS = [
 const MOCK_ME = { user_id: 999, nickname: '나', profile_image_url: null }
 
 const SEED_POSTS: PostSummary[] = [
+  {
+    post_id: 28,
+    post_type: 'PROJECT',
+    author: MOCK_USERS[3],
+    content:
+      '# Block Battle\n\n웹 PvP 블록 퍼즐 게임입니다. 접속하면 바로 상대와 매칭되고 키보드로 조작해요. 왼쪽 데모에서 바로 한 판 해보세요!',
+    thumbnail_url: 'https://picsum.photos/seed/post28/600/338',
+    image_urls: [],
+    tech_stacks: ['JavaScript', 'Canvas', 'Node.js'],
+    like_count: 17,
+    comment_count: 4,
+    is_liked: false,
+    created_at: '2026-08-01T20:15:00Z',
+  },
+  {
+    post_id: 27,
+    post_type: 'PROJECT',
+    author: MOCK_USERS[2],
+    content:
+      '# Tetris Battle Arena\n\n실시간 대전 테트리스를 만들고 있습니다. 배포 사이트가 iframe 삽입을 막아 두어서, 미리보기가 안 뜨면 새 창에서 열어 주세요.',
+    thumbnail_url: null,
+    image_urls: [],
+    tech_stacks: ['TypeScript', 'WebSocket'],
+    like_count: 11,
+    comment_count: 2,
+    is_liked: false,
+    created_at: '2026-07-31T13:40:00Z',
+  },
   {
     post_id: 26,
     post_type: 'PROJECT',
@@ -291,6 +320,106 @@ function commentsOf(post: PostSummary): PostComment[] {
   }))
   commentsCache.set(post.post_id, comments)
   return comments
+}
+
+// ── 게시글 상세 부가정보 — github_url·deploy_url·ai_summary ──
+// PostSummary(피드 카드)에는 없는 상세 전용 컬럼(posts.github_url/project_link/ai_summary).
+// 시드는 SEED_EXTRAS 상수로, 목 모드에서 작성·생성된 값은 sessionStorage 백업으로 관리한다
+// (createdPosts처럼 새로고침 너머로 이어야 "내가 쓴 글의 데모가 사라지는" 혼란이 없다).
+
+interface PostExtras {
+  github_url: string | null
+  deploy_url: string | null
+  ai_summary: string | null
+}
+
+// deploy_url은 iframe 차단 헤더(X-Frame-Options/frame-ancestors)가 없는 실제 사이트로
+// 골랐다 (2026-08-03 응답 헤더 검증) — 라이브 데모를 목에서 실제로 조작해 볼 수 있다.
+// 예외로 27번만 일부러 차단 사이트(tetr.io)다 — "iframe을 거부하는 배포 사이트"가
+// 어떻게 보이는지 확인하는 용도. ai_summary가 이미 있는 글(26)/없는 글(나머지)을 섞었고,
+// "데모 없음" 폴백 상태는 extras가 아예 없는 필러 프로젝트 글(#3·#6 등)이 커버한다.
+// 외부 사이트 사정(차단 헤더 추가·도메인 소멸)으로 깨지면 여기 URL만 갈아끼우면 된다.
+const SEED_EXTRAS: Record<number, Partial<PostExtras>> = {
+  28: {
+    github_url: 'https://github.com/jundev/block-battle',
+    // 비공식 블록퍼즐 게임 — 임베드 허용이라 바로 플레이된다.
+    deploy_url: 'https://tetrio.io',
+  },
+  27: {
+    github_url: 'https://github.com/ssafy/tetris-battle-arena',
+    // X-Frame-Options: SAMEORIGIN — 프레임 안에 브라우저의 거부 화면이 뜬다 (의도된 예시).
+    deploy_url: 'https://tetr.io',
+  },
+  26: {
+    github_url: 'https://github.com/ssafy/hello-world',
+    // React로 만든 TodoMVC — 시드 글 본문(React 프로젝트)과 설정이 맞는다.
+    deploy_url: 'https://todomvc.com/examples/react/dist/',
+    ai_summary:
+      '- **한 줄 소개** — 개발자들이 프로젝트를 공유하고 실시간으로 소통하는 SNS입니다.\n- **핵심 기능** — 피드·게시글, 1:1 채팅, 실시간 알림, GitHub 연동 프로필.\n- **기술 스택** — React 19와 Spring Boot 3를 축으로 MySQL·Redis를 씁니다.',
+  },
+  24: {
+    github_url: 'https://github.com/ssafy/chat-server-poc',
+    // 실시간 협업 그림판 — 실시간 채팅 PoC 글과 결이 맞는다.
+    deploy_url: 'https://excalidraw.com',
+  },
+  22: {
+    github_url: 'https://github.com/devhana/portfolio',
+    // 육각형 테트리스 게임 — 바로 플레이되는 "체험" 확인용.
+    deploy_url: 'https://hextris.io',
+  },
+  21: {
+    github_url: 'https://github.com/ssafy/algo-study',
+    // 문서형 프로젝트 예시 — 스터디 저장소 글과 결이 맞는다.
+    deploy_url: 'https://ko.vitejs.dev',
+  },
+}
+
+const POST_EXTRAS_STORAGE_KEY = 'msw:mockPostExtras'
+
+const savedExtras = new Map<number, PostExtras>(
+  loadJSON<[number, PostExtras][]>(POST_EXTRAS_STORAGE_KEY, []),
+)
+
+function saveExtras() {
+  sessionStorage.setItem(
+    POST_EXTRAS_STORAGE_KEY,
+    JSON.stringify([...savedExtras.entries()]),
+  )
+}
+
+/**
+ * 저장분(작성·요약 생성)과 시드를 **필드별로 병합**한다.
+ *
+ * 링크(github/deploy)는 시드가 우선 — AI 요약 핸들러가 저장할 때 그 시점의 extras를
+ * 통째로 스냅샷하기 때문에, "요약 한 번 생성 → 그 뒤 코드에서 시드 URL 교체 → 옛
+ * 스냅샷이 새 시드를 영영 가림" 함정이 실제로 있었다. 시드 글의 링크는 코드가 정본이다.
+ * ai_summary는 반대로 저장분 우선 — 생성 결과가 시드 초기값보다 최신이다.
+ * 목 모드에서 작성한 글은 시드 항목이 없으므로 자연히 저장분이 그대로 쓰인다.
+ */
+function extrasOf(postId: number): PostExtras {
+  const saved = savedExtras.get(postId)
+  const seed = SEED_EXTRAS[postId]
+  return {
+    github_url: seed?.github_url ?? saved?.github_url ?? null,
+    deploy_url: seed?.deploy_url ?? saved?.deploy_url ?? null,
+    ai_summary: saved?.ai_summary ?? seed?.ai_summary ?? null,
+  }
+}
+
+/** AI 요약 목 생성 — 본문 첫 문장과 기술 스택으로 그럴듯한 마크다운 요약을 만든다. */
+function mockSummaryOf(post: PostSummary): string {
+  const firstLine =
+    post.content
+      .replace(/^#{1,6}\s+.*$/gm, '') // 헤딩 제거
+      .split('\n')
+      .map((line) => line.trim())
+      .find((line) => line.length > 0) ?? '내용이 없는 게시물입니다.'
+  const stacks = post.tech_stacks.length > 0 ? post.tech_stacks.join(', ') : '명시 안 됨'
+  return [
+    `- **한 줄 소개** — ${firstLine}`,
+    `- **기술 스택** — ${stacks}`,
+    `- **읽는 포인트** — ${post.post_type === 'PROJECT' ? '라이브 데모와 저장소 링크에서 구현 디테일을 확인할 수 있어요.' : '카드 이미지를 순서대로 넘기며 핵심만 훑을 수 있어요.'}`,
+  ].join('\n')
 }
 
 // ── github: 연동 계정의 저장소 목록 ─────────────────────────────
@@ -787,6 +916,81 @@ function fakeJwt(userId: number): string {
   return `${header}.${payload}.mock-signature`
 }
 
+// ── DM: 유저 검색·채팅방 생성/재사용 (백엔드 미구현 — msw 목 대상 임시 계약) ──
+// 실제 명세 문서는 ApiResponse 래퍼 없이 camelCase였지만, 이 프로젝트는 모든 API가
+// ApiResponse+snake_case라 그 컨벤션으로 맞췄다(features/chat/types.ts 주석 참고).
+// 검색은 mockProfiles(9001~9003 + 프로필을 설정해본 계정들)에서만 찾는다 — 이 앱에
+// "전체 회원 목록" 조회 API가 없어서 실제 가입 계정까지는 검색 대상에 못 넣는다.
+const CHAT_ROOMS_STORAGE_KEY = 'msw:mockChatRooms'
+// pairKey(작은 id_큰 id) -> room_id. 1:1 방 재사용 로직(pair_key 유니크) 재현.
+const mockChatRooms = new Map<string, number>(
+  loadJSON<[string, number][]>(CHAT_ROOMS_STORAGE_KEY, []),
+)
+let nextRoomId = 5001 + mockChatRooms.size
+
+function saveChatRooms() {
+  sessionStorage.setItem(CHAT_ROOMS_STORAGE_KEY, JSON.stringify([...mockChatRooms.entries()]))
+}
+
+function pairKeyOf(a: number, b: number): string {
+  return a < b ? `${a}_${b}` : `${b}_${a}`
+}
+
+// 메시지 조회 API 호출 = "이 방을 보고 있다" → 서버가 안읽음을 리셋한다는 명세 부수효과를
+// 재현하려면 "누가 어느 방을 읽었는지" 상태가 필요하다. `${viewerId}_${roomId}` 키로 저장.
+// (실시간 읽음 이벤트 발행 — WebSocket 쪽 — 은 아직 백엔드에 없어 흉내내지 않는다.)
+const CHAT_READ_ROOMS_STORAGE_KEY = 'msw:mockChatReadRooms'
+const mockReadRooms = new Set<string>(loadJSON<string[]>(CHAT_READ_ROOMS_STORAGE_KEY, []))
+
+function saveReadRooms() {
+  sessionStorage.setItem(CHAT_READ_ROOMS_STORAGE_KEY, JSON.stringify([...mockReadRooms]))
+}
+
+function readKeyOf(viewerId: number, roomId: number): string {
+  return `${viewerId}_${roomId}`
+}
+
+// 대화 목록의 마지막 메시지 미리보기용 — 실제 메시지 전송 기능은 아직 없어서 지어낸다.
+// 실제 명세는 "메시지 0건인 방은 목록에 없음"이지만, 방금 만든 방도 화면에서 바로
+// 확인할 수 있어야 목록 기능 자체를 테스트할 수 있어서 전부 가짜 미리보기를 채운다.
+const MOCK_LAST_MESSAGES = [
+  '내일 회의 몇 시예요?',
+  'ㅋㅋㅋㅋ 그러게요',
+  '넵 확인했습니다!',
+  '지금 이동 중이에요',
+  '자료 공유드릴게요',
+]
+
+// 메시지 조회용 가짜 대화 이력. room_id 기준으로 결정적이라 새로고침해도 같은 내용.
+// 45개 이상 만들어서(초기 20개 + 과거 방향 페이징) 무한 스크롤도 테스트할 수 있게 한다.
+const MOCK_MESSAGE_TEMPLATES = [
+  '안녕하세요!',
+  '네 반갑습니다',
+  '이번 주에 시간 되세요?',
+  '넵 가능할 것 같아요',
+  'ㅋㅋㅋㅋㅋ',
+  '자료 확인해봤어요',
+  '좋은데요?',
+  '조금만 더 다듬을게요',
+  '넵 감사합니다!',
+  '내일 다시 이야기해요',
+]
+
+function mockMessagesFor(roomId: number, viewerId: number, partnerId: number) {
+  const count = 45 + (roomId % 10)
+  return Array.from({ length: count }, (_, i) => ({
+    message_id: roomId * 1000 + i,
+    room_id: roomId,
+    sender_id: i % 2 === 0 ? partnerId : viewerId,
+    message_type: 'TEXT' as const,
+    content: MOCK_MESSAGE_TEMPLATES[(roomId + i) % MOCK_MESSAGE_TEMPLATES.length],
+    client_message_id: null,
+    is_deleted: false,
+    // 5분 간격, 오름차순(과거 → 최신)이 되도록 뒤로 갈수록(= i가 클수록) 최근 시각.
+    sent_at: new Date(Date.now() - (count - i) * 5 * 60_000).toISOString(),
+  }))
+}
+
 export const handlers = [
   http.post('/api/auth/social/google', async ({ request }) => {
     await delay(400)
@@ -812,6 +1016,180 @@ export const handlers = [
         expires_in: 1800,
         user_id: userId,
         is_new: isNew,
+      },
+    })
+  }),
+
+  // ── DM: 채팅방 생성/재사용 ──
+  http.post('/api/chat/rooms', async ({ request }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    const body = (await request.json()) as { target_user_ids?: number[] } | null
+    const targetId = body?.target_user_ids?.[0]
+    if (!targetId) {
+      return HttpResponse.json(
+        { status: 'FAIL', code: 'COMMON_INVALID_PARAM', message: '잘못된 요청입니다.' },
+        { status: 400 },
+      )
+    }
+    if (targetId === viewerId) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'CHAT_CANNOT_INVITE_SELF', message: '자기 자신과는 대화할 수 없습니다.' },
+        { status: 400 },
+      )
+    }
+
+    const key = pairKeyOf(viewerId, targetId)
+    const existingRoomId = mockChatRooms.get(key)
+    if (existingRoomId !== undefined) {
+      return HttpResponse.json({
+        status: 'SUCCESS',
+        message: '요청이 처리되었습니다.',
+        data: { room_id: existingRoomId, room_type: 'DIRECT', is_new: false },
+      })
+    }
+
+    const roomId = nextRoomId++
+    mockChatRooms.set(key, roomId)
+    saveChatRooms()
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청이 처리되었습니다.',
+      data: { room_id: roomId, room_type: 'DIRECT', is_new: true },
+    })
+  }),
+
+  // ── DM: 대화 목록 조회 (진입 시 1회 스냅샷, 페이지네이션 없음) ──
+  http.get('/api/chat/rooms', async ({ request }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    const authHeader = request.headers.get('Authorization')
+
+    const myRoomEntries = [...mockChatRooms.entries()]
+      .map(([pairKey, roomId]) => {
+        const [a, b] = pairKey.split('_').map(Number)
+        if (a !== viewerId && b !== viewerId) return null
+        const partnerId = a === viewerId ? b : a
+        return { roomId, partnerId }
+      })
+      .filter((entry) => entry !== null)
+
+    const rooms = await Promise.all(
+      myRoomEntries.map(async ({ roomId, partnerId }) => {
+        const partner = await resolveUserSummary(partnerId, authHeader)
+        return {
+          room_id: roomId,
+          participants: [
+            {
+              user_id: partner.user_id,
+              nickname: partner.nickname,
+              profile_image_url: partner.profile_image_url,
+            },
+          ],
+          last_message: {
+            content: MOCK_LAST_MESSAGES[roomId % MOCK_LAST_MESSAGES.length],
+            // room_id가 클수록(=최근에 만든 방일수록) 더 최근 시각을 갖게 한다.
+            sent_at: new Date(Date.now() - (100_000 - roomId) * 1000).toISOString(),
+          },
+          // 이 방을 읽은 적 있으면 0, 아니면 room_id 기반 가짜 안읽음 수.
+          unread_count: mockReadRooms.has(readKeyOf(viewerId, roomId)) ? 0 : roomId % 4,
+        }
+      }),
+    )
+    rooms.sort((a, b) => (a.last_message.sent_at < b.last_message.sent_at ? 1 : -1))
+
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청이 처리되었습니다.',
+      data: { rooms },
+    })
+  }),
+
+  // ── DM: 메시지 조회 (before/after 커서 하나로 초기 로드·과거 페이징·갭 복구 겸용) ──
+  http.get('/api/chat/rooms/:roomId/messages', ({ request, params }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+
+    const url = new URL(request.url)
+    const beforeParam = url.searchParams.get('before')
+    const afterParam = url.searchParams.get('after')
+    if (beforeParam && afterParam) {
+      return HttpResponse.json(
+        { status: 'FAIL', code: 'COMMON_INVALID_PARAM', message: 'before·after는 동시에 지정할 수 없습니다.' },
+        { status: 400 },
+      )
+    }
+
+    const roomId = Number(params.roomId)
+    const entry = [...mockChatRooms.entries()].find(([, id]) => id === roomId)
+    if (!entry) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'CHAT_ROOM_NOT_FOUND', message: '존재하지 않는 채팅방입니다.' },
+        { status: 404 },
+      )
+    }
+    const [a, b] = entry[0].split('_').map(Number)
+    if (a !== viewerId && b !== viewerId) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'CHAT_NOT_PARTICIPANT', message: '채팅방 참여자가 아닙니다.' },
+        { status: 403 },
+      )
+    }
+    const partnerId = a === viewerId ? b : a
+    const allMessages = mockMessagesFor(roomId, viewerId, partnerId)
+
+    // 메시지 조회 = "이 방을 보고 있다" → 안읽음 리셋 (명세의 읽음 처리 부수효과).
+    mockReadRooms.add(readKeyOf(viewerId, roomId))
+    saveReadRooms()
+
+    // 실제 백엔드(ChatMessageListResponse)는 size 미지정 시 50건 기본이지만, 프론트가
+    // 항상 size=20을 보내므로(api.ts) 여기서도 20으로 고정해 실제 동작과 맞춘다.
+    let page: typeof allMessages
+    let hasPrevious: boolean
+    let hasNext: boolean
+    if (beforeParam) {
+      const idx = allMessages.findIndex((m) => m.message_id === Number(beforeParam))
+      const upto = idx === -1 ? allMessages.length : idx
+      const start = Math.max(0, upto - 20)
+      page = allMessages.slice(start, upto)
+      hasPrevious = start > 0
+      hasNext = true
+    } else if (afterParam) {
+      page = allMessages.filter((m) => m.message_id > Number(afterParam))
+      hasPrevious = true
+      hasNext = false
+    } else {
+      page = allMessages.slice(-20)
+      hasPrevious = allMessages.length > 20
+      hasNext = false
+    }
+
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청이 처리되었습니다.',
+      data: {
+        messages: page,
+        page_info: {
+          has_previous: hasPrevious,
+          has_next: hasNext,
+          oldest_message_id: page[0]?.message_id ?? null,
+          newest_message_id: page[page.length - 1]?.message_id ?? null,
+        },
       },
     })
   }),
@@ -900,6 +1278,56 @@ export const handlers = [
     })
   }),
 
+  // ── 내가 좋아요한 게시물 — 백엔드 실물(UserLikedPostController)이 있어 그 응답
+  // (CursorResponse<LikedPostResponse>, 커서 = like_id)을 그대로 재현한다.
+  // 목록은 mockPosts의 is_liked에서 파생 — 피드에서 하트를 토글하면 여기도 바로 반영된다.
+  // 경로의 userId는 무시한다: 목은 요청자 본인의 좋아요만 흉내낸다.
+  http.get('/api/users/:userId/liked-posts', async ({ request }) => {
+    await delay(350)
+    const url = new URL(request.url)
+    const cursor = Number(url.searchParams.get('cursor')) || null
+    const sizeParam = Number(url.searchParams.get('size'))
+    const size = sizeParam > 0 ? Math.min(sizeParam, 50) : 20
+    // like_id는 post_id 기반 결정적 생성 — 요청 간 커서가 흔들리지 않게. 실제 정렬 기준
+    // (좋아요 누른 최신순)은 목이 알 수 없어 post_id 내림차순으로 갈음한다.
+    const liked = mockPosts
+      .filter((post) => post.is_liked)
+      .sort((a, b) => b.post_id - a.post_id)
+      .map((post) => ({ post, like_id: 500_000 + post.post_id }))
+    const filtered = liked.filter((entry) => cursor === null || entry.like_id < cursor)
+    const page = filtered.slice(0, size)
+    const items = page.map(({ post, like_id }) => {
+      const author = resolveAuthor(post.author)
+      return {
+        like_id,
+        post_id: post.post_id,
+        post_type: post.post_type,
+        content: post.content,
+        // 카드뉴스는 첫 이미지가 대표컷 (실서버 JOIN과 동일).
+        thumbnail_url: post.thumbnail_url ?? post.image_urls[0] ?? null,
+        like_count: post.like_count,
+        comment_count: post.comment_count,
+        author_id: author.user_id,
+        author_nickname: author.nickname,
+        author_profile_image_url: author.profile_image_url,
+        // 좋아요 누른 시각은 목에 없는 정보 — 게시 12시간 뒤로 결정적으로 지어낸다.
+        liked_at: new Date(
+          new Date(post.created_at).getTime() + 12 * 3_600_000,
+        ).toISOString(),
+        post_created_at: post.created_at,
+      }
+    })
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '좋아요한 게시물 조회 성공',
+      data: {
+        items,
+        next_cursor: page.length > 0 ? page[page.length - 1].like_id : null,
+        has_next: filtered.length > size,
+      },
+    })
+  }),
+
   // ── 댓글 목록 — comment_id 내림차순(최신순), 피드와 같은 id 커서 ──
   http.get('/api/posts/:postId/comments', async ({ params, request }) => {
     await delay(300)
@@ -927,6 +1355,90 @@ export const handlers = [
           comments.length > 0 ? comments[comments.length - 1].comment_id : null,
         has_next: filtered.length > size,
       },
+    })
+  }),
+
+  // ── 게시글 상세 — 피드 카드 필드 + 상세 전용 컬럼(extrasOf) ──
+  http.get('/api/posts/:postId', async ({ params }) => {
+    await delay(350)
+    const post = mockPosts.find((p) => p.post_id === Number(params.postId))
+    if (!post) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'POST_NOT_FOUND', message: '게시물을 찾을 수 없습니다.' },
+        { status: 404 },
+      )
+    }
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '게시물 조회 성공',
+      data: {
+        ...post,
+        author: resolveAuthor(post.author),
+        ...extrasOf(post.post_id),
+      },
+    })
+  }),
+
+  // ── 댓글 작성 — 생성된 댓글을 돌려준다 (프론트의 낙관적 임시 항목 교체용) ──
+  http.post('/api/posts/:postId/comments', async ({ params, request }) => {
+    await delay(300)
+    const post = mockPosts.find((p) => p.post_id === Number(params.postId))
+    if (!post) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'POST_NOT_FOUND', message: '게시물을 찾을 수 없습니다.' },
+        { status: 404 },
+      )
+    }
+    const body = (await request.json()) as Partial<CommentCreateRequest> | null
+    if (!body || typeof body.content !== 'string' || body.content.trim().length === 0) {
+      return HttpResponse.json(
+        { status: 'FAIL', code: 'COMMON_INVALID_PARAM', message: '잘못된 요청입니다.' },
+        { status: 400 },
+      )
+    }
+    const comments = commentsOf(post)
+    // 시드 대역(post_id*1000+n)보다 항상 큰 id — 최신순(내림차순) 목록의 맨 앞에 온다.
+    const maxId = comments.reduce(
+      (max, comment) => Math.max(max, comment.comment_id),
+      post.post_id * 1000,
+    )
+    const created: PostComment = {
+      comment_id: maxId + 1,
+      author: mockAuthorOf(request),
+      content: body.content,
+      created_at: new Date().toISOString(),
+    }
+    comments.push(created)
+    post.comment_count += 1
+    // 내가 쓴 글이면 바뀐 댓글 수도 그 자리에서 저장한다 (좋아요 토글과 같은 이유).
+    if (createdPosts.includes(post)) saveCreatedPosts()
+    return HttpResponse.json(
+      { status: 'SUCCESS', message: '댓글이 등록되었습니다.', data: created },
+      { status: 201 },
+    )
+  }),
+
+  // ── AI 요약 생성 — 생성 후 저장까지 한다 (다음 상세 조회부터는 ai_summary가 채워져 옴) ──
+  http.post('/api/posts/:postId/ai-summary', async ({ params }) => {
+    await delay(1200) // AI 생성 시간 흉내 — 버튼 로딩 상태 확인용
+    const post = mockPosts.find((p) => p.post_id === Number(params.postId))
+    if (!post) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'POST_NOT_FOUND', message: '게시물을 찾을 수 없습니다.' },
+        { status: 404 },
+      )
+    }
+    const extras = extrasOf(post.post_id)
+    // 이미 있으면 그대로 돌려준다 — 재호출이 요약을 갈아치우지 않게 (멱등).
+    const summary = extras.ai_summary ?? mockSummaryOf(post)
+    if (!extras.ai_summary) {
+      savedExtras.set(post.post_id, { ...extras, ai_summary: summary })
+      saveExtras()
+    }
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: 'AI 요약 생성 성공',
+      data: { summary },
     })
   }),
 
@@ -1246,6 +1758,13 @@ export const handlers = [
     mockPosts.unshift(created)
     createdPosts.unshift(created)
     saveCreatedPosts()
+    // 상세 전용 컬럼(github_url/project_link/ai_summary)은 PostSummary에 없으므로 따로 저장한다.
+    savedExtras.set(nextPostId, {
+      github_url: body.github_url ?? null,
+      deploy_url: body.deploy_url ?? null,
+      ai_summary: body.summary ?? null,
+    })
+    saveExtras()
     return HttpResponse.json(
       {
         status: 'SUCCESS',

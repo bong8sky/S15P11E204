@@ -8,6 +8,7 @@ import {
   useUserProfile,
 } from '@/features/profile/hooks'
 import FollowButton from '@/features/profile/components/FollowButton'
+import StartChatButton from '@/features/chat/components/StartChatButton'
 import GithubSummary from '@/features/profile/components/GithubSummary'
 
 /**
@@ -79,7 +80,8 @@ export default function ProfilePage() {
                 </Link>
               ) : (
                 userId !== undefined && (
-                  <div className="ml-auto">
+                  <div className="ml-auto flex items-start gap-2">
+                    <StartChatButton userId={userId} />
                     <FollowButton userId={userId} />
                   </div>
                 )

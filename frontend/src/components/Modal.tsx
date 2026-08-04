@@ -10,15 +10,22 @@ import type { ReactNode } from 'react'
  *   판정되어 작성 내용이 날아간다.
  * - ESC는 IME 조합 중이면 무시한다 — 한글 조합 취소가 모달 닫기로 번지지 않게.
  * - 열리면 패널로 포커스 이동, Tab은 패널 안에서 순환, 닫히면 열었던 요소로 복원.
+ * - 모달 위에 모달이 열릴 수 있다 (게시글 상세 → 좋아요 목록). ESC·Tab은 **최상단
+ *   모달만** 반응해야 해서 열린 순서를 모듈 스택으로 추적한다 — 안 그러면 ESC 한 번에
+ *   두 모달이 같이 닫히고, Tab 순환은 아래 모달이 포커스를 계속 뺏는다.
  */
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])'
 
+/** 지금 열려 있는 모달들 (아래 → 위 순). 각 인스턴스는 마운트 시 자신의 식별자를 쌓는다. */
+const openModalStack: object[] = []
+
 export default function Modal({
   onClose,
   label,
   className = '',
+  bare = false,
   children,
 }: {
   /** 닫기 요청 (ESC·백드롭). 확인 대화상자 등 닫을지 말지는 호출 쪽이 결정한다. */
@@ -27,12 +34,26 @@ export default function Modal({
   label: string
   /** 패널에 더할 클래스 — 폭·높이 지정용 (예: 'max-w-lg'). */
   className?: string
+  /** true면 기본 패딩(p-6)을 뺀다 — 게시글 상세처럼 내부를 영역으로 꽉 나누는 모달용. */
+  bare?: boolean
   children: ReactNode
 }) {
   const panelRef = useRef<HTMLDivElement>(null)
   // 리스너를 매번 다시 달지 않도록 onClose는 ref로 참조한다.
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
+  // 모달 스택에서 이 인스턴스를 가리키는 식별자 (내용 없는 고유 객체면 충분).
+  const stackIdRef = useRef({})
+
+  // 열리면 스택에 쌓고, 닫히면 뺀다 — ESC·Tab 처리에서 "내가 최상단인가"를 판정하는 근거.
+  useEffect(() => {
+    const id = stackIdRef.current
+    openModalStack.push(id)
+    return () => {
+      const index = openModalStack.indexOf(id)
+      if (index >= 0) openModalStack.splice(index, 1)
+    }
+  }, [])
 
   // 열릴 때 패널로 포커스를 옮기고, 닫히면 열었던 요소로 되돌린다.
   useEffect(() => {
@@ -60,6 +81,8 @@ export default function Modal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // 위에 다른 모달이 얹혀 있으면 키 처리는 그 모달의 몫이다.
+      if (openModalStack[openModalStack.length - 1] !== stackIdRef.current) return
       if (e.key === 'Escape') {
         // IME 조합을 취소하는 ESC가 window까지 버블되는 브라우저 대응 (keyCode 229 포함).
         if (e.isComposing || e.keyCode === 229) return
@@ -109,7 +132,7 @@ export default function Modal({
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
-        className={`bg-surface w-full rounded-xl p-6 shadow-xl outline-none ${className}`}
+        className={`bg-surface w-full rounded-xl shadow-xl outline-none ${bare ? '' : 'p-6'} ${className}`}
       >
         {children}
       </div>
