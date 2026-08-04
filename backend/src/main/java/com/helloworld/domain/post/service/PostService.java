@@ -87,6 +87,11 @@ public class PostService {
      * <p>빈 문자열을 걸러내는 이유: 그대로 넣으면 media_url이 빈 값인 행이 생겨
      * 목록에서 깨진 이미지로 보인다. 걸러낸 뒤 순번을 다시 매겨 display_order에
      * 구멍이 생기지 않게 한다(0,1,2...). 기술스택 저장도 같은 방식으로 빈 값을 건너뛴다.
+     *
+     * <p><b>걸러내는 판정은 요청 검증과 같은 {@code StringUtils.hasText}다</b>
+     * ({@code PostCreateRequest.isCardNewsImageValid}). 같은 술어를 쓰기 때문에
+     * "카드뉴스 검증은 통과했는데 저장할 이미지가 없다"가 나올 수 없다.
+     * 한쪽 판정만 바꾸면 그 대응이 깨지므로 두 곳을 함께 고쳐야 한다.
      */
     private void saveImages(Long postId, List<String> imageUrls) {
         if (CollectionUtils.isEmpty(imageUrls)) {
