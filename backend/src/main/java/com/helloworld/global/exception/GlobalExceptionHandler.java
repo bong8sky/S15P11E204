@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 
 /**
  * 모든 예외를 잡아 ApiResponse 에러 포맷으로 변환하는 전역 핸들러.
@@ -60,6 +61,27 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleUploadSizeExceeded(MaxUploadSizeExceededException e) {
         ErrorCode ec = ErrorCode.FILE_TOO_LARGE;
         return ResponseEntity.status(ec.getStatus()).body(ApiResponse.fail(ec.getCode(), ec.getMessage()));
+    }
+
+    /*
+     * multipart 요청 자체를 파싱하지 못한 경우 → 400 COMMON_INVALID_PARAM
+     *
+     * 크기 초과와 마찬가지로 컨트롤러 진입 전에 던져진다. 핸들러가 없으면 아래
+     * handleUnexpected로 떨어져 500 "서버 내부 오류"가 나가는데, 실제로는 클라이언트가
+     * 보낸 요청이 깨진 경우다. 잘못된 요청을 서버 잘못으로 보고하면
+     *  - 사용자는 기다렸다 다시 시도하면 될 거라 오해하고
+     *  - 서버 로그에 ERROR가 쌓여 진짜 장애를 가린다.
+     *
+     * 예: 파일명에 NUL 바이트가 섞인 요청(photo.png\0.html)을 톰캣이 거부한다 — 실측으로 확인.
+     * MaxUploadSizeExceededException은 이 예외의 하위 타입이지만, 스프링이 더 구체적인
+     * 핸들러를 고르므로 크기 초과는 위쪽 핸들러가 그대로 처리한다.
+     */
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMultipart(MultipartException e) {
+        log.warn("multipart 파싱 실패: {}", e.getMessage());
+        ErrorCode ec = ErrorCode.COMMON_INVALID_PARAM;
+        return ResponseEntity.status(ec.getStatus())
+                .body(ApiResponse.fail(ec.getCode(), "파일 업로드 요청 형식이 올바르지 않습니다."));
     }
 
     /* 그 외 예상치 못한 예외 → 500 ERROR */

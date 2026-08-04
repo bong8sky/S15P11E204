@@ -69,6 +69,30 @@ function appendMessagesToCache(
 }
 
 /**
+ * 캐시에 실제로 들어 있는 메시지 중 가장 최신 message_id. 읽음 발행 기준값이다.
+ *
+ * page_info.newest_message_id를 쓰지 않는 이유: 그 값은 REST 응답 시점에 서버가 찍어준
+ * 스냅샷이라, 그 뒤 실시간으로 들어온 메시지(방 topic·개인 큐 → appendMessagesToCache)를
+ * 반영하지 않는다. 그래서 예전엔 "화면엔 18번이 보이는데 읽음은 15번까지"로 나가,
+ * staleTime(30초) 안에 방을 다시 열면(=리페치가 없어 스냅샷이 갱신되지 않으면) 서버에
+ * 안읽음이 남아 상대 화면의 숫자가 안 사라졌다 — 방 사이를 오갈 때만 재현되던 그 버그.
+ *
+ * pages[0]을 쓰지 않는 이유도 같은 맥락이다: 위로 스크롤해 과거를 불러오면 그 페이지가
+ * 배열 앞에 붙어서 pages[0]이 가장 오래된 페이지가 된다(ChatRoomPage의 flatMap이 이
+ * 순서를 전제). 페이지별로 메시지는 시간 오름차순이라 각 페이지의 마지막 원소만 보면 된다.
+ */
+function newestMessageIdInCache(
+  data: InfiniteData<ChatMessageListResponse> | undefined,
+): number | null {
+  let newest: number | null = null
+  for (const page of data?.pages ?? []) {
+    const last = page.messages[page.messages.length - 1]
+    if (last && (newest === null || last.message_id > newest)) newest = last.message_id
+  }
+  return newest // 메시지가 하나도 없는 방이면 null — 읽음을 발행할 대상 자체가 없다.
+}
+
+/**
  * 삭제된 메시지를 캐시에서 "새 메시지"로 추가하지 않고, 이미 로드된 페이지들 중
  * message_id가 일치하는 항목의 content·is_deleted만 서버가 내려준 값으로 덮어쓴다.
  * 과거 페이지(위로 스크롤해서 이미 불러온 페이지)에 있을 수도 있어 전체 페이지를 훑는다.
@@ -97,6 +121,32 @@ function markMessageDeletedInCache(
 }
 
 /**
+ * 사이드바 DM 뱃지(전체 안읽음)와 대화 목록을 서버 값으로 다시 맞춘다.
+ *
+ * 뱃지는 개인 큐 push로 +1씩만 올리는 러닝 카운터라(handleChatRoomUpdateEvent 참고)
+ * 이벤트가 유실되면(연결 끊긴 사이, 발행 순서 레이스 등) 어긋난 채 남는다. 그래서
+ * "내 읽음이 확인되는 지점"과 "연결이 (다시) 붙은 지점"마다 REST 스냅샷으로 수렴시킨다
+ * — 잠깐 어긋나 있어도 다음 수렴 지점에서 반드시 맞는 값으로 돌아온다.
+ */
+let resyncDmBadgeInFlight = false
+
+export function resyncDmBadge(queryClient: QueryClient) {
+  queryClient.invalidateQueries({ queryKey: ['chat', 'room-list'] })
+  // 짧은 시간에 여러 곳(셀프에코·입장 발행 안전망)이 겹쳐 불러도 GET은 1개로 합친다
+  // — api/client.ts의 재발급 공유 Promise와 같은 취지.
+  if (resyncDmBadgeInFlight) return
+  resyncDmBadgeInFlight = true
+  void getChatUnreadCount()
+    .then((count) => useBadgeStore.getState().setDmUnreadCount(count))
+    .catch(() => {
+      // 실패해도 옛 값 유지 — 다음 읽음·재연결 때 다시 시도된다.
+    })
+    .finally(() => {
+      resyncDmBadgeInFlight = false
+    })
+}
+
+/**
  * 개인 큐(/user/queue/updates)의 CHAT_MESSAGE 이벤트 처리. 방을 안 열어둔 화면(대화
  * 목록만 보고 있거나, 아예 다른 화면)에 있는 사람에게 새 메시지를 알려주는 용도다 —
  * 방을 열어둔 동안의 실시간 반영은 useChatRoomLive의 핸들러가 이미 따로 처리한다.
@@ -107,9 +157,12 @@ function markMessageDeletedInCache(
  * 뱃지는 payload의 unread_count(절대값)를 그대로 신뢰하지 않는다 — 로그인 시점엔
  * "전체 합계" 하나만 seed 해뒀지, "방마다 얼마씩"인지는 모르기 때문에 방 하나의 절대값을
  * 전체 합계에 어떻게 반영할지 알 수 없다. 대신 "이 이벤트 하나 = 새 메시지 하나"라는
- * 사실만 이용해 +1만 한다. 내가 보낸 메시지의 에코(보낸 사람에게도 이 큐가 온다)는
- * 내 안읽음이 아니므로 제외한다. 어긋난 값은 내가 아무 방이나 읽는 순간(READ 이벤트의
- * 자기 확인 분기, useChatRoomLive 참고) getChatUnreadCount()로 다시 맞춰진다.
+ * 사실만 이용해 +1만 한다. 올리지 않는 경우 2가지:
+ * - 내가 보낸 메시지의 에코(보낸 사람에게도 이 큐가 온다) — 내 안읽음이 아니다.
+ * - 지금 보고 있는 방(activeDmRoomId)의 메시지 — 받는 즉시 읽음이 발행되므로,
+ *   올렸다가 재동기화로 내리면 뱃지가 깜빡이기만 한다. 애초에 안 올린다.
+ * +1 방식이 유실·중복으로 어긋질 수 있는 부분은 resyncDmBadge()가 읽음 확인·재연결
+ * 시점마다 서버 스냅샷으로 수렴시킨다.
  */
 export function handleChatRoomUpdateEvent(
   queryClient: QueryClient,
@@ -120,11 +173,19 @@ export function handleChatRoomUpdateEvent(
   if (event.type !== 'CHAT_MESSAGE') return // 이 큐를 나중에 알림도 같이 쓰면 다른 type이 온다.
 
   // 대화 목록의 마지막 메시지 미리보기·방별 안읽음 수 갱신.
-  queryClient.invalidateQueries({ queryKey: ['chat', 'rooms'] })
+  queryClient.invalidateQueries({ queryKey: ['chat', 'room-list'] })
 
-  if (event.message.sender_id !== myUserId) {
-    useBadgeStore.getState().incrementDmUnreadCount()
-  }
+  // 그 방의 메시지 캐시에도 반영해 둔다 — payload의 message가 방 topic과 완전히 같은
+  // DTO인 이유가 이 용도다(백엔드 주석: "두 경로의 메시지를 같은 코드로 다룬다").
+  // 방 밖에서 받은 메시지를 캐시에 안 넣어두면, staleTime(30초) 안에 그 방을 다시
+  // 열었을 때 리페치가 없어 새 메시지가 화면에 안 보이고, 입장 읽음 발행도 캐시의
+  // 낡은 newest까지만 커버해 "내가 읽었는데 상대 화면의 안읽음 숫자가 안 사라지는"
+  // 문제가 생긴다. 한 번도 안 연 방은 캐시가 없어 무시된다(첫 입장 때 REST가 채움).
+  appendMessagesToCache(queryClient, event.room_id, [event.message])
+
+  if (event.message.sender_id === myUserId) return
+  if (event.room_id === useBadgeStore.getState().activeDmRoomId) return
+  useBadgeStore.getState().incrementDmUnreadCount()
 }
 
 export function useCreateChatRoom() {
@@ -135,7 +196,7 @@ export function useCreateChatRoom() {
     // 새 방이든 재사용한 기존 방이든, 목록 화면으로 돌아갔을 때 staleTime(30초) 안에
     // 캐시된 예전 목록이 그대로 보이지 않게 무효화해서 다음 조회 때 다시 받아오게 한다.
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['chat', 'rooms'] })
+      queryClient.invalidateQueries({ queryKey: ['chat', 'room-list'] })
     },
   })
 }
@@ -159,7 +220,11 @@ export function useDeleteChatMessage(roomId: number) {
 export function useChatRooms(keyword: string) {
   const trimmed = keyword.trim()
   return useInfiniteQuery({
-    queryKey: ['chat', 'rooms', trimmed],
+    // 'rooms'가 아니라 'room-list'인 이유: 메시지 캐시 키가 ['chat', 'rooms', roomId,
+    // 'messages']라서, 목록을 ['chat', 'rooms', keyword]로 두면 목록 무효화(접두사 매칭)가
+    // 열려 있는 방의 메시지 무한 쿼리(로드된 전체 페이지!)까지 매번 다시 불러오게 된다 —
+    // 메시지가 올 때마다 목록을 무효화하므로 사실상 메시지 1건 = 전체 히스토리 리페치였다.
+    queryKey: ['chat', 'room-list', trimmed],
     queryFn: ({ pageParam }) =>
       getChatRooms({
         keyword: trimmed || undefined,
@@ -189,14 +254,22 @@ export function useChatRooms(keyword: string) {
  *
  * ⚠️ 이 REST 조회 자체는 읽음 처리 부수효과가 없다(실제 백엔드 ChatMessageService.
  * getMessages 확인 완료 — 순수 조회, @Transactional(readOnly = true)). 읽음은 STOMP
- * SEND /app/chat/rooms/{room_id}/read로 명시적으로 알려야 서버가 처리한다. 그래서
- * 초기 페이지가 로드되면 그 안의 가장 최신 message_id로 읽음을 발행한다 — "방에
- * 들어와서 이미 쌓여있던 메시지까지 읽었다"는 뜻. 실제로 안읽음 수·뱃지가 줄어드는
- * 것은 서버가 되돌려주는 /topic/chat/rooms/{room_id}/read 이벤트를 받았을 때다
- * (useChatRoomLive의 handleReadFrame이 처리 — 발행과 반영을 분리한 이유는 그 파일 참고).
+ * SEND /app/chat/rooms/{room_id}/read로 명시적으로 알려야 서버가 처리한다. 발행은
+ * "화면이 아는 가장 최신 message_id가 전진할 때마다"다(워터마크 — 아래 ref 주석 참고):
+ * 입장 시 캐시/초기 로드 기준으로 한 번, 이후 리페치·실시간 수신으로 newest가 갱신되면
+ * 그때마다 따라간다. 안읽음 수·뱃지 반영은 서버가 되돌려주는
+ * /topic/chat/rooms/{room_id}/read 이벤트(useChatRoomLive의 handleReadFrame) +
+ * 발행 후 재동기화 안전망(resyncDmBadge)이 담당한다.
  */
 export function useChatMessages(roomId: number) {
-  const hasMarkedRead = useRef(false)
+  const queryClient = useQueryClient()
+  const socketStatus = useStompConnectionStatus()
+  // 방별 "여기까지 읽음 발행했다" 워터마크. 입장 1회 플래그가 아니라 워터마크인 이유:
+  // 입장 직후 캐시(낡은 newest)로 한 번 발행하고 끝내면, 곧이어 리페치·실시간 수신으로
+  // newest가 전진해도 읽음이 따라가지 않아 서버 안읽음이 남는다 — "내가 다 읽었는데
+  // 상대 화면의 숫자가 안 사라지는" 문제의 원인이었다. newest가 워터마크를 넘을 때마다
+  // 다시 발행한다(값이 같으면 서버가 moved=false로 무시하므로 중복 발행도 무해).
+  const readWatermarkRef = useRef<{ roomId: number; messageId: number } | null>(null)
 
   const query = useInfiniteQuery({
     queryKey: ['chat', 'rooms', roomId, 'messages'],
@@ -210,19 +283,36 @@ export function useChatMessages(roomId: number) {
         : undefined,
   })
 
-  // 이 페이지는 방을 옮겨도 리마운트되지 않는다(라우트 param만 바뀜) — hasMarkedRead를
-  // roomId가 바뀔 때 리셋해주지 않으면 세션 중 처음 연 방에서만 발행되고 그 뒤로 옮긴
-  // 방들은 영영 읽음 처리가 안 나간다.
   useEffect(() => {
-    hasMarkedRead.current = false
-  }, [roomId])
+    // 서버 스냅샷(page_info)이 아니라 캐시의 실제 최신 메시지를 기준으로 삼는다 —
+    // 실시간 수신분까지 포함되므로 리페치 없이도 항상 최신이다(newestMessageIdInCache 주석).
+    const newestMessageId = newestMessageIdInCache(query.data)
+    if (newestMessageId == null) return
+    // 연결 전에 발행하면 publishStomp가 조용히 버린다(fire-and-forget) — 새로고침 직후엔
+    // REST(메시지 조회)가 STOMP 연결보다 먼저 끝나는 일이 흔해서, 여기서 걸러주지 않으면
+    // 입장 읽음이 통째로 유실된다. socketStatus가 deps에 있어 연결되면 다시 시도된다.
+    if (socketStatus !== 'connected') return
+    const watermark = readWatermarkRef.current
+    if (watermark && watermark.roomId === roomId && watermark.messageId >= newestMessageId) return
 
-  useEffect(() => {
-    const newestMessageId = query.data?.pages[0]?.page_info.newest_message_id
-    if (newestMessageId == null || hasMarkedRead.current) return
-    hasMarkedRead.current = true
-    publishStomp(`/app/chat/rooms/${roomId}/read`, { last_read_message_id: newestMessageId })
-  }, [query.data, roomId])
+    // 매크로태스크로 한 박자 미룬다: 캐시된 방에 재입장하면 데이터가 첫 렌더부터 있어
+    // 이 effect가 useChatRoomLive의 구독 effect보다 먼저 실행되는데(훅 호출 순서 = effect
+    // 실행 순서), 그대로 보내면 읽음 SEND가 /read SUBSCRIBE보다 먼저 나간다. 서버는 받는
+    // 즉시 브로드캐스트하므로 아직 구독 전인 나만 셀프에코를 놓친다 — "서버가 셀프에코를
+    // 안 준다"로 보였던 실측의 정체가 이 레이스다(백엔드는 topic 전체 브로드캐스트가 맞음).
+    const timer = setTimeout(() => {
+      const published = publishStomp(`/app/chat/rooms/${roomId}/read`, {
+        last_read_message_id: newestMessageId,
+      })
+      if (!published) return // 그 사이 끊겼으면 워터마크를 안 올렸으니 다음 연결 때 재시도된다.
+      readWatermarkRef.current = { roomId, messageId: newestMessageId }
+      // 셀프에코가 어떤 이유로든 안 와도(위 레이스, 이미 최신이라 서버가 이벤트를 생략하는
+      // 경우 등) 뱃지가 옛 값에 갇히지 않게, 서버가 읽음을 반영할 시간을 조금 주고 직접
+      // 재동기화한다. 에코가 정상히 오면 같은 값을 한 번 더 맞추는 것뿐이라 무해하다.
+      setTimeout(() => resyncDmBadge(queryClient), 400)
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [query.data, roomId, socketStatus, queryClient])
 
   return query
 }
@@ -283,6 +373,14 @@ export function useChatRoomLive(
     setReadPositions(new Map())
   }, [roomId])
 
+  // 이 방을 보는 동안은 개인 큐 push를 뱃지에 올리지 않도록 표시해 둔다
+  // (handleChatRoomUpdateEvent가 이 값을 보고 건너뛴다). 나가면 해제.
+  useEffect(() => {
+    const { setActiveDmRoomId } = useBadgeStore.getState()
+    setActiveDmRoomId(Number.isFinite(roomId) ? roomId : null)
+    return () => setActiveDmRoomId(null)
+  }, [roomId])
+
   // 읽음 위치 초기값 seed(나 + 상대 전원). roomId 리셋 다음에 실행되도록 선언 순서를 맞췄다
   // (같은 커밋에서 비우고 바로 다시 채워야 깜빡임 없이 이어진다).
   //
@@ -341,7 +439,7 @@ export function useChatRoomLive(
       }
       appendMessagesToCache(queryClient, roomId, [frame])
       // 대화 목록의 마지막 메시지 미리보기·안읽음 수도 갱신 대상이라 같이 무효화한다.
-      queryClient.invalidateQueries({ queryKey: ['chat', 'rooms'] })
+      queryClient.invalidateQueries({ queryKey: ['chat', 'room-list'] })
 
       // 상대가 보낸 메시지를 지금 방을 보고 있는 중에 실시간으로 받았다 = 바로 읽음.
       // 내가 보낸 메시지(에코)는 스스로 읽음 처리할 필요가 없으니 대상에서 뺀다.
@@ -356,12 +454,12 @@ export function useChatRoomLive(
 
   useSubscription(destination, handleFrame)
 
-  // 읽음 이벤트 — 실측 확인 결과, 서버는 내가 보낸 읽음을 "나 자신에게는" 브로드캐스트
-  // 하지 않는다(DIRECT·GROUP 둘 다 동일 — 셀프에코 없음, 백엔드에 수정 요청 예정).
-  // 그래서 frame.user_id === myUserId 분기(사이드바 뱃지·대화목록 안읽음 수 갱신)는
-  // 지금 구조로는 실시간으로 안 타고, 다음 방 재입장·재연결 갭 복구 때만 REST 스냅샷으로
-  // 뒤늦게 맞춰진다. 상대방 읽음 반영(readPositions Map)은 셀프에코와 무관하게 정상
-  // 동작한다 — 다른 사람이 보낸 읽음은 나에게 정상적으로 브로드캐스트된다.
+  // 읽음 이벤트 — 서버는 topic 전체 브로드캐스트라 발행자 본인(나)에게도 온다.
+  // (예전 주석은 "셀프에코 없음(실측)"이라 봤지만, 실제 원인은 캐시된 방 재입장 때
+  // 읽음 SEND가 /read SUBSCRIBE보다 먼저 나가는 발행 순서 레이스였다 — useChatMessages가
+  // 발행을 한 박자 미뤄 해결. 백엔드 코드(ChatStompController.read)상 셀프에코 제외는 없다.)
+  // 내 읽음(frame.user_id === myUserId)이 확인되면 뱃지·목록을 재동기화한다 — 다른
+  // 기기에서 읽은 경우에도 이 분기로 이 기기의 뱃지가 따라 맞춰진다.
   const readDestination = Number.isFinite(roomId) ? `/topic/chat/rooms/${roomId}/read` : null
   const handleReadFrame = useCallback(
     (payload: unknown) => {
@@ -372,12 +470,7 @@ export function useChatRoomLive(
         return next
       })
       if (frame.user_id === myUserId) {
-        queryClient.invalidateQueries({ queryKey: ['chat', 'rooms'] })
-        void getChatUnreadCount()
-          .then((count) => useBadgeStore.getState().setDmUnreadCount(count))
-          .catch(() => {
-            // 실패해도 다음 읽음·다음 로그인 때 다시 맞춰진다.
-          })
+        resyncDmBadge(queryClient)
       }
     },
     [myUserId, queryClient],
@@ -392,7 +485,7 @@ export function useChatRoomLive(
     (payload: unknown) => {
       markMessageDeletedInCache(queryClient, roomId, payload as RoomDeletedEventFrame)
       // 지워진 메시지가 방의 마지막 메시지였다면 목록 미리보기도 바뀌어야 한다.
-      queryClient.invalidateQueries({ queryKey: ['chat', 'rooms'] })
+      queryClient.invalidateQueries({ queryKey: ['chat', 'room-list'] })
     },
     [queryClient, roomId],
   )
@@ -413,7 +506,7 @@ export function useChatRoomLive(
     // 읽음 위치도 같은 갭의 영향을 받는다 — 끊긴 동안 놓친 읽음 브로드캐스트는 재전송이
     // 안 되므로, 대화 목록을 무효화해서 counterparts[].last_read_message_id 스냅샷을
     // 새로 받아온다. 위쪽 seed effect가 이 값을 Math.max로 병합해 놓친 만큼 따라잡는다.
-    queryClient.invalidateQueries({ queryKey: ['chat', 'rooms'] })
+    queryClient.invalidateQueries({ queryKey: ['chat', 'room-list'] })
 
     const cached = queryClient.getQueryData<InfiniteData<ChatMessageListResponse>>([
       'chat',
@@ -429,7 +522,7 @@ export function useChatRoomLive(
       .then((result) => {
         appendMessagesToCache(queryClient, roomId, result.messages)
         if (result.messages.length > 0) {
-          queryClient.invalidateQueries({ queryKey: ['chat', 'rooms'] })
+          queryClient.invalidateQueries({ queryKey: ['chat', 'room-list'] })
         }
       })
       .catch(() => {

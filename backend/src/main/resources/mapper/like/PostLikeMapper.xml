@@ -51,8 +51,31 @@
             p.post_id               AS postId,
             p.post_type              AS postType,
             p.content                AS content,
-            p.thumbnail_url          AS thumbnailUrl,
-            p.like_count             AS likeCount,
+            <!--
+              대표컷. posts.thumbnail_url 은 PROJECT 글의 프로젝트 썸네일이고,
+              CARD_NEWS 글은 이미지가 post_medias 에 들어가 이 컬럼이 NULL이다.
+              그대로 내리면 카드뉴스 게시물은 목록에서 대표컷이 전부 비어 보인다(실측 확인).
+              그래서 없으면 첫 이미지(display_order 최소)로 대체한다.
+              idx_post_medias_post(post_id)가 있어 행당 한 건만 읽는다.
+            -->
+            COALESCE(
+                p.thumbnail_url,
+                (SELECT m.media_url
+                   FROM post_medias m
+                  WHERE m.post_id = p.post_id
+                    AND m.media_type = 'IMAGE'
+                  ORDER BY m.display_order, m.media_id
+                  LIMIT 1)
+            )                        AS thumbnailUrl,
+            <!--
+              posts.like_count 컬럼을 쓰지 않는 이유: 그 컬럼은 더 이상 갱신되지 않는다.
+              좋아요 반영이 부모 posts 행을 UPDATE하면 데드락이 나서(PostLikeRdbSyncer 참고)
+              팔로우처럼 "관계 행만 남기고 카운트는 세는" 구조로 바꿨다.
+              여기서는 실제 행 수를 센다 — idx_post_likes_post_cursor(post_id, like_id)가
+              커버하는 인덱스 전용 카운트라 페이지당 20건 기준 비용이 작다.
+              (피드·상세처럼 정확·실시간이 중요한 곳은 Redis에서 읽는다)
+            -->
+            (SELECT COUNT(*) FROM post_likes c WHERE c.post_id = p.post_id) AS likeCount,
             p.comment_count          AS commentCount,
             u.user_id                AS authorId,
             u.nickname                AS authorNickname,

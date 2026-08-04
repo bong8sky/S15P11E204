@@ -27,12 +27,6 @@ public interface PostMapper {
     /** 게시물 단건 조회 (좋아요 토글 시 존재 확인 + 작성자 id 확인용) */
     Optional<Post> selectById(@Param("postId") Long postId);
 
-    /** like_count 캐시 컬럼 +1 (Redis 정본 → RDB 비동기 반영) */
-    int increaseLikeCount(@Param("postId") Long postId);
-
-    /** like_count 캐시 컬럼 -1 (0 미만으로 내려가지 않게) */
-    int decreaseLikeCount(@Param("postId") Long postId);
-
     /** 미디어(이미지 등) 목록 일괄 등록 */
     int insertPostMedias(@Param("medias") List<PostMedia> medias);
 

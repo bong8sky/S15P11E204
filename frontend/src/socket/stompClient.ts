@@ -178,6 +178,14 @@ function subscribeStatus(listener: StatusListener): () => void {
   return () => statusListeners.delete(listener)
 }
 
+/**
+ * React 밖(main.tsx 초기화 코드)에서 연결 상태 변화를 구독한다 — 연결(최초·재연결)
+ * 성공 시 DM 뱃지를 서버 값으로 재동기화하는 데 쓴다. 해제 함수를 돌려준다.
+ */
+export function onStompStatusChange(listener: StatusListener): () => void {
+  return subscribeStatus(listener)
+}
+
 /** 연결 상태 구독 — 5회 재연결 실패("failed") 시 안내 배너 등에 쓴다. */
 export function useStompConnectionStatus(): StompConnectionStatus {
   return useSyncExternalStore(subscribeStatus, () => status)

@@ -209,18 +209,6 @@ public class PostService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.POST_NOT_FOUND));
     }
 
-    /** like_count 캐시 컬럼 +1 (좋아요 SQS Listener가 호출) */
-    @Transactional
-    public void increaseLikeCount(Long postId) {
-        postMapper.increaseLikeCount(postId);
-    }
-
-    /** like_count 캐시 컬럼 -1 (좋아요 취소 SQS Listener가 호출) */
-    @Transactional
-    public void decreaseLikeCount(Long postId) {
-        postMapper.decreaseLikeCount(postId);
-    }
-
     /** image_urls를 순번과 함께 post_medias(IMAGE)로 저장 */
     private void saveImages(Long postId, List<String> imageUrls) {
         if (CollectionUtils.isEmpty(imageUrls)) {
