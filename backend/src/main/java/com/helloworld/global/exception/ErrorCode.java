@@ -42,6 +42,8 @@ public enum ErrorCode {
     CHAT_ROOM_NOT_FOUND(HttpStatus.NOT_FOUND, "CHAT_ROOM_NOT_FOUND", "존재하지 않는 채팅방입니다."),
     CHAT_NOT_PARTICIPANT(HttpStatus.FORBIDDEN, "CHAT_NOT_PARTICIPANT", "채팅방 참여자가 아닙니다."),
     CHAT_CANNOT_INVITE_SELF(HttpStatus.BAD_REQUEST, "CHAT_CANNOT_INVITE_SELF", "자기 자신과는 대화할 수 없습니다."),
+    CHAT_MESSAGE_NOT_FOUND(HttpStatus.NOT_FOUND, "CHAT_MESSAGE_NOT_FOUND", "존재하지 않는 메시지입니다."),
+    CHAT_CANNOT_DELETE_OTHERS(HttpStatus.FORBIDDEN, "CHAT_CANNOT_DELETE_OTHERS", "본인이 보낸 메시지만 삭제할 수 있습니다."),
 
     /* 검색 */
     SEARCH_EMPTY_KEYWORD(HttpStatus.BAD_REQUEST, "SEARCH_EMPTY_KEYWORD", "검색어를 입력해주세요."),

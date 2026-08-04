@@ -74,4 +74,19 @@
         )
     </select>
 
+    <!-- room_id 조건을 함께 두는 이유: 다른 방의 message_id를 넣어 남의 메시지를 건드리는 것을 막는다 -->
+    <select id="selectInRoom" resultType="com.helloworld.domain.chat.entity.DmMessage">
+        SELECT <include refid="messageColumns"/>
+        FROM dm_messages
+        WHERE room_id = #{roomId}
+          AND message_id = #{messageId}
+    </select>
+
+    <update id="softDelete">
+        UPDATE dm_messages
+        SET deleted_at = NOW()
+        WHERE message_id = #{messageId}
+          AND deleted_at IS NULL
+    </update>
+
 </mapper>

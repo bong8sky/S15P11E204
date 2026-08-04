@@ -5,6 +5,9 @@ import com.helloworld.domain.chat.dto.response.ChatMessageListResponse;
 import com.helloworld.domain.chat.dto.response.ChatMessageResponse;
 import com.helloworld.domain.chat.entity.DmMessage;
 import com.helloworld.domain.chat.mapper.ChatMessageMapper;
+import com.helloworld.domain.chat.mapper.ChatRoomMapper;
+import com.helloworld.global.exception.BusinessException;
+import com.helloworld.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -30,7 +33,11 @@ public class ChatMessageService {
     private static final int DEFAULT_SIZE = 50;
     private static final int MAX_SIZE = 100;
 
+    /** 삭제된 메시지 자리에 보여줄 문구. 응답 DTO와 삭제 이벤트가 같은 값을 써야 표시가 어긋나지 않는다. */
+    public static final String DELETED_PLACEHOLDER = "삭제된 메시지입니다.";
+
     private final ChatMessageMapper chatMessageMapper;
+    private final ChatRoomMapper chatRoomMapper;
     private final ChatRoomService chatRoomService;
 
     /**
@@ -138,6 +145,49 @@ public class ChatMessageService {
                 .toList();
 
         return ChatMessageListResponse.of(messages, hasPrevious, hasNext);
+    }
+
+    /**
+     * 읽음 처리. "이 메시지까지 읽었다"를 기록한다.
+     *
+     * @return 실제로 읽음 위치가 앞으로 갔으면 true. 이미 그 지점 이상을 읽었으면 false.
+     *         false면 이벤트를 뿌리지 않는다 — 화면을 열어둔 채 스크롤만 해도
+     *         읽음 이벤트가 계속 날아가면 상대 화면이 불필요하게 갱신된다.
+     */
+    @Transactional
+    public boolean markAsRead(Long roomId, Long userId, Long lastReadMessageId) {
+        chatRoomService.validateParticipant(roomId, userId);
+
+        // 다른 방의 message_id를 넣어 읽음 위치를 엉뚱하게 옮기는 것을 막는다.
+        DmMessage target = chatMessageMapper.selectInRoom(roomId, lastReadMessageId);
+        if (target == null) {
+            throw new BusinessException(ErrorCode.CHAT_MESSAGE_NOT_FOUND);
+        }
+
+        return chatRoomMapper.updateLastReadMessageId(roomId, userId, lastReadMessageId) > 0;
+    }
+
+    /**
+     * 메시지 삭제 (soft delete). 본인이 보낸 것만 지울 수 있다.
+     *
+     * hard delete를 쓰지 않는 이유: 대화 흐름에서 메시지가 통째로 사라지면 앞뒤 문맥이 끊기고,
+     * 커서(message_id) 기준 조회에서 빈 구멍이 생긴다.
+     *
+     * @return 방금 삭제했으면 true. 이미 삭제된 상태였으면 false(이벤트를 다시 뿌리지 않는다)
+     */
+    @Transactional
+    public boolean delete(Long roomId, Long userId, Long messageId) {
+        chatRoomService.validateParticipant(roomId, userId);
+
+        DmMessage target = chatMessageMapper.selectInRoom(roomId, messageId);
+        if (target == null) {
+            throw new BusinessException(ErrorCode.CHAT_MESSAGE_NOT_FOUND);
+        }
+        if (!target.getSenderId().equals(userId)) {
+            throw new BusinessException(ErrorCode.CHAT_CANNOT_DELETE_OTHERS);
+        }
+
+        return chatMessageMapper.softDelete(messageId) > 0;
     }
 
     /** size 보정. 상한을 두지 않으면 한 번에 수만 건을 요청해 서버를 밀어버릴 수 있다. */
