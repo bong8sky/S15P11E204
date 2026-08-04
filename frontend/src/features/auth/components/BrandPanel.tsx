@@ -1,6 +1,6 @@
 /**
  * 인증 화면 좌측 브랜드 패널 (시안 Login.dc.html 좌측 컬럼).
- * 로고 + 헤드라인 + 프로젝트 큐브 일러스트 + 통계 3종.
+ * 로고 + 헤드라인 + 프로젝트 큐브 일러스트.
  * 색은 전부 index.css의 토큰(var(--color-*))을 쓴다 — 리터럴 색 금지.
  */
 
@@ -22,45 +22,6 @@ function BrandMark({ size = 32 }: { size?: number }) {
       <path d="M12 22V12" />
       <circle cx="12" cy="12" r="1.7" fill="var(--color-brand)" stroke="none" />
     </svg>
-  )
-}
-
-function StatCell({
-  label,
-  value,
-  icon,
-  first = false,
-}: {
-  label: string
-  value: string
-  icon: React.ReactNode
-  first?: boolean
-}) {
-  return (
-    <div
-      className={`flex min-w-0 items-center gap-2.5 ${first ? '' : 'border-line border-l pl-3.5'}`}
-    >
-      <svg
-        width="18"
-        height="18"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="var(--color-brand)"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden
-        className="hidden flex-none lg:block"
-      >
-        {icon}
-      </svg>
-      <div>
-        <div className="text-ink text-lg leading-tight font-bold whitespace-nowrap tabular-nums">
-          {value}
-        </div>
-        <div className="text-ink-subtle mt-0.5 text-[11.5px] whitespace-nowrap">{label}</div>
-      </div>
-    </div>
   )
 }
 
@@ -91,12 +52,12 @@ function BrandPanel() {
       </p>
 
       {/* 프로젝트 큐브 일러스트 — 시안 SVG를 토큰 색으로 이식 */}
-      <div className="relative mx-auto my-5 w-full max-w-[260px] flex-none md:mx-0 md:my-6 md:min-h-0 md:max-w-none md:flex-1">
+      <div className="relative mx-auto mt-5 w-full max-w-[320px] flex-none md:mt-4 md:min-h-0 md:max-w-none md:flex-1">
         <svg
           viewBox="0 0 460 560"
           role="img"
           aria-label="hello, world 프로젝트 큐브 일러스트"
-          className="block h-full max-h-[420px] w-full"
+          className="mx-auto block h-full max-h-[560px] w-full"
         >
           <defs>
             <radialGradient id="hwGlow-login" cx="50%" cy="50%" r="50%">
@@ -145,17 +106,6 @@ function BrandPanel() {
             strokeLinejoin="round"
           />
           <path d="M318 326 L339 337.5 L318 350 Z" fill="var(--color-brand-hover)" />
-          <path
-            d="M230 237 L230 253 M222 245 L238 245"
-            stroke="var(--color-ink-subtle)"
-            strokeWidth="1.4"
-          />
-          <text x="70" y="234" textAnchor="middle" fontSize="21" fontFamily="monospace" fill="var(--color-ink-subtle)">
-            {'{ }'}
-          </text>
-          <text x="390" y="233" textAnchor="middle" fontSize="19" fontFamily="monospace" fill="var(--color-ink-subtle)">
-            {'</>'}
-          </text>
           <circle cx="64" cy="118" r="3" fill="var(--color-brand)" />
           <circle cx="418" cy="94" r="2.5" fill="var(--color-brand)" fillOpacity="0.7" />
           <circle cx="398" cy="474" r="3" fill="var(--color-brand)" />
@@ -163,36 +113,6 @@ function BrandPanel() {
         </svg>
       </div>
 
-      <div className="mt-auto grid grid-cols-3 items-center gap-3">
-        <StatCell
-          first
-          label="개발자"
-          value="1.2만+"
-          icon={
-            <>
-              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-              <circle cx="9" cy="7" r="4" />
-              <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-            </>
-          }
-        />
-        <StatCell
-          label="공유 프로젝트"
-          value="1.4만+"
-          icon={
-            <>
-              <polyline points="16 18 22 12 16 6" />
-              <polyline points="8 6 2 12 8 18" />
-            </>
-          }
-        />
-        <StatCell
-          label="토론"
-          value="8천+"
-          icon={<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />}
-        />
-      </div>
     </>
   )
 }
