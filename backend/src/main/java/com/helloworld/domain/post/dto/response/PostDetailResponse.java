@@ -28,7 +28,7 @@ public class PostDetailResponse {
 
     private Long postId;
     private String postType;
-    private PostDetailAuthorResponse author;
+    private PostAuthorResponse author;
     private String thumbnailUrl;
     private String content;
     private String githubUrl;

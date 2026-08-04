@@ -5,7 +5,7 @@ import com.helloworld.domain.like.service.PostLikeQueryService;
 import com.helloworld.domain.like.service.PostLikeQueryService.PostLikeStatus;
 import com.helloworld.domain.post.dto.response.FeedItemResponse;
 import com.helloworld.domain.post.dto.response.FeedListResponse;
-import com.helloworld.domain.post.dto.response.PostDetailAuthorResponse;
+import com.helloworld.domain.post.dto.response.PostAuthorResponse;
 import com.helloworld.domain.post.dto.response.PostDetailResponse;
 import com.helloworld.domain.post.entity.PostMedia;
 import com.helloworld.domain.post.mapper.PostMapper;
@@ -181,7 +181,7 @@ class PostServiceTest {
     /* ===================== 픽스처 ===================== */
 
     private PostDetailResponse detail(long postId, long authorId, boolean isPublic, int viewCount) {
-        PostDetailAuthorResponse author = new PostDetailAuthorResponse();
+        PostAuthorResponse author = new PostAuthorResponse();
         author.setUserId(authorId);
         PostDetailResponse d = new PostDetailResponse();
         d.setPostId(postId);

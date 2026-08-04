@@ -5,14 +5,16 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * 게시물 상세의 작성자 정보. 목록(FeedAuthorResponse)과 달리 is_following까지 포함한다.
+ * 게시물 작성자 요약 (피드 목록·상세 공용). MyBatis <association>으로 users 조인 결과를 매핑한다.
  * JSON: { "user_id", "nickname", "profile_image_url", "is_following" }
- * (user_id/nickname/profile_image_url은 users 조인, is_following은 Service가 팔로우 정본에서 채움)
+ *
+ * <p>is_following은 상세 조회에서만 Service가 채운다. 피드 목록은 null로 두며,
+ * 전역 non_null 직렬화 설정으로 응답에서 자동 생략된다.
  */
 @Getter
 @Setter
 @NoArgsConstructor
-public class PostDetailAuthorResponse {
+public class PostAuthorResponse {
 
     private Long userId;
     private String nickname;

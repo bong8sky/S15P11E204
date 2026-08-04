@@ -25,7 +25,7 @@ import java.util.List;
 public class FeedItemResponse {
 
     private Long postId;
-    private FeedAuthorResponse author;
+    private PostAuthorResponse author;
     private String content;
     private List<String> imageUrls;
     private Long likeCount;

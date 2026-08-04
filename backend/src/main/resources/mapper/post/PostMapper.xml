@@ -81,7 +81,7 @@
         <result property="content"      column="content"/>
         <result property="commentCount" column="comment_count"/>
         <result property="createdAt"    column="created_at"/>
-        <association property="author" javaType="com.helloworld.domain.post.dto.response.FeedAuthorResponse">
+        <association property="author" javaType="com.helloworld.domain.post.dto.response.PostAuthorResponse">
             <id     property="userId"          column="author_user_id"/>
             <result property="nickname"        column="author_nickname"/>
             <result property="profileImageUrl" column="author_profile_image_url"/>
@@ -161,7 +161,7 @@
         <result property="viewCount"    column="view_count"/>
         <result property="isPublic"     column="is_public"/>
         <result property="createdAt"    column="created_at"/>
-        <association property="author" javaType="com.helloworld.domain.post.dto.response.PostDetailAuthorResponse">
+        <association property="author" javaType="com.helloworld.domain.post.dto.response.PostAuthorResponse">
             <id     property="userId"          column="author_user_id"/>
             <result property="nickname"        column="author_nickname"/>
             <result property="profileImageUrl" column="author_profile_image_url"/>
