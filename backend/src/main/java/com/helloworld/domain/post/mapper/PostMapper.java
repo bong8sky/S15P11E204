@@ -1,5 +1,6 @@
 package com.helloworld.domain.post.mapper;
 
+import com.helloworld.domain.post.dto.response.FeedItemResponse;
 import com.helloworld.domain.post.entity.Post;
 import com.helloworld.domain.post.entity.PostMedia;
 import org.apache.ibatis.annotations.Mapper;
@@ -31,4 +32,23 @@ public interface PostMapper {
 
     /** 게시물-태그 연결 일괄 등록 */
     int insertPostTags(@Param("postId") Long postId, @Param("tagIds") List<Long> tagIds);
+
+    /**
+     * 메인 피드: 팔로우한 유저들의 공개 게시물을 post_id 내림차순(최신순) 커서로 조회.
+     * like_count/is_liked/image_urls는 여기서 채우지 않는다(Service가 Redis·post_medias로 보완).
+     *
+     * @param followingIds 팔로우한 user_id 목록 (비어 있으면 호출하지 않는다)
+     * @param cursor       직전 페이지 마지막 post_id (첫 페이지는 null)
+     * @param limit        가져올 개수 (has_next 판단 위해 보통 size+1)
+     */
+    List<FeedItemResponse> selectFeedByFollowing(@Param("followingIds") List<Long> followingIds,
+                                                 @Param("cursor") Long cursor,
+                                                 @Param("limit") int limit);
+
+    /** 신규 유저(팔로잉 0명) 폴백: 전체 공개 게시물 최신순 커서 조회. (인기순은 게시물 좋아요 부활 후 전환) */
+    List<FeedItemResponse> selectPublicFeed(@Param("cursor") Long cursor,
+                                            @Param("limit") int limit);
+
+    /** 여러 게시물의 이미지(post_medias, IMAGE)를 post_id·display_order 순으로 배치 조회. */
+    List<PostMedia> selectPostImages(@Param("postIds") List<Long> postIds);
 }

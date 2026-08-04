@@ -1,6 +1,12 @@
 package com.helloworld.domain.post.service;
 
+import com.helloworld.domain.follow.service.FollowService;
+import com.helloworld.domain.like.service.PostLikeQueryService;
+import com.helloworld.domain.like.service.PostLikeQueryService.PostLikeStatus;
 import com.helloworld.domain.post.dto.request.PostCreateRequest;
+import com.helloworld.domain.post.dto.response.FeedItemResponse;
+import com.helloworld.domain.post.dto.response.FeedListResponse;
+import com.helloworld.domain.post.dto.response.PageInfoResponse;
 import com.helloworld.domain.post.dto.response.PostCreateResponse;
 import com.helloworld.domain.post.entity.Post;
 import com.helloworld.domain.post.entity.PostMedia;
@@ -11,7 +17,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 게시물 비즈니스 로직 (서비스 계층).
@@ -31,6 +39,58 @@ import java.util.List;
 public class PostService {
 
     private final PostMapper postMapper;
+    private final FollowService followService;              // 팔로잉 user_id 목록 (Redis 정본, 피드 기준)
+    private final PostLikeQueryService postLikeQueryService; // 좋아요 배치 읽기 (Redis 정본)
+
+    /**
+     * 메인 피드 조회 (팔로잉 기반 Pull, post_id 내림차순 커서).
+     * 설계서 5장: 내가 팔로우한 유저들의 최신 공개 게시물을 모아 보여준다.
+     * 팔로잉이 0명(신규 유저)이면 전체 공개 게시물 최신순으로 폴백한다.
+     *
+     * like_count/is_liked는 Redis 정본에서, image_urls는 post_medias에서 조회 후 배치로 채운다.
+     *
+     * @param loginUserId 로그인 사용자 id (인증 필수)
+     * @param cursor      직전 페이지 마지막 post_id (첫 페이지는 null)
+     * @param size        페이지 크기 (컨트롤러에서 clamp)
+     */
+    @Transactional(readOnly = true)
+    public FeedListResponse getFeed(Long loginUserId, Long cursor, int size) {
+        List<Long> followingIds = followService.getFollowingUserIds(loginUserId);
+
+        int fetch = size + 1; // has_next 판단용으로 1개 더 가져온다
+        List<FeedItemResponse> rows = followingIds.isEmpty()
+                ? postMapper.selectPublicFeed(cursor, fetch)
+                : postMapper.selectFeedByFollowing(followingIds, cursor, fetch);
+
+        boolean hasNext = rows.size() > size;
+        List<FeedItemResponse> feeds = hasNext ? new ArrayList<>(rows.subList(0, size)) : rows;
+
+        enrichFeed(feeds, loginUserId);
+
+        Long nextCursor = hasNext ? feeds.get(feeds.size() - 1).getPostId() : null;
+        return FeedListResponse.of(feeds, PageInfoResponse.of(nextCursor, hasNext));
+    }
+
+    /** 피드 항목에 이미지(post_medias)와 좋아요(Redis 정본)를 배치로 채운다. */
+    private void enrichFeed(List<FeedItemResponse> feeds, Long loginUserId) {
+        if (feeds.isEmpty()) {
+            return;
+        }
+        List<Long> postIds = feeds.stream().map(FeedItemResponse::getPostId).toList();
+
+        Map<Long, List<String>> imagesByPost = new HashMap<>();
+        for (PostMedia media : postMapper.selectPostImages(postIds)) {
+            imagesByPost.computeIfAbsent(media.getPostId(), k -> new ArrayList<>()).add(media.getMediaUrl());
+        }
+        Map<Long, PostLikeStatus> likeStatuses = postLikeQueryService.getLikeStatuses(postIds, loginUserId);
+
+        for (FeedItemResponse feed : feeds) {
+            feed.setImageUrls(imagesByPost.getOrDefault(feed.getPostId(), List.of()));
+            PostLikeStatus status = likeStatuses.get(feed.getPostId());
+            feed.setLikeCount(status != null ? status.likeCount() : 0L);
+            feed.setIsLiked(status != null && status.liked());
+        }
+    }
 
     /**
      * 게시물 생성 (본문 + 이미지 + 기술스택 태그를 한 트랜잭션에 저장).

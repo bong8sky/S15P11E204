@@ -107,6 +107,16 @@ public class FollowService {
         }
     }
 
+    /**
+     * 메인 피드 조회용: 로그인 유저가 팔로우하는 모든 user_id.
+     * 콜드 캐시(Redis 유실 등)면 follows에서 warm 복구한 뒤 읽는다. 정본은 Redis(user:following).
+     */
+    @Transactional(readOnly = true)
+    public List<Long> getFollowingUserIds(long userId) {
+        ensureFollowingWarm(userId);
+        return followRedis.followingIds(userId);
+    }
+
     @Transactional(readOnly = true)
     public FollowCountResponse followingCount(long userId) {
         ensureUserExists(userId);

@@ -1,6 +1,7 @@
 package com.helloworld.domain.post.controller;
 
 import com.helloworld.domain.post.dto.request.PostCreateRequest;
+import com.helloworld.domain.post.dto.response.FeedListResponse;
 import com.helloworld.domain.post.dto.response.PostCreateResponse;
 import com.helloworld.domain.post.service.PostService;
 import com.helloworld.global.common.ApiResponse;
@@ -56,4 +57,27 @@ public class PostController {
                 .status(HttpStatus.CREATED)   // 201: 리소스 생성 성공
                 .body(ApiResponse.success("게시물이 등록되었습니다.", data));
     }
+
+    /**
+     * 메인 피드 조회 (GET /api/posts?cursor={lastPostId}&size=10)
+     *
+     * 팔로우한 유저들의 최신 공개 게시물을 커서(post_id 내림차순) 무한 스크롤로 내려준다.
+     * 팔로잉이 없으면 전체 공개 게시물 최신순으로 폴백한다.
+     *
+     * [학습 포인트] 오프셋이 아니라 커서 페이징인 이유
+     *  - 무한 스크롤 중 새 글이 추가돼도 페이지가 밀리지 않는다(중복·누락 방지).
+     *  - cursor = 직전 페이지 마지막 post_id. 첫 페이지는 생략(null).
+     */
+    @GetMapping
+    public ResponseEntity<ApiResponse<FeedListResponse>> getFeed(
+            @LoginUserId Long userId,
+            @RequestParam(required = false) Long cursor,
+            @RequestParam(defaultValue = "10") int size) {
+        int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+        FeedListResponse data = postService.getFeed(userId, cursor, safeSize);
+        return ResponseEntity.ok(ApiResponse.success(data));
+    }
+
+    /** 페이지 크기 상한 (과대 요청으로 대량 조회 방지). 명세: 최대 50. */
+    private static final int MAX_SIZE = 50;
 }

@@ -161,6 +161,18 @@ public class FollowRedisRepository {
         return list(FOLLOWERS_KEY + userId, cursor, count);
     }
 
+    /** user:following:{userId} ZSET의 모든 대상 id(내가 팔로우하는 전원). 메인 피드 조회용(전체 멤버 필요). */
+    public List<Long> followingIds(long userId) {
+        Set<String> members = redisTemplate.opsForZSet().range(FOLLOWING_KEY + userId, 0, -1);
+        List<Long> ids = new ArrayList<>();
+        if (members != null) {
+            for (String member : members) {
+                ids.add(Long.parseLong(member));
+            }
+        }
+        return ids;
+    }
+
     private List<ScoredMember> list(String key, Long cursor, int count) {
         String max = (cursor == null) ? "+inf" : "(" + cursor; // 커서는 exclusive(직전 마지막 다음부터)
         List<?> flat = redisTemplate.execute(LIST_SCRIPT, List.of(key), max, String.valueOf(count));

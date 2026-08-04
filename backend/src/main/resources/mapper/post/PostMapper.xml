@@ -71,4 +71,76 @@
         </foreach>
     </insert>
 
+    <!--
+      메인 피드 항목 매핑.
+      author는 users 조인 결과라 <association>으로 중첩 매핑한다(별칭 author_* 사용).
+      like_count/is_liked/image_urls는 SQL이 채우지 않으므로 매핑에 없음(Service가 보완).
+    -->
+    <resultMap id="feedItemMap" type="com.helloworld.domain.post.dto.response.FeedItemResponse">
+        <id     property="postId"       column="post_id"/>
+        <result property="content"      column="content"/>
+        <result property="commentCount" column="comment_count"/>
+        <result property="createdAt"    column="created_at"/>
+        <association property="author" javaType="com.helloworld.domain.post.dto.response.FeedAuthorResponse">
+            <id     property="userId"          column="author_user_id"/>
+            <result property="nickname"        column="author_nickname"/>
+            <result property="profileImageUrl" column="author_profile_image_url"/>
+        </association>
+    </resultMap>
+
+    <!-- 공통 SELECT 컬럼 (피드 조회 2종 공유) -->
+    <sql id="feedColumns">
+        p.post_id            AS post_id,
+        p.content            AS content,
+        p.comment_count      AS comment_count,
+        p.created_at         AS created_at,
+        u.user_id            AS author_user_id,
+        u.nickname           AS author_nickname,
+        u.profile_image_url  AS author_profile_image_url
+    </sql>
+
+    <!-- 팔로우한 유저들의 공개 게시물 최신순(post_id DESC) 커서 조회 -->
+    <select id="selectFeedByFollowing" resultMap="feedItemMap">
+        SELECT
+        <include refid="feedColumns"/>
+        FROM posts p
+        JOIN users u ON u.user_id = p.user_id
+        WHERE p.is_public = TRUE
+          AND p.user_id IN
+          <foreach collection="followingIds" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+          <if test="cursor != null">
+              AND p.post_id &lt; #{cursor}
+          </if>
+        ORDER BY p.post_id DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 폴백: 전체 공개 게시물 최신순 커서 조회 -->
+    <select id="selectPublicFeed" resultMap="feedItemMap">
+        SELECT
+        <include refid="feedColumns"/>
+        FROM posts p
+        JOIN users u ON u.user_id = p.user_id
+        WHERE p.is_public = TRUE
+          <if test="cursor != null">
+              AND p.post_id &lt; #{cursor}
+          </if>
+        ORDER BY p.post_id DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 이미지 배치 조회 (map-underscore-to-camel-case로 post_id→postId, media_url→mediaUrl) -->
+    <select id="selectPostImages" resultType="com.helloworld.domain.post.entity.PostMedia">
+        SELECT post_id, media_url
+        FROM post_medias
+        WHERE media_type = 'IMAGE'
+          AND post_id IN
+          <foreach collection="postIds" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+        ORDER BY post_id, display_order
+    </select>
+
 </mapper>
