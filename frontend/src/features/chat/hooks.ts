@@ -69,6 +69,30 @@ function appendMessagesToCache(
 }
 
 /**
+ * 캐시에 실제로 들어 있는 메시지 중 가장 최신 message_id. 읽음 발행 기준값이다.
+ *
+ * page_info.newest_message_id를 쓰지 않는 이유: 그 값은 REST 응답 시점에 서버가 찍어준
+ * 스냅샷이라, 그 뒤 실시간으로 들어온 메시지(방 topic·개인 큐 → appendMessagesToCache)를
+ * 반영하지 않는다. 그래서 예전엔 "화면엔 18번이 보이는데 읽음은 15번까지"로 나가,
+ * staleTime(30초) 안에 방을 다시 열면(=리페치가 없어 스냅샷이 갱신되지 않으면) 서버에
+ * 안읽음이 남아 상대 화면의 숫자가 안 사라졌다 — 방 사이를 오갈 때만 재현되던 그 버그.
+ *
+ * pages[0]을 쓰지 않는 이유도 같은 맥락이다: 위로 스크롤해 과거를 불러오면 그 페이지가
+ * 배열 앞에 붙어서 pages[0]이 가장 오래된 페이지가 된다(ChatRoomPage의 flatMap이 이
+ * 순서를 전제). 페이지별로 메시지는 시간 오름차순이라 각 페이지의 마지막 원소만 보면 된다.
+ */
+function newestMessageIdInCache(
+  data: InfiniteData<ChatMessageListResponse> | undefined,
+): number | null {
+  let newest: number | null = null
+  for (const page of data?.pages ?? []) {
+    const last = page.messages[page.messages.length - 1]
+    if (last && (newest === null || last.message_id > newest)) newest = last.message_id
+  }
+  return newest // 메시지가 하나도 없는 방이면 null — 읽음을 발행할 대상 자체가 없다.
+}
+
+/**
  * 삭제된 메시지를 캐시에서 "새 메시지"로 추가하지 않고, 이미 로드된 페이지들 중
  * message_id가 일치하는 항목의 content·is_deleted만 서버가 내려준 값으로 덮어쓴다.
  * 과거 페이지(위로 스크롤해서 이미 불러온 페이지)에 있을 수도 있어 전체 페이지를 훑는다.
@@ -260,7 +284,9 @@ export function useChatMessages(roomId: number) {
   })
 
   useEffect(() => {
-    const newestMessageId = query.data?.pages[0]?.page_info.newest_message_id
+    // 서버 스냅샷(page_info)이 아니라 캐시의 실제 최신 메시지를 기준으로 삼는다 —
+    // 실시간 수신분까지 포함되므로 리페치 없이도 항상 최신이다(newestMessageIdInCache 주석).
+    const newestMessageId = newestMessageIdInCache(query.data)
     if (newestMessageId == null) return
     // 연결 전에 발행하면 publishStomp가 조용히 버린다(fire-and-forget) — 새로고침 직후엔
     // REST(메시지 조회)가 STOMP 연결보다 먼저 끝나는 일이 흔해서, 여기서 걸러주지 않으면
