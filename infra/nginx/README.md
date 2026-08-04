@@ -29,7 +29,8 @@
 ```
 브라우저 ──HTTPS 443──> 호스트 nginx ──┬── /       ─> 127.0.0.1:3000  (프론트 컨테이너)
                                       ├── /api/   ─> 127.0.0.1:8080  (백엔드 컨테이너)
-                                      └── /ws     ─> 127.0.0.1:8080  (WebSocket, 채팅)
+                                      ├── /ws     ─> 127.0.0.1:8080  (WebSocket, 채팅)
+                                      └── /files/ ─> 127.0.0.1:9000  (MinIO, 업로드된 이미지)
 ```
 
 - HTTPS는 Certbot(Let's Encrypt)이 관리합니다. `listen 443 ssl;` 아래 `# managed by Certbot` 주석이 붙은 줄은 **건드리지 마세요.** 인증서 자동 갱신이 그 표시를 보고 동작합니다.
@@ -45,6 +46,24 @@
 | `Upgrade` / `Connection` 헤더 | 업그레이드 요청이 백엔드까지 전달되지 않는다 |
 | `proxy_read_timeout 3600s` | 기본 60초. 사용자가 1분간 말을 안 하면 트래픽이 없어서 **조용히 끊긴다.** 가장 찾기 어려운 증상 |
 | `proxy_buffering off` | 메시지가 버퍼에 갇혀 실시간성이 깨진다 |
+
+### `/files/` (업로드된 이미지)
+
+업로드는 백엔드(`POST /api/files`)가 처리하고, **조회는 nginx가 MinIO로 직접 넘긴다.** 이미지 트래픽이 앱을 지나지 않아 피드에서 이미지 수십 개를 받아도 백엔드에 부하가 없다.
+
+```
+/files/2026/08/x.png  →  http://127.0.0.1:9000/helloworld/2026/08/x.png
+```
+
+`proxy_pass` 끝의 `/helloworld/`가 버킷 이름이다(MinIO 객체 주소는 `/{버킷}/{키}`). 버킷은 **공개 읽기(`s3:GetObject`)만** 열려 있어 자격증명 없이 읽히고 쓰기는 불가하다. 버킷 생성·정책 적용은 백엔드가 기동 시 알아서 한다(멱등).
+
+| 설정 | 없으면 생기는 일 |
+| --- | --- |
+| `client_max_body_size 6m` (`/api/`에) | 기본 1MB. **5MB 이미지가 nginx에서 413으로 막힌다** — 앱 설정만 올려도 소용없다 |
+| `Cache-Control immutable` | 같은 이미지를 매번 다시 받는다. 키가 uuid라 내용이 바뀔 수 없어 안전하다 |
+| `proxy_intercept_errors` | 없는 파일에 MinIO의 XML 오류가 그대로 노출된다 |
+
+⚠️ **MinIO 주소(`:9000`)를 프론트에 직접 내려주면 안 된다.** HTTPS가 아니라 브라우저가 혼합 콘텐츠로 차단하고, 포트가 열려 있다는 사실도 드러난다. 백엔드는 `app.minio.public-base-url`(= `https://i15e204.p.ssafy.io/files`)만 응답에 담는다.
 
 ## 적용 방법 (서버에서)
 
@@ -81,6 +100,9 @@ curl -s -o /dev/null -w "%{http_code}\n" https://i15e204.p.ssafy.io/api/tags  # 
 curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
      -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" \
      https://i15e204.p.ssafy.io/ws
+
+# 파일 경로 (없는 키라 404가 정상. 502면 MinIO 연결 실패, 200이면 뭔가 잘못됨)
+curl -s -o /dev/null -w "%{http_code}\n" https://i15e204.p.ssafy.io/files/no-such-file.png
 ```
 
 `/ws` 응답 해석:
@@ -96,6 +118,7 @@ curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
 
 | 날짜 | 내용 |
 | --- | --- |
+| 2026-08-04 | `/files/` location(MinIO 프록시) + `/api/`에 `client_max_body_size 6m` 추가 (파일 업로드). **아직 서버 미적용** |
 | 2026-08-03 | `/ws` location + `websocket-upgrade.conf` 추가 (채팅 WebSocket). 백업: 서버 `~/i15e204.nginx.bak.20260803005841` |
 | 그 이전 | HTTPS(Certbot), `/` 프론트 프록시, `/api/` 백엔드 프록시 — 이 레포에 기록되기 전에 설정됨 |
 

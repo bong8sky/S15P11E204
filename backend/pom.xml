@@ -40,6 +40,16 @@
             <artifactId>spring-boot-starter-websocket</artifactId>
         </dependency>
 
+        <!--
+          MinIO (파일 저장). S3 호환 스토리지지만 AWS SDK 대신 공식 MinIO SDK를 쓴다 —
+          리전·자격증명 체인 같은 AWS 설정 부담이 없고 엔드포인트만 지정하면 된다.
+        -->
+        <dependency>
+            <groupId>io.minio</groupId>
+            <artifactId>minio</artifactId>
+            <version>8.5.12</version>
+        </dependency>
+
         <!-- MyBatis (영속성 - 통일) -->
         <dependency>
             <groupId>org.mybatis.spring.boot</groupId>
