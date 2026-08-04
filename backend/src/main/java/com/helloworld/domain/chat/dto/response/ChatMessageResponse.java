@@ -1,6 +1,7 @@
 package com.helloworld.domain.chat.dto.response;
 
 import com.helloworld.domain.chat.entity.DmMessage;
+import com.helloworld.domain.chat.service.ChatMessageService;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -16,9 +17,6 @@ import java.time.LocalDateTime;
 @Getter
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class ChatMessageResponse {
-
-    /** 삭제된 메시지 자리에 대신 보여줄 문구. 자리를 남겨야 앞뒤 문맥이 끊기지 않는다. */
-    private static final String DELETED_PLACEHOLDER = "삭제된 메시지입니다.";
 
     private Long messageId;
     private Long roomId;
@@ -54,7 +52,7 @@ public class ChatMessageResponse {
                 message.getRoomId(),
                 message.getSenderId(),
                 message.getMessageType(),
-                deleted ? DELETED_PLACEHOLDER : message.getContent(),
+                deleted ? ChatMessageService.DELETED_PLACEHOLDER : message.getContent(),
                 message.getClientMessageId(),
                 deleted,
                 message.getCreatedAt()

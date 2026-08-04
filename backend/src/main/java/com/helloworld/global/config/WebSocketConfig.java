@@ -57,14 +57,38 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         registry.enableSimpleBroker("/topic", "/queue");
         registry.setApplicationDestinationPrefixes("/app");
         registry.setUserDestinationPrefix("/user");
+
+        // 브로드캐스트 순서 보장.
+        // 기본값(false)에서는 같은 구독자에게 보내는 메시지도 순서가 뒤바뀔 수 있어
+        // 화면에 "2번 메시지 → 1번 메시지"로 그려질 수 있다.
+        registry.setPreservePublishOrder(true);
     }
 
     /**
-     * 순서가 중요하다. 인증이 먼저 Principal을 심어야 구독 권한 검사가 그 값을 쓸 수 있다.
+     * 인터셉터 순서가 중요하다. 인증이 먼저 Principal을 심어야 구독 권한 검사가 그 값을 쓸 수 있다.
+     *
+     * <p><b>스레드를 1개로 제한하는 이유 — 메시지 순서 보장</b>
+     *
+     * 기본 설정에서 이 채널은 스레드 풀로 동작하고, 한 연결에서 순서대로 도착한 프레임도
+     * 여러 스레드가 동시에 처리한다. 그러면 {@code @MessageMapping} 실행 순서가 도착 순서와 달라져
+     * message_id(AUTO_INCREMENT)가 전송 순서와 어긋난 채 저장된다.
+     *
+     * 실제로 5건을 연달아 보냈을 때 5, 2, 3, 4, 1 순서로 저장되는 것을 확인했다.
+     * 채팅에서 순서는 기능의 핵심이고, 한번 뒤바뀌어 저장되면 조회에서도 영구히 뒤바뀐다.
+     * 사람이 타이핑하는 속도로는 드물지만, 붙여넣기 후 연속 전송이나
+     * 오프라인 큐가 한꺼번에 비워질 때 발생한다.
+     *
+     * 대가는 처리량이다. 모든 인바운드 프레임이 직렬 처리되므로 느린 쿼리 하나가 뒤를 막는다.
+     * 현재 규모(사용자 수십 명)에서는 문제가 되지 않지만, 트래픽이 늘면
+     * 세션별 순서만 보장하는 방식이나 Redis 릴레이 도입 시점에 함께 재검토해야 한다.
      */
     @Override
     public void configureClientInboundChannel(ChannelRegistration registration) {
         registration.interceptors(stompAuthChannelInterceptor, chatSubscribeInterceptor);
+        registration.taskExecutor()
+                .corePoolSize(1)
+                .maxPoolSize(1)
+                .queueCapacity(1000);
     }
 
     /**

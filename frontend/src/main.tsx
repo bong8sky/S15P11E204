@@ -6,7 +6,24 @@ import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 
 import { bootstrapAuth } from '@/api/client'
 import { router } from '@/router'
+import { useAuthStore } from '@/stores/useAuthStore'
+import { connectStomp, disconnectStomp } from '@/socket/stompClient'
 import './index.css'
+
+/**
+ * accessToken이 없다(null) ↔ 있다 로 바뀌는 경계에서만 WebSocket을 연결/해제한다.
+ * 페이지 마운트가 아니라 인증 상태에 직접 묶은 이유는, 사이드바(AppLayout) 밖의
+ * 화면(/settings/profile 온보딩 등)에서도 로그인 상태면 연결이 유지돼야 해서다.
+ * 토큰 재발급(값이 값으로 바뀌는 경우)은 여기 안 걸린다 — 이미 연결된 소켓은
+ * 최초 CONNECT 때 검증된 사용자로 계속 신뢰되므로 다시 연결할 필요가 없다.
+ */
+useAuthStore.subscribe((state, prevState) => {
+  if (state.accessToken && !prevState.accessToken) {
+    connectStomp(state.accessToken)
+  } else if (!state.accessToken && prevState.accessToken) {
+    disconnectStomp()
+  }
+})
 
 const queryClient = new QueryClient({
   defaultOptions: {

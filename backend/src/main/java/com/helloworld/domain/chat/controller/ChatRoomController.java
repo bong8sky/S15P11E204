@@ -2,15 +2,19 @@ package com.helloworld.domain.chat.controller;
 
 import com.helloworld.domain.chat.dto.request.ChatRoomCreateRequest;
 import com.helloworld.domain.chat.dto.response.ChatRoomCreateResponse;
+import com.helloworld.domain.chat.dto.response.ChatRoomListResponse;
+import com.helloworld.domain.chat.dto.response.UnreadCountResponse;
 import com.helloworld.domain.chat.service.ChatRoomService;
 import com.helloworld.global.common.ApiResponse;
 import com.helloworld.global.security.LoginUserId;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -35,5 +39,36 @@ public class ChatRoomController {
             @Valid @RequestBody ChatRoomCreateRequest request) {
         ChatRoomCreateResponse data = chatRoomService.createOrGetRoom(userId, request);
         return ResponseEntity.ok(ApiResponse.success("채팅방이 준비되었습니다.", data));
+    }
+
+    /**
+     * 대화 목록 조회. 1:1·단체방을 구분하지 않고 최신 대화가 먼저 온다.
+     *
+     * keyword를 주면 <b>참여자 이름으로 검색</b>한다.
+     * "손정민"을 검색하면 그 사람과의 1:1 방뿐 아니라 그 사람이 함께 있는 단체방도 나온다.
+     *
+     * 무한 스크롤은 page_info의 두 커서 값을 다음 요청에 그대로 넣으면 된다.
+     * 정렬 키가 (마지막 메시지 id, room_id)라서 커서도 두 값이 필요하다 —
+     * 마지막 메시지 id만으로는 값이 같은 방들에서 경계가 모호해 누락·중복이 생긴다.
+     */
+    @GetMapping
+    public ResponseEntity<ApiResponse<ChatRoomListResponse>> getRooms(
+            @LoginUserId Long userId,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Long beforeLastMessageId,
+            @RequestParam(required = false) Long beforeRoomId,
+            @RequestParam(required = false) Integer size) {
+        ChatRoomListResponse data =
+                chatRoomService.getRooms(userId, keyword, beforeLastMessageId, beforeRoomId, size);
+        return ResponseEntity.ok(ApiResponse.success("대화 목록을 조회했습니다.", data));
+    }
+
+    /** 전체 안읽음 수. 헤더·탭 뱃지용. 방별 수치는 대화 목록 응답에 이미 들어 있다. */
+    @GetMapping("/unread-count")
+    public ResponseEntity<ApiResponse<UnreadCountResponse>> getUnreadCount(
+            @LoginUserId Long userId) {
+        return ResponseEntity.ok(
+                ApiResponse.success("안읽은 메시지 수를 조회했습니다.",
+                        chatRoomService.getTotalUnreadCount(userId)));
     }
 }

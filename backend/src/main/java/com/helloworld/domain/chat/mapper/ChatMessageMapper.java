@@ -47,4 +47,13 @@ public interface ChatMessageMapper {
 
     /** 해당 커서보다 새로운 메시지가 더 있는지 */
     boolean existsNewerThan(@Param("roomId") Long roomId, @Param("messageId") Long messageId);
+
+    /** 메시지 1건 조회 (삭제 권한 검사·읽음 커서 검증용). 방이 다르면 null */
+    DmMessage selectInRoom(@Param("roomId") Long roomId, @Param("messageId") Long messageId);
+
+    /**
+     * soft delete. 이미 삭제된 것은 건드리지 않는다(deleted_at을 덮어써서 시각이 밀리는 것을 막는다).
+     * @return 변경된 행 수. 0이면 이미 삭제됨
+     */
+    int softDelete(@Param("messageId") Long messageId);
 }

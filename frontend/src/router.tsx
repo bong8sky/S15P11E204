@@ -11,11 +11,13 @@ import PasswordResetPage from '@/pages/PasswordResetPage'
 import OAuthCallbackPage from '@/pages/OAuthCallbackPage'
 import FeedPage from '@/pages/FeedPage'
 import PostDetailPage from '@/pages/PostDetailPage'
+import LikedPostsPage from '@/pages/LikedPostsPage'
 import SearchPage from '@/pages/SearchPage'
 import ProfilePage from '@/pages/ProfilePage'
 import ProfileSettingsPage from '@/pages/ProfileSettingsPage'
 import GithubConnectPage from '@/pages/GithubConnectPage'
 import ChatListPage from '@/pages/ChatListPage'
+import ChatEmptyState from '@/pages/ChatEmptyState'
 import ChatRoomPage from '@/pages/ChatRoomPage'
 import NotificationsPage from '@/pages/NotificationsPage'
 import NotFoundPage from '@/pages/NotFoundPage'
@@ -31,8 +33,14 @@ import NotFoundPage from '@/pages/NotFoundPage'
  *  - 내 프로필도 /users/:userId를 쓴다. 사이드바는 /users/me로 보내고 ProfilePage가 'me'를 내 ID로 해석한다.
  *  - 게시물 작성 모달에는 URL을 주지 않는다 (뒤로가기로 작성 중 내용이 날아가는 게 더 나쁨).
  *  - 팔로워/팔로잉 모달은 자식 라우트다 — 프로필이 마운트된 채로 위에 얹히고, 뒤로가기로 닫힌다.
+ *  - 게시글 상세도 같은 패턴의 자식 라우트다. 어디서 진입하든(피드 클릭·검색·프로필·URL 직접)
+ *    피드 위 모달로 열린다 — v7 데이터 라우터는 background-location 이중 렌더를 지원하지
+ *    않아 "직접 진입은 단독 페이지" 분기를 접고 모달로 통일했다 (2026-08-03 합의).
  *  - 최상위에 경로 없는 라우트 하나를 두고 errorElement를 건다. 아래 모든 라우트의
  *    렌더 에러가 여기로 모인다 (경로가 없는 라우트는 element 없이 자식만 그린다).
+ *  - 채팅(/chat)은 목록+대화 2단 레이아웃 자식 라우트다 — ChatListPage가 좌측 목록을
+ *    고정으로 띄우고, 방을 고르기 전엔 ChatEmptyState, 고르면 ChatRoomPage가 우측
+ *    Outlet에 들어간다 (2026-08-03 합의).
  */
 export const router = createBrowserRouter([
   {
@@ -67,9 +75,14 @@ export const router = createBrowserRouter([
           {
             element: <AppLayout />,
             children: [
-              { path: '/', element: <FeedPage /> },
-              { path: '/posts/:postId', element: <PostDetailPage /> },
+              {
+                path: '/',
+                element: <FeedPage />,
+                children: [{ path: 'posts/:postId', element: <PostDetailPage /> }],
+              },
               { path: '/search', element: <SearchPage /> },
+              // 내 좋아요 전용이라 /users/:userId 하위가 아니라 최상위다 (2026-08-03 합의).
+              { path: '/likes', element: <LikedPostsPage /> },
               {
                 path: '/users/:userId',
                 element: <ProfilePage />,
@@ -78,8 +91,14 @@ export const router = createBrowserRouter([
                   { path: 'following', element: <FollowListModal tab="following" /> },
                 ],
               },
-              { path: '/chat', element: <ChatListPage /> },
-              { path: '/chat/:roomId', element: <ChatRoomPage /> },
+              {
+                path: '/chat',
+                element: <ChatListPage />,
+                children: [
+                  { index: true, element: <ChatEmptyState /> },
+                  { path: ':roomId', element: <ChatRoomPage /> },
+                ],
+              },
               { path: '/notifications', element: <NotificationsPage /> },
             ],
           },

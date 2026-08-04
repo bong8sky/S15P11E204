@@ -34,7 +34,8 @@ docker exec -it helloworld-mysql mysql -uroot -p helloworld
 | 002 | `tags` 마스터 시드 12건 (초안 — 팀 조정 예정) | ✅ 2026-07-31 |
 | 003 | `users.exp_point` / `level` 컬럼 제거 (미사용) | ✅ 2026-07-31 |
 | 004 | `dm_messages.client_message_id` 추가 + UNIQUE (중복 전송 방지) | ✅ 2026-08-03 |
-| 005 | `comments.like_count` 컬럼 추가 (댓글 좋아요 수 캐시) | ⬜ 미적용 |
+| 005 | `dm_messages (room_id, message_id, sender_id)` 인덱스 추가 (대화 목록 성능) | ⬜ 미적용 |
+| 006 | `comments.like_count` 컬럼 추가 (댓글 좋아요 수 캐시) | ⬜ 미적용 |
 
 > **시드 데이터 수정 규칙**: 이미 실행된 파일을 고치면 환경마다 상태가 어긋납니다.
 > 태그를 바꿀 때는 `002`를 수정하지 말고 `003_*.sql`을 새로 만들어 INSERT/UPDATE/DELETE 하세요.
