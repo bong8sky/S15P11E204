@@ -270,6 +270,9 @@ CREATE TABLE dm_messages (
     PRIMARY KEY (message_id),
     UNIQUE KEY uk_dm_messages_client (room_id, sender_id, client_message_id),
     KEY idx_dm_messages_room_created (room_id, created_at),
+    -- 대화 목록의 '마지막 메시지'(MAX)와 '안읽음 수'(message_id > last_read) 계산용.
+    -- 위 (room_id, created_at)만으로는 방의 전체 항목을 스캔한다(005 마이그레이션 참고).
+    KEY idx_dm_messages_room_msg (room_id, message_id, sender_id),
     CONSTRAINT fk_dm_messages_room   FOREIGN KEY (room_id)   REFERENCES dm_rooms (room_id),
     CONSTRAINT fk_dm_messages_sender FOREIGN KEY (sender_id) REFERENCES users (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -1,8 +1,11 @@
 package com.helloworld.domain.follow.repository;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.DefaultTypedTuple;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -20,6 +23,7 @@ import java.util.Set;
  * - member = 상대 user_id, score = 팔로우 시각(epoch ms) → 최신순 커서 페이징 가능
  * - 토글은 Lua 스크립트로 두 ZSET을 원자적으로 갱신한다.
  */
+@Slf4j
 @Repository
 @RequiredArgsConstructor
 public class FollowRedisRepository {
@@ -193,6 +197,41 @@ public class FollowRedisRepository {
         return result;
     }
 
+    /**
+     * 백필용: 모든 user:following:{id} ZSET을 스캔해 (follower_id, [following members]) 목록으로 반환한다.
+     * following 키만 훑어도 모든 팔로우 관계가 복원된다(followers 키는 그 역방향 중복이라 불필요).
+     * empty 마커는 follow:empty:* 네임스페이스라 이 패턴 스캔에 섞이지 않는다.
+     * KEYS 대신 SCAN을 써서 대량 키에도 Redis를 블로킹하지 않는다.
+     */
+    public List<FollowingSet> scanAllFollowing() {
+        List<FollowingSet> result = new ArrayList<>();
+        ScanOptions options = ScanOptions.scanOptions().match(FOLLOWING_KEY + "*").count(500).build();
+        try (Cursor<String> cursor = redisTemplate.scan(options)) {
+            while (cursor.hasNext()) {
+                String key = cursor.next();
+                try {
+                    long followerId = Long.parseLong(key.substring(FOLLOWING_KEY.length()));
+                    Set<ZSetOperations.TypedTuple<String>> tuples =
+                            redisTemplate.opsForZSet().rangeWithScores(key, 0, -1);
+                    List<ScoredMember> members = new ArrayList<>();
+                    if (tuples != null) {
+                        for (ZSetOperations.TypedTuple<String> t : tuples) {
+                            if (t.getValue() == null || t.getScore() == null) {
+                                continue;
+                            }
+                            members.add(new ScoredMember(Long.parseLong(t.getValue()), t.getScore().longValue()));
+                        }
+                    }
+                    result.add(new FollowingSet(followerId, members));
+                } catch (RuntimeException e) {
+                    // 예외적 키(비정상 suffix/member 등) 하나가 전체 스캔을 중단시키지 않도록 격리
+                    log.warn("[follow-backfill] following 키 파싱 실패로 건너뜀 (key={}): {}", key, e.getMessage());
+                }
+            }
+        }
+        return result;
+    }
+
     private ToggleResult toToggleResult(List<?> r) {
         long changed = Long.parseLong(String.valueOf(r.get(0)));
         long followerCount = Long.parseLong(String.valueOf(r.get(1)));
@@ -204,4 +243,7 @@ public class FollowRedisRepository {
 
     /** ZSET 원소 하나: id = 상대 user_id, score = 팔로우 시각(epoch ms) */
     public record ScoredMember(long id, long score) {}
+
+    /** 백필용: 한 follower(user:following:{followerId})가 팔로우하는 대상 목록 */
+    public record FollowingSet(long followerId, List<ScoredMember> members) {}
 }

@@ -41,13 +41,19 @@ spring.cloud.aws:
 # 끄면 Redis 기반 팔로우만 동작하고 RDB 반영은 일어나지 않는다.
 app:
   sqs:
-    # 팔로우 (FollowEventWorker / FollowEventPublisher)
     enabled: true
     follow-queue: helloworld-follow-events
-    # 좋아요 (PostLikeEventListener / PostLikeEventPublisher)
     post-like:
-      enabled: true
-      queue: helloworld-post-like-events
+        enabled: true
+        queue: helloworld-post-like-events
+  # 팔로우 1회성 백필. 기본 false(코드 기본값) → 평소엔 둘 필요 없음.
+  # SQS를 먼저 켠 뒤 true로 한 번 기동하면 Redis(user:following:*)의 모든 관계를 follows로 옮긴다(멱등).
+  # 백필 후에는 반드시 false로 되돌린다(재시작마다 스캔 방지). 운영 서버는 env APP_FOLLOW_BACKFILL_ENABLED 로 주입.
+  follow:
+    backfill:
+      enabled: false
+
+
 
 # 소셜 로그인(구글). 구글 클라우드 콘솔에서 발급받은 값을 채운다.
 # client-secret은 민감정보 → 실제 값은 절대 커밋 금지(application-local.yml에만, .example엔 placeholder만).

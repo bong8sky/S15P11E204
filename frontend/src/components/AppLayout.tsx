@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useLogout } from '@/features/auth/hooks'
+import { useStompConnectionStatus } from '@/socket/stompClient'
 import PostComposerModal from '@/features/feed/components/PostComposerModal'
 
 /**
@@ -25,9 +26,16 @@ export default function AppLayout() {
   const [isComposerOpen, setComposerOpen] = useState(false)
   // 로그아웃은 사이드바에 둔다 (계정 설정 화면은 만들지 않기로 확정)
   const { mutate: logout, isPending: isLoggingOut } = useLogout()
+  const socketStatus = useStompConnectionStatus()
 
   return (
     <div className="min-h-svh md:flex">
+      {/* 재연결 5회 실패 — 명세 문구 그대로. */}
+      {socketStatus === 'failed' && (
+        <div className="bg-danger fixed inset-x-0 top-0 z-50 px-4 py-2 text-center text-sm text-white">
+          연결에 실패했습니다. 새로고침 해주세요.
+        </div>
+      )}
       <aside className="border-line bg-surface md:h-svh md:w-60 md:shrink-0 md:border-r border-b md:sticky md:top-0">
         <div className="flex h-full flex-col gap-1 p-4">
           <div className="text-brand mb-4 px-3 text-lg font-bold tracking-tight">

@@ -22,13 +22,37 @@ services:
     image: redis:7-alpine
     container_name: helloworld-redis
     restart: unless-stopped
+    # AOF 지속화: 쓰기를 append-only 로그로 디스크에 기록(everysec=크래시 시 최대 ~1초분만 유실).
+    # RDB 스냅샷도 기본 유지 → 재시작 시 AOF로 복원. 팔로우/좋아요 정본(Redis)이 재생성/크래시에도 살아남는다.
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
     ports:
       - "6379:6379"
+    volumes:
+      - redis_data:/data   # 컨테이너 재생성(compose up --build)에도 AOF/RDB 파일 보존
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 5s
       retries: 10
+
+  # 팔로우 RDB 비동기 반영용 SQS 브로커(무료, SQS 호환). 내부 네트워크 전용(호스트 포트 미공개).
+  # 인메모리라 재시작 시 미소비 메시지는 유실될 수 있음(경미). 완전 내구성은 실 AWS SQS 필요.
+  elasticmq:
+    image: softwaremill/elasticmq-native
+    container_name: helloworld-elasticmq
+    restart: unless-stopped
+    # 큐를 정적 선언한 설정을 마운트 → 브로커(인메모리) 재시작에도 큐가 되살아나 파이프라인 자동 복구.
+    # (미마운트 시: 재시작하면 큐 소실 → QueueDoesNotExistException으로 백엔드 재시작 전까지 백업 정지)
+    volumes:
+      - ./infra/elasticmq/elasticmq.conf:/opt/elasticmq.conf:ro
+    # SQS API 포트(9324)가 실제로 열린 뒤에만 backend가 기동하도록 readiness 체크.
+    # native 이미지에도 busybox nc가 있어 TCP 체크가 가능하다(HTTP GET은 SQS 쿼리 API라 부적합).
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "9324"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 3s
 
   backend:
     build:
@@ -40,6 +64,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      elasticmq:
+        condition: service_healthy
     environment:
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/helloworld?serverTimezone=UTC&characterEncoding=UTF-8
       SPRING_DATASOURCE_USERNAME: root
@@ -47,12 +73,23 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
       JWT_SECRET: ${JWT_SECRET}
+      # 팔로우 1회성 백필 스위치(기본 false). 백필 실행 때만 서버 .env에서 true로 주입 후
+      # `docker compose up -d backend`로 재생성, 완료(로그 [follow-backfill] 완료) 뒤 false로 되돌려 재생성.
+      APP_FOLLOW_BACKFILL_ENABLED: ${APP_FOLLOW_BACKFILL_ENABLED:-false}
       # AWS SQS 사용 시 채우기 (안 쓰면 비워둬도 무방)
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       # 소셜 로그인(구글). 값은 루트 .env 에서 주입 (커밋 금지)
       OAUTH_GOOGLE_CLIENT_ID: ${OAUTH_GOOGLE_CLIENT_ID:-}
       OAUTH_GOOGLE_CLIENT_SECRET: ${OAUTH_GOOGLE_CLIENT_SECRET:-}
+      # 팔로우 RDB 비동기 반영 (SQS via ElasticMQ). 큐는 앱이 자동 생성.
+      # 자격증명은 ElasticMQ용 더미(test/test) — 실 AWS 아님. 실 SQS 전환 시 값·endpoint 교체.
+      APP_SQS_ENABLED: "true"
+      APP_SQS_FOLLOW_QUEUE: helloworld-follow-events
+      SPRING_CLOUD_AWS_REGION_STATIC: ap-northeast-2
+      SPRING_CLOUD_AWS_SQS_ENDPOINT: http://elasticmq:9324
+      SPRING_CLOUD_AWS_CREDENTIALS_ACCESS_KEY: test
+      SPRING_CLOUD_AWS_CREDENTIALS_SECRET_KEY: test
     ports:
       - "8080:8080"
 
@@ -68,3 +105,4 @@ services:
 
 volumes:
   mysql_data:
+  redis_data:

@@ -17,6 +17,7 @@ import ProfilePage from '@/pages/ProfilePage'
 import ProfileSettingsPage from '@/pages/ProfileSettingsPage'
 import GithubConnectPage from '@/pages/GithubConnectPage'
 import ChatListPage from '@/pages/ChatListPage'
+import ChatEmptyState from '@/pages/ChatEmptyState'
 import ChatRoomPage from '@/pages/ChatRoomPage'
 import NotificationsPage from '@/pages/NotificationsPage'
 import NotFoundPage from '@/pages/NotFoundPage'
@@ -37,6 +38,9 @@ import NotFoundPage from '@/pages/NotFoundPage'
  *    않아 "직접 진입은 단독 페이지" 분기를 접고 모달로 통일했다 (2026-08-03 합의).
  *  - 최상위에 경로 없는 라우트 하나를 두고 errorElement를 건다. 아래 모든 라우트의
  *    렌더 에러가 여기로 모인다 (경로가 없는 라우트는 element 없이 자식만 그린다).
+ *  - 채팅(/chat)은 목록+대화 2단 레이아웃 자식 라우트다 — ChatListPage가 좌측 목록을
+ *    고정으로 띄우고, 방을 고르기 전엔 ChatEmptyState, 고르면 ChatRoomPage가 우측
+ *    Outlet에 들어간다 (2026-08-03 합의).
  */
 export const router = createBrowserRouter([
   {
@@ -87,8 +91,14 @@ export const router = createBrowserRouter([
                   { path: 'following', element: <FollowListModal tab="following" /> },
                 ],
               },
-              { path: '/chat', element: <ChatListPage /> },
-              { path: '/chat/:roomId', element: <ChatRoomPage /> },
+              {
+                path: '/chat',
+                element: <ChatListPage />,
+                children: [
+                  { index: true, element: <ChatEmptyState /> },
+                  { path: ':roomId', element: <ChatRoomPage /> },
+                ],
+              },
               { path: '/notifications', element: <NotificationsPage /> },
             ],
           },
