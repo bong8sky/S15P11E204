@@ -13,7 +13,7 @@ export default function StartChatButton({ userId }: { userId: number }) {
 
   function handleClick() {
     setErrorMessage('')
-    createRoom(userId, {
+    createRoom([userId], {
       onSuccess: (room) => navigate(`/chat/${room.room_id}`),
       onError: () => setErrorMessage('채팅방을 시작하지 못했습니다.'),
     })

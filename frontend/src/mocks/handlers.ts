@@ -936,6 +936,17 @@ function pairKeyOf(a: number, b: number): string {
   return a < b ? `${a}_${b}` : `${b}_${a}`
 }
 
+// 그룹방(3명 이상 포함, target_user_ids 2개 이상)은 1:1처럼 쌍 재사용 개념이 없어
+// mockChatRooms(pairKey 기반)와는 별도 저장소를 쓴다. room_id -> 멤버 user_id 전체(나 포함).
+const GROUP_ROOMS_STORAGE_KEY = 'msw:mockGroupRooms'
+const mockGroupRooms = new Map<number, number[]>(
+  loadJSON<[number, number[]][]>(GROUP_ROOMS_STORAGE_KEY, []),
+)
+
+function saveGroupRooms() {
+  sessionStorage.setItem(GROUP_ROOMS_STORAGE_KEY, JSON.stringify([...mockGroupRooms.entries()]))
+}
+
 // 메시지 조회 API 호출 = "이 방을 보고 있다" → 서버가 안읽음을 리셋한다는 명세 부수효과를
 // 재현하려면 "누가 어느 방을 읽었는지" 상태가 필요하다. `${viewerId}_${roomId}` 키로 저장.
 // (실시간 읽음 이벤트 발행 — WebSocket 쪽 — 은 아직 백엔드에 없어 흉내내지 않는다.)
@@ -1030,20 +1041,33 @@ export const handlers = [
       )
     }
     const body = (await request.json()) as { target_user_ids?: number[] } | null
-    const targetId = body?.target_user_ids?.[0]
-    if (!targetId) {
+    const targetIds = body?.target_user_ids ?? []
+    if (targetIds.length === 0) {
       return HttpResponse.json(
         { status: 'FAIL', code: 'COMMON_INVALID_PARAM', message: '잘못된 요청입니다.' },
         { status: 400 },
       )
     }
-    if (targetId === viewerId) {
+    if (targetIds.includes(viewerId)) {
       return HttpResponse.json(
         { status: 'ERROR', code: 'CHAT_CANNOT_INVITE_SELF', message: '자기 자신과는 대화할 수 없습니다.' },
         { status: 400 },
       )
     }
 
+    // 2명 이상 지정하면 GROUP — 1:1과 달리 쌍 재사용 개념이 없어 항상 새로 만든다.
+    if (targetIds.length >= 2) {
+      const roomId = nextRoomId++
+      mockGroupRooms.set(roomId, [viewerId, ...targetIds])
+      saveGroupRooms()
+      return HttpResponse.json({
+        status: 'SUCCESS',
+        message: '요청이 처리되었습니다.',
+        data: { room_id: roomId, room_type: 'GROUP', is_new: true },
+      })
+    }
+
+    const targetId = targetIds[0]
     const key = pairKeyOf(viewerId, targetId)
     const existingRoomId = mockChatRooms.get(key)
     if (existingRoomId !== undefined) {
@@ -1064,7 +1088,9 @@ export const handlers = [
     })
   }),
 
-  // ── DM: 대화 목록 조회 (진입 시 1회 스냅샷, 페이지네이션 없음) ──
+  // ── DM: 대화 목록 조회 (keyword 검색 + beforeLastMessageId/beforeRoomId 커서 페이징) ──
+  // 실제 백엔드(be-chat-read)로 확인한 계약: counterparts/room_type/title,
+  // last_message는 방에 메시지가 없으면 null, page_info는 (마지막메시지id, room_id) 커서.
   http.get('/api/chat/rooms', async ({ request }) => {
     const viewerId = getViewerId(request)
     if (viewerId === null) {
@@ -1074,6 +1100,11 @@ export const handlers = [
       )
     }
     const authHeader = request.headers.get('Authorization')
+    const url = new URL(request.url)
+    const keyword = (url.searchParams.get('keyword') ?? '').trim().toLowerCase()
+    const beforeLastMessageId = Number(url.searchParams.get('beforeLastMessageId')) || null
+    const beforeRoomId = Number(url.searchParams.get('beforeRoomId')) || null
+    const size = Number(url.searchParams.get('size')) || 20
 
     const myRoomEntries = [...mockChatRooms.entries()]
       .map(([pairKey, roomId]) => {
@@ -1084,12 +1115,17 @@ export const handlers = [
       })
       .filter((entry) => entry !== null)
 
-    const rooms = await Promise.all(
+    const directRooms = await Promise.all(
       myRoomEntries.map(async ({ roomId, partnerId }) => {
         const partner = await resolveUserSummary(partnerId, authHeader)
+        // 정렬·커서용 프록시 — 실제 message_id 체계와는 무관, room_id가 클수록(=최근에
+        // 만든 방일수록) 최근으로 취급한다(기존 mock의 sent_at 트릭과 같은 방식).
+        const lastMessageId = roomId
         return {
           room_id: roomId,
-          participants: [
+          room_type: 'DIRECT' as const,
+          title: null,
+          counterparts: [
             {
               user_id: partner.user_id,
               nickname: partner.nickname,
@@ -1097,21 +1133,103 @@ export const handlers = [
             },
           ],
           last_message: {
+            message_id: lastMessageId,
+            sender_id: partner.user_id,
             content: MOCK_LAST_MESSAGES[roomId % MOCK_LAST_MESSAGES.length],
-            // room_id가 클수록(=최근에 만든 방일수록) 더 최근 시각을 갖게 한다.
+            is_deleted: false,
             sent_at: new Date(Date.now() - (100_000 - roomId) * 1000).toISOString(),
           },
           // 이 방을 읽은 적 있으면 0, 아니면 room_id 기반 가짜 안읽음 수.
           unread_count: mockReadRooms.has(readKeyOf(viewerId, roomId)) ? 0 : roomId % 4,
+          last_read_message_id: null,
+          _sortKey: lastMessageId,
         }
       }),
     )
-    rooms.sort((a, b) => (a.last_message.sent_at < b.last_message.sent_at ? 1 : -1))
+
+    // 그룹방(CreateGroupChatModal로 생성) — 메시지 이력을 지어내지 않으므로
+    // last_message는 항상 null, unread_count는 항상 0(방금 만들었을 때뿐이라 자연스럽다).
+    const myGroupEntries = [...mockGroupRooms.entries()].filter(([, members]) =>
+      members.includes(viewerId),
+    )
+    const groupRooms = await Promise.all(
+      myGroupEntries.map(async ([roomId, members]) => {
+        const counterparts = await Promise.all(
+          members
+            .filter((id) => id !== viewerId)
+            .map(async (id) => {
+              const u = await resolveUserSummary(id, authHeader)
+              return { user_id: u.user_id, nickname: u.nickname, profile_image_url: u.profile_image_url }
+            }),
+        )
+        return {
+          room_id: roomId,
+          room_type: 'GROUP' as const,
+          title: null,
+          counterparts,
+          last_message: null,
+          unread_count: 0,
+          last_read_message_id: null,
+          _sortKey: roomId,
+        }
+      }),
+    )
+
+    let rooms = [...directRooms, ...groupRooms]
+
+    if (keyword) {
+      rooms = rooms.filter((room) =>
+        room.counterparts.some((p) => p.nickname?.toLowerCase().includes(keyword)),
+      )
+    }
+    rooms.sort((a, b) =>
+      a._sortKey === b._sortKey ? b.room_id - a.room_id : b._sortKey - a._sortKey,
+    )
+    if (beforeLastMessageId !== null && beforeRoomId !== null) {
+      rooms = rooms.filter(
+        (room) =>
+          room._sortKey < beforeLastMessageId ||
+          (room._sortKey === beforeLastMessageId && room.room_id < beforeRoomId),
+      )
+    }
+
+    const page = rooms.slice(0, size)
+    const hasNext = rooms.length > size
+    const tail = page[page.length - 1]
 
     return HttpResponse.json({
       status: 'SUCCESS',
       message: '요청이 처리되었습니다.',
-      data: { rooms },
+      data: {
+        rooms: page.map(({ _sortKey, ...room }) => room),
+        page_info: {
+          has_next: hasNext,
+          next_cursor_last_message_id: tail ? tail._sortKey : null,
+          next_cursor_room_id: tail ? tail.room_id : null,
+        },
+      },
+    })
+  }),
+
+  // ── DM: 전체 안읽음 수 (사이드바 뱃지 초기값) ──
+  http.get('/api/chat/rooms/unread-count', ({ request }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    const total = [...mockChatRooms.entries()].reduce((sum, [pairKey, roomId]) => {
+      const [a, b] = pairKey.split('_').map(Number)
+      if (a !== viewerId && b !== viewerId) return sum
+      const unread = mockReadRooms.has(readKeyOf(viewerId, roomId)) ? 0 : roomId % 4
+      return sum + unread
+    }, 0)
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청이 처리되었습니다.',
+      data: { unread_count: total },
     })
   }),
 
@@ -1136,6 +1254,33 @@ export const handlers = [
     }
 
     const roomId = Number(params.roomId)
+
+    // 그룹방은 메시지 이력을 지어내지 않는다(만든 시점엔 항상 비어있음) — 참여자만
+    // 확인하고 빈 목록을 돌려준다. 실시간 전송은 STOMP를 목으로 안 만들어서 어차피
+    // 목 모드에서는 메시지를 못 주고받는다(CLAUDE.md 참고).
+    const groupMembers = mockGroupRooms.get(roomId)
+    if (groupMembers) {
+      if (!groupMembers.includes(viewerId)) {
+        return HttpResponse.json(
+          { status: 'ERROR', code: 'CHAT_NOT_PARTICIPANT', message: '채팅방 참여자가 아닙니다.' },
+          { status: 403 },
+        )
+      }
+      return HttpResponse.json({
+        status: 'SUCCESS',
+        message: '요청이 처리되었습니다.',
+        data: {
+          messages: [],
+          page_info: {
+            has_previous: false,
+            has_next: false,
+            oldest_message_id: null,
+            newest_message_id: null,
+          },
+        },
+      })
+    }
+
     const entry = [...mockChatRooms.entries()].find(([, id]) => id === roomId)
     if (!entry) {
       return HttpResponse.json(

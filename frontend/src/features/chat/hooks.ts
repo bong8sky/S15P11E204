@@ -2,20 +2,34 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   useInfiniteQuery,
   useMutation,
-  useQuery,
   useQueryClient,
   type InfiniteData,
 } from '@tanstack/react-query'
-import { createChatRoom, getChatMessages, getChatRooms } from './api'
+import {
+  createChatRoom,
+  deleteChatMessage,
+  getChatMessages,
+  getChatRooms,
+  getChatUnreadCount,
+} from './api'
 import type {
   ChatMessage,
   ChatMessageListResponse,
+  ChatRoomUpdateEvent,
   PendingChatMessage,
+  RoomDeletedEventFrame,
+  RoomReadEventFrame,
   RoomTopicMessageFrame,
 } from './types'
 import { useSubscription } from '@/socket/useSubscription'
-import { publishStomp, useStompConnectionStatus } from '@/socket/stompClient'
+import {
+  onPersonalErrorMessage,
+  publishStomp,
+  useStompConnectionStatus,
+  type StompErrorPayload,
+} from '@/socket/stompClient'
 import { useAuthStore } from '@/stores/useAuthStore'
+import { useBadgeStore } from '@/stores/useBadgeStore'
 import type { QueryClient } from '@tanstack/react-query'
 
 /** 에코가 이 시간 안에 안 오면 실패로 본다. 명세에 정확한 값이 없어 임의로 정했다. */
@@ -53,6 +67,65 @@ function appendMessagesToCache(
   )
 }
 
+/**
+ * 삭제된 메시지를 캐시에서 "새 메시지"로 추가하지 않고, 이미 로드된 페이지들 중
+ * message_id가 일치하는 항목의 content·is_deleted만 서버가 내려준 값으로 덮어쓴다.
+ * 과거 페이지(위로 스크롤해서 이미 불러온 페이지)에 있을 수도 있어 전체 페이지를 훑는다.
+ */
+function markMessageDeletedInCache(
+  queryClient: QueryClient,
+  roomId: number,
+  event: RoomDeletedEventFrame,
+) {
+  queryClient.setQueryData<InfiniteData<ChatMessageListResponse>>(
+    ['chat', 'rooms', roomId, 'messages'],
+    (old) => {
+      if (!old) return old
+      let changed = false
+      const pages = old.pages.map((page) => {
+        const idx = page.messages.findIndex((m) => m.message_id === event.message_id)
+        if (idx === -1) return page
+        changed = true
+        const messages = [...page.messages]
+        messages[idx] = { ...messages[idx], content: event.content, is_deleted: event.is_deleted }
+        return { ...page, messages }
+      })
+      return changed ? { ...old, pages } : old
+    },
+  )
+}
+
+/**
+ * 개인 큐(/user/queue/updates)의 CHAT_MESSAGE 이벤트 처리. 방을 안 열어둔 화면(대화
+ * 목록만 보고 있거나, 아예 다른 화면)에 있는 사람에게 새 메시지를 알려주는 용도다 —
+ * 방을 열어둔 동안의 실시간 반영은 useChatRoomLive의 핸들러가 이미 따로 처리한다.
+ *
+ * main.tsx에서 이 큐 자체를 구독해 등록한다(컴포넌트 트리 밖, 앱 전역 1회 — CLAUDE.md
+ * "개인 큐 핸들링은 socket/에 두고 각 feature가 콜백을 등록한다" 규칙).
+ *
+ * 뱃지는 payload의 unread_count(절대값)를 그대로 신뢰하지 않는다 — 로그인 시점엔
+ * "전체 합계" 하나만 seed 해뒀지, "방마다 얼마씩"인지는 모르기 때문에 방 하나의 절대값을
+ * 전체 합계에 어떻게 반영할지 알 수 없다. 대신 "이 이벤트 하나 = 새 메시지 하나"라는
+ * 사실만 이용해 +1만 한다. 내가 보낸 메시지의 에코(보낸 사람에게도 이 큐가 온다)는
+ * 내 안읽음이 아니므로 제외한다. 어긋난 값은 내가 아무 방이나 읽는 순간(READ 이벤트의
+ * 자기 확인 분기, useChatRoomLive 참고) getChatUnreadCount()로 다시 맞춰진다.
+ */
+export function handleChatRoomUpdateEvent(
+  queryClient: QueryClient,
+  payload: unknown,
+  myUserId: number | null,
+) {
+  const event = payload as ChatRoomUpdateEvent
+  if (event.type !== 'CHAT_MESSAGE') return // 이 큐를 나중에 알림도 같이 쓰면 다른 type이 온다.
+
+  // 대화 목록의 마지막 메시지 미리보기·방별 안읽음 수 갱신.
+  queryClient.invalidateQueries({ queryKey: ['chat', 'rooms'] })
+
+  if (event.message.sender_id !== myUserId) {
+    useBadgeStore.getState().incrementDmUnreadCount()
+  }
+}
+
 export function useCreateChatRoom() {
   const queryClient = useQueryClient()
 
@@ -66,11 +139,45 @@ export function useCreateChatRoom() {
   })
 }
 
-/** 대화 목록 — 페이지네이션 없이 진입 시 한 번에 전부 받는다 (types.ts 주석 참고). */
-export function useChatRooms() {
-  return useQuery({
-    queryKey: ['chat', 'rooms'],
-    queryFn: getChatRooms,
+/**
+ * 확정된(전송 완료) 메시지 삭제. sendMessage와 대칭적인 패턴 — 이 훅은 REST 호출만
+ * 하고, 화면 반영(말풍선이 "삭제된 메시지입니다"로 바뀌는 것)은 방 topic
+ * (`/topic/chat/rooms/{room_id}/deleted`, useChatRoomLive의 handleDeletedFrame)이 담당한다.
+ */
+export function useDeleteChatMessage(roomId: number) {
+  return useMutation({
+    mutationFn: (messageId: number) => deleteChatMessage(roomId, messageId),
+  })
+}
+
+/**
+ * 대화 목록 — keyword로 참여자 이름 검색(빈 문자열이면 전체), 20개 단위 무한 스크롤.
+ * 정렬 키가 (마지막 메시지 id, room_id) 두 값이라 커서도 그대로 이어받는다
+ * (types.ts의 ChatRoomListResponse 주석 참고).
+ */
+export function useChatRooms(keyword: string) {
+  const trimmed = keyword.trim()
+  return useInfiniteQuery({
+    queryKey: ['chat', 'rooms', trimmed],
+    queryFn: ({ pageParam }) =>
+      getChatRooms({
+        keyword: trimmed || undefined,
+        beforeLastMessageId: pageParam?.beforeLastMessageId,
+        beforeRoomId: pageParam?.beforeRoomId,
+      }),
+    initialPageParam: undefined as
+      | { beforeLastMessageId: number; beforeRoomId: number }
+      | undefined,
+    getNextPageParam: (lastPage) => {
+      const { has_next, next_cursor_last_message_id, next_cursor_room_id } = lastPage.page_info
+      if (!has_next || next_cursor_last_message_id === null || next_cursor_room_id === null) {
+        return undefined
+      }
+      return {
+        beforeLastMessageId: next_cursor_last_message_id,
+        beforeRoomId: next_cursor_room_id,
+      }
+    },
   })
 }
 
@@ -79,11 +186,15 @@ export function useChatRooms() {
  * getPreviousPageParam으로 계산한 before 커서로 과거 방향을 이어서 받는다
  * (TanStack Query의 양방향 무한 쿼리 — fetchPreviousPage로 앞쪽에 붙는다).
  *
- * 이 조회 자체가 "읽음 처리" 부수효과를 가진다는 명세라, 첫 페이지를 성공적으로
- * 받으면 대화 목록 캐시를 무효화해서 목록으로 돌아갔을 때 안읽음 뱃지가 사라지게 한다.
+ * ⚠️ 이 REST 조회 자체는 읽음 처리 부수효과가 없다(실제 백엔드 ChatMessageService.
+ * getMessages 확인 완료 — 순수 조회, @Transactional(readOnly = true)). 읽음은 STOMP
+ * SEND /app/chat/rooms/{room_id}/read로 명시적으로 알려야 서버가 처리한다. 그래서
+ * 초기 페이지가 로드되면 그 안의 가장 최신 message_id로 읽음을 발행한다 — "방에
+ * 들어와서 이미 쌓여있던 메시지까지 읽었다"는 뜻. 실제로 안읽음 수·뱃지가 줄어드는
+ * 것은 서버가 되돌려주는 /topic/chat/rooms/{room_id}/read 이벤트를 받았을 때다
+ * (useChatRoomLive의 handleReadFrame이 처리 — 발행과 반영을 분리한 이유는 그 파일 참고).
  */
 export function useChatMessages(roomId: number) {
-  const queryClient = useQueryClient()
   const hasMarkedRead = useRef(false)
 
   const query = useInfiniteQuery({
@@ -99,47 +210,85 @@ export function useChatMessages(roomId: number) {
   })
 
   useEffect(() => {
-    if (query.data && !hasMarkedRead.current) {
-      hasMarkedRead.current = true
-      queryClient.invalidateQueries({ queryKey: ['chat', 'rooms'] })
-    }
-  }, [query.data, queryClient])
+    const newestMessageId = query.data?.pages[0]?.page_info.newest_message_id
+    if (newestMessageId == null || hasMarkedRead.current) return
+    hasMarkedRead.current = true
+    publishStomp(`/app/chat/rooms/${roomId}/read`, { last_read_message_id: newestMessageId })
+  }, [query.data, roomId])
 
   return query
 }
 
 /**
- * 방 topic(`/topic/chat/rooms/{room_id}`) 구독 + 메시지 전송을 함께 다룬다. 같이 두는
- * 이유는 "보낸 메시지가 성공했는지"를 이 구독으로 받는 에코(MESSAGE 프레임)로만 알 수
+ * 방 관련 topic 3개(메시지·읽음·삭제) 구독 + 메시지 전송을 함께 다룬다. 메시지 전송을
+ * 같이 두는 이유는 "보낸 메시지가 성공했는지"를 메시지 topic으로 받는 에코로만 알 수
  * 있어서(SEND는 fire-and-forget, 응답이 없음) — 전송과 확인이 원래 한 쌍이다.
  *
  * 채팅방 화면에 들어가 있는 동안만 구독이 살아있고, 나가면(언마운트) 자동 해제된다
  * (socket/useSubscription.ts).
  *
- * - MESSAGE 프레임: useChatMessages의 무한 쿼리 캐시 맨 뒤(최신 페이지)에 직접
- *   이어붙인다. client_message_id가 내가 보낸 pending 메시지와 일치하면 그 pending
- *   항목은 지운다(= 전송 확정). 중복(에코 재수신 등)은 message_id로 걸러낸다.
- * - READ 프레임: 상대가 어디까지 읽었는지 로컬 state로 들고 있다가, 내가 보낸 메시지에
- *   "읽음" 표시를 계산할 때 화면(ChatRoomPage)이 이 값을 쓴다.
+ * - `/topic/chat/rooms/{room_id}` (새 메시지): useChatMessages의 무한 쿼리 캐시 맨
+ *   뒤(최신 페이지)에 직접 이어붙인다. client_message_id가 내가 보낸 pending 메시지와
+ *   일치하면 그 pending 항목은 지운다(= 전송 확정). 중복(에코 재수신 등)은 message_id로
+ *   걸러낸다.
+ * - `/topic/chat/rooms/{room_id}/read` (읽음): 나를 포함해 참여자 전원이 각자 어디까지
+ *   읽었는지 `readPositions`(user_id -> last_read_message_id)로 들고 있다가, 화면
+ *   (ChatRoomPage)이 각 메시지마다 "아직 안 읽은 사람 수"(카카오톡처럼 0이 되면 사라짐)를
+ *   계산할 때 쓴다 — 보낸 사람뿐 아니라 방에 있는 모두에게 똑같이 보인다. 메시지 topic과
+ *   주소가 분리돼 있다 — 방 topic 프레임엔 type 판별 필드가 없어서, 같은 주소로 왔다면
+ *   읽음 이벤트를 새 메시지로 착각했을 것이다.
  *
  * 읽음 이벤트 발행(SEND /app/chat/rooms/{room_id}/read)도 여기서 한다 — 방을 보고
  * 있는 동안(이 훅이 살아있는 동안) 상대가 보낸 새 메시지가 오면 즉시 발행한다. 내가
  * 보낸 메시지는 발행 대상이 아니다(스스로 읽음 처리할 필요 없음). "나중에 입장"
- * 케이스(메시지 조회 REST의 읽음 부수효과)는 useChatMessages가 이미 처리한다.
+ * 케이스(이미 쌓여있던 안읽은 메시지)는 useChatMessages가 초기 로드 시 따로 발행한다.
  *
- * ⚠️ 실제 연결 테스트는 못 해봤다(백엔드에 WebSocket 자체가 없음) — 명세 기준으로
- * 짜둔 코드다.
+ * 개인 에러 큐(/user/queue/errors)도 여기서 구독한다 — 서버가 이 방에서의 SEND(전송·
+ * 읽음)를 거부했을 때(1000자 초과, 참여자 아님 등) 돌려주는 에러다. payload에
+ * client_message_id가 없어 "어느 pending 메시지 때문인지"는 특정할 수 없다 — 그래서
+ * 특정 말풍선이 아니라 화면 공통 에러 배너(errorMessage)로 보여준다.
  */
-export function useChatRoomLive(roomId: number) {
+export function useChatRoomLive(roomId: number, myInitialLastReadMessageId?: number | null) {
   const queryClient = useQueryClient()
   const myUserId = useAuthStore((state) => state.userId)
-  // 읽음 이벤트를 실제로 밀어주는 백엔드 핸들러가 아직 없어(handleFrame 주석 참고)
-  // 이 값을 채울 방법이 없다 — 항상 null이라 "읽음" 표시는 지금 절대 안 뜬다.
-  // 백엔드가 붙으면 그때 setter를 다시 추가할 것.
-  const [partnerLastReadMessageId] = useState<number | null>(null)
+  // 참여자 전원(나 포함)의 읽음 위치. user_id -> last_read_message_id. "이 메시지를 아직
+  // 안 읽은 사람 수"를 계산하려면 나를 뺀 나머지가 아니라 "메시지를 보낸 사람 빼고 전원"이
+  // 필요해서 내 위치도 같이 들고 있는다. 세션 중 받은 읽음 이벤트로만 갱신되고, 내 것만
+  // myInitialLastReadMessageId(방 목록 응답)로 입장 시 한 번 seed된다 — 상대들의 과거
+  // 읽음 상태를 미리 알려주는 API는 없어서, 그 사람들이 그동안 아무것도 새로 안 읽었으면
+  // 이 방을 다시 열어도 처음엔 그 사람들 값만 비어있다.
+  const [readPositions, setReadPositions] = useState<Map<number, number>>(new Map())
   const [pendingMessages, setPendingMessages] = useState<PendingChatMessage[]>([])
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
   // clientMessageId -> 에코 타임아웃 타이머. 에코 도착·재전송·삭제 시 정리한다.
   const timeoutsRef = useRef(new Map<string, ReturnType<typeof setTimeout>>())
+
+  // 방을 옮기면(roomId가 바뀌면) 이전 방의 읽음 상태가 새 방에 새어 들어가지 않게 비운다
+  // — 이 컴포넌트는 방을 옮겨도 리마운트되지 않는다(라우트 param만 바뀜).
+  useEffect(() => {
+    setReadPositions(new Map())
+  }, [roomId])
+
+  // 내 읽음 위치 초기값 seed. roomId 리셋 다음에 실행되도록 선언 순서를 맞췄다(같은 커밋에서
+  // 비우고 바로 다시 채워야 깜빡임 없이 이어진다). 세션 중 이미 self-read 이벤트로 더 최신
+  // 값이 들어와 있으면 덮어쓰지 않는다(FollowButton의 늦게 도착한 조회값 처리와 같은 이유).
+  useEffect(() => {
+    if (myInitialLastReadMessageId == null || myUserId === null) return
+    setReadPositions((prev) => {
+      if (prev.has(myUserId)) return prev
+      const next = new Map(prev)
+      next.set(myUserId, myInitialLastReadMessageId)
+      return next
+    })
+  }, [roomId, myInitialLastReadMessageId, myUserId])
+
+  useEffect(() => {
+    return onPersonalErrorMessage((payload) => {
+      setErrorMessage((payload as StompErrorPayload).message)
+    })
+  }, [])
+
+  const dismissError = useCallback(() => setErrorMessage(null), [])
 
   const clearPendingTimeout = useCallback((clientMessageId: string) => {
     const timer = timeoutsRef.current.get(clientMessageId)
@@ -153,10 +302,7 @@ export function useChatRoomLive(roomId: number) {
 
   const handleFrame = useCallback(
     (payload: unknown) => {
-      // 백엔드가 실제로 뿌리는 프레임엔 type 판별 필드가 없다(RoomTopicMessageFrame
-      // 주석 참고) — 이 topic에 오는 건 항상 새 메시지 하나. 읽음 이벤트는 백엔드에
-      // 아직 핸들러가 없어 여기로 오지 않는다(partnerLastReadMessageId는 그래서 아직
-      // 항상 null — "읽음" 표시가 안 뜨는 게 정상이다).
+      // 이 topic엔 항상 새 메시지 하나만 온다 — 읽음·삭제는 별도 topic으로 분리돼 있다.
       const frame = payload as RoomTopicMessageFrame
 
       if (frame.client_message_id) {
@@ -171,8 +317,6 @@ export function useChatRoomLive(roomId: number) {
 
       // 상대가 보낸 메시지를 지금 방을 보고 있는 중에 실시간으로 받았다 = 바로 읽음.
       // 내가 보낸 메시지(에코)는 스스로 읽음 처리할 필요가 없으니 대상에서 뺀다.
-      // ⚠️ 백엔드에 이 destination의 핸들러가 아직 없어(위 주석 참고) 지금은 보내도
-      // 아무 효과가 없다 — 핸들러가 붙으면 바로 동작하도록 미리 남겨둔다.
       if (frame.sender_id !== myUserId) {
         publishStomp(`/app/chat/rooms/${roomId}/read`, {
           last_read_message_id: frame.message_id,
@@ -183,6 +327,47 @@ export function useChatRoomLive(roomId: number) {
   )
 
   useSubscription(destination, handleFrame)
+
+  // 읽음 이벤트 — 서버가 방 전체에 브로드캐스트하므로 내가 보낸 읽음도 되돌아온다.
+  // 누구 것이든 readPositions에 반영한다("안 읽은 사람 수"엔 나도 포함되니까).
+  // 내 user_id로 온 것은 추가로: 내가 보낸 읽음이 서버에 실제로 반영됐다는 확인이라
+  // 이때 비로소 대화 목록의 안읽음 수·사이드바 뱃지를 갱신한다(useChatMessages는
+  // 발행만 하고 반영은 안 한다 — 서버가 실제로 처리했다는 보장이 이 이벤트라서다).
+  const readDestination = Number.isFinite(roomId) ? `/topic/chat/rooms/${roomId}/read` : null
+  const handleReadFrame = useCallback(
+    (payload: unknown) => {
+      const frame = payload as RoomReadEventFrame
+      setReadPositions((prev) => {
+        const next = new Map(prev)
+        next.set(frame.user_id, frame.last_read_message_id)
+        return next
+      })
+      if (frame.user_id === myUserId) {
+        queryClient.invalidateQueries({ queryKey: ['chat', 'rooms'] })
+        void getChatUnreadCount()
+          .then((count) => useBadgeStore.getState().setDmUnreadCount(count))
+          .catch(() => {
+            // 실패해도 다음 읽음·다음 로그인 때 다시 맞춰진다.
+          })
+      }
+    },
+    [myUserId, queryClient],
+  )
+  useSubscription(readDestination, handleReadFrame)
+
+  // 삭제 이벤트 — 새 메시지로 추가하지 않고 기존 메시지의 content·is_deleted만 덮어쓴다.
+  const deletedDestination = Number.isFinite(roomId)
+    ? `/topic/chat/rooms/${roomId}/deleted`
+    : null
+  const handleDeletedFrame = useCallback(
+    (payload: unknown) => {
+      markMessageDeletedInCache(queryClient, roomId, payload as RoomDeletedEventFrame)
+      // 지워진 메시지가 방의 마지막 메시지였다면 목록 미리보기도 바뀌어야 한다.
+      queryClient.invalidateQueries({ queryKey: ['chat', 'rooms'] })
+    },
+    [queryClient, roomId],
+  )
+  useSubscription(deletedDestination, handleDeletedFrame)
 
   // 재연결 갭 복구: 끊겼다가 다시 붙는 동안 놓친 메시지를, 캐시에 있는 가장 최근
   // message_id 기준으로 after 조회해서 채운다(메시지 조회 명세의 ③번 용도).
@@ -221,6 +406,7 @@ export function useChatRoomLive(roomId: number) {
 
   const publish = useCallback(
     (clientMessageId: string, content: string) => {
+      setErrorMessage(null) // 새로 시도하니 이전 에러 배너는 치운다.
       const published = publishStomp(`/app/chat/rooms/${roomId}/messages`, {
         client_message_id: clientMessageId,
         content,
@@ -299,5 +485,13 @@ export function useChatRoomLive(roomId: number) {
     }
   }, [])
 
-  return { partnerLastReadMessageId, pendingMessages, sendMessage, retryMessage, deletePendingMessage }
+  return {
+    readPositions,
+    pendingMessages,
+    sendMessage,
+    retryMessage,
+    deletePendingMessage,
+    errorMessage,
+    dismissError,
+  }
 }

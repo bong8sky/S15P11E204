@@ -3,13 +3,17 @@ import type { ApiResponse } from '@/api/types'
 import type {
   ChatMessageListResponse,
   ChatRoomListResponse,
+  ChatUnreadCountResponse,
   CreateChatRoomRequest,
   CreateChatRoomResponse,
 } from './types'
 
-/** 1:1 채팅방 생성/재사용. 이미 상대와 나눈 방이 있으면 새로 안 만들고 그 room_id를 그대로 받는다. */
-export async function createChatRoom(targetUserId: number) {
-  const request: CreateChatRoomRequest = { target_user_ids: [targetUserId] }
+/**
+ * 채팅방 생성/재사용. 이미 나눈 방이 있으면(1:1만 해당) 새로 안 만들고 그 room_id를
+ * 그대로 받는다. target_user_ids 원소가 1개면 DIRECT, 2개 이상이면 GROUP.
+ */
+export async function createChatRoom(targetUserIds: number[]) {
+  const request: CreateChatRoomRequest = { target_user_ids: targetUserIds }
   const { data } = await apiClient.post<ApiResponse<CreateChatRoomResponse>>(
     '/api/chat/rooms',
     request,
@@ -17,12 +21,28 @@ export async function createChatRoom(targetUserId: number) {
   return data.data
 }
 
-/** 내가 참여 중인 채팅방 목록 (화면 진입 시 1회 스냅샷 — 페이지네이션 없음). */
-export async function getChatRooms() {
-  const { data } = await apiClient.get<ApiResponse<ChatRoomListResponse>>(
-    '/api/chat/rooms',
+/**
+ * 내가 참여 중인 채팅방 목록. keyword를 주면 참여자 이름으로 검색(1:1+단체방 모두 포함).
+ * 커서 파라미터명은 실제 쿼리 파라미터 이름을 그대로 쓴다(응답 바디와 달리 camelCase —
+ * types.ts의 ChatRoomListResponse 주석 참고). size는 채팅방 목록 공통 규칙(20)으로 고정.
+ */
+export async function getChatRooms(params?: {
+  keyword?: string
+  beforeLastMessageId?: number
+  beforeRoomId?: number
+}) {
+  const { data } = await apiClient.get<ApiResponse<ChatRoomListResponse>>('/api/chat/rooms', {
+    params: { ...params, size: 20 },
+  })
+  return data.data
+}
+
+/** 전체 안읽음 수 — 사이드바 DM 뱃지 초기값용. */
+export async function getChatUnreadCount() {
+  const { data } = await apiClient.get<ApiResponse<ChatUnreadCountResponse>>(
+    '/api/chat/rooms/unread-count',
   )
-  return data.data.rooms
+  return data.data.unread_count
 }
 
 /**
@@ -41,4 +61,13 @@ export async function getChatMessages(
     { params: { ...cursor, size: 20 } },
   )
   return data.data
+}
+
+/**
+ * 메시지 삭제(soft). 본인 메시지만 가능(403), 없는 메시지는 404, 재삭제는 멱등(200).
+ * 화면 반영은 이 호출의 응답이 아니라 방 topic(`/topic/chat/rooms/{room_id}/deleted`)
+ * 브로드캐스트로 한다 — sendMessage가 에코로 확정되는 것과 같은 패턴.
+ */
+export async function deleteChatMessage(roomId: number, messageId: number) {
+  await apiClient.delete(`/api/chat/rooms/${roomId}/messages/${messageId}`)
 }

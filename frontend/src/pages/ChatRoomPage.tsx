@@ -1,22 +1,25 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useAuthStore } from '@/stores/useAuthStore'
-import { useChatMessages, useChatRooms, useChatRoomLive } from '@/features/chat/hooks'
+import {
+  useChatMessages,
+  useChatRooms,
+  useChatRoomLive,
+  useDeleteChatMessage,
+} from '@/features/chat/hooks'
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
-import { formatRelativeTime } from '@/features/chat/format'
+import { formatRelativeTime, roomDisplayName } from '@/features/chat/format'
 import { useStompConnectionStatus } from '@/socket/stompClient'
 
 const MAX_MESSAGE_LENGTH = 1000
 
 /**
- * 채팅방 — 메시지 조회·전송·방 topic 실시간 구독까지 구현.
+ * 채팅방 — 메시지 조회·전송·삭제·방 topic 실시간 구독까지 구현.
  *
  * WebSocket 연결 자체는 여기서 만들지 않는다 — 앱 전역 1개(CLAUDE.md 규칙 5,
  * socket/stompClient.ts). 이 화면은 입장 시 방 topic만 구독하고 퇴장 시 해제한다
- * (useChatRoomLive → socket/useSubscription.ts).
- *
- * ⚠️ 백엔드에 WebSocket이 아직 없어 구독·전송 다 실제로 테스트는 못 해봤다. 연결이
- * 안 돼있으면 전송 자체를 막아둔다(아래 입력창 disabled 조건).
+ * (useChatRoomLive → socket/useSubscription.ts). 연결이 안 돼있으면 전송 자체를
+ * 막아둔다(아래 입력창 disabled 조건).
  */
 export default function ChatRoomPage() {
   const { roomId: roomIdParam } = useParams()
@@ -24,9 +27,13 @@ export default function ChatRoomPage() {
   const myUserId = useAuthStore((state) => state.userId)
   const socketStatus = useStompConnectionStatus()
 
-  // 방 헤더(상대 닉네임)는 대화 목록 캐시에서 찾는다 — 별도 "방 상세 조회" API가 없다.
-  const { data: rooms } = useChatRooms()
-  const partner = rooms?.find((room) => room.room_id === roomId)?.participants[0]
+  // 방 헤더(상대 닉네임/그룹명)는 대화 목록 캐시에서 찾는다 — 별도 "방 상세 조회" API가 없다.
+  const { data: roomPages } = useChatRooms('')
+  const rooms = roomPages?.pages.flatMap((page) => page.rooms)
+  const room = rooms?.find((r) => r.room_id === roomId)
+  // 메시지엔 sender_id만 오고 닉네임이 없다 — 그룹방에서 "누가 보냈는지" 표시하려고
+  // 같은 방 응답의 counterparts(참여자 닉네임)로 조회 테이블을 만든다(API 추가 호출 없음).
+  const senderNickname = new Map(room?.counterparts.map((c) => [c.user_id, c.nickname]))
 
   const {
     data,
@@ -36,14 +43,48 @@ export default function ChatRoomPage() {
     fetchPreviousPage,
   } = useChatMessages(roomId)
   const {
-    partnerLastReadMessageId,
+    readPositions,
     pendingMessages,
     sendMessage,
     retryMessage,
     deletePendingMessage,
-  } = useChatRoomLive(roomId)
+    errorMessage,
+    dismissError,
+  } = useChatRoomLive(roomId, room?.last_read_message_id)
+  const { mutate: deleteMessage } = useDeleteChatMessage(roomId)
+
+  // 방의 참여자 전원(나 포함) — "이 메시지를 아직 안 읽은 사람 수" 계산에 쓴다.
+  const allMemberIds =
+    room && myUserId !== null ? [myUserId, ...room.counterparts.map((c) => c.user_id)] : []
+
+  // "새 메시지" 구분선 — 방에 들어온 시점의 내 읽음 위치(room.last_read_message_id)를
+  // roomId별로 한 번만 캡처해서 고정한다. 캡처 없이 room.last_read_message_id를 매번
+  // 그대로 쓰면, 입장하자마자 useChatMessages가 읽음을 발행해 위치가 바로 최신으로
+  // 갱신돼버려서 구분선이 뜰 새도 없이 사라진다.
+  const capturedReadBoundaryRef = useRef<{ roomId: number; value: number | null } | null>(null)
+  useEffect(() => {
+    if (room && capturedReadBoundaryRef.current?.roomId !== roomId) {
+      capturedReadBoundaryRef.current = { roomId, value: room.last_read_message_id }
+    }
+  }, [roomId, room])
+  const readBoundary =
+    capturedReadBoundaryRef.current?.roomId === roomId
+      ? capturedReadBoundaryRef.current.value
+      : undefined
+
+  function handleDeleteMessage(messageId: number) {
+    if (!window.confirm('메시지를 삭제할까요?')) return
+    deleteMessage(messageId)
+  }
 
   const messages = data?.pages.flatMap((page) => page.messages) ?? []
+  // 읽음 경계(readBoundary) 이후, 상대가 보낸 첫 메시지 앞에 구분선을 그린다. 내가 보낸
+  // 메시지는 대상에서 뺀다 — 안 그러면 방금 내가 보낸 메시지 위에 구분선이 뜰 수 있다.
+  const firstUnreadMessageId =
+    readBoundary !== undefined
+      ? messages.find((m) => m.sender_id !== myUserId && m.message_id > (readBoundary ?? 0))
+          ?.message_id
+      : undefined
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const hasScrolledToBottom = useRef(false)
@@ -100,7 +141,9 @@ export default function ChatRoomPage() {
   return (
     <div className="flex h-full flex-col">
       <div className="border-line flex items-center gap-3 border-b p-4">
-        <p className="text-ink font-semibold">{partner?.nickname ?? `채팅방 #${roomId}`}</p>
+        <p className="text-ink font-semibold">
+          {room ? roomDisplayName(room) : `채팅방 #${roomId}`}
+        </p>
       </div>
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto p-4">
@@ -114,33 +157,71 @@ export default function ChatRoomPage() {
         <div className="flex flex-col gap-2">
           {messages.map((message) => {
             const isMine = message.sender_id === myUserId
-            // 내가 보낸 메시지 중, 상대가 읽은 마지막 지점(partnerLastReadMessageId)
-            // 이하면 "읽음" 표시. 상대가 보낸 메시지에는 이 표시를 붙이지 않는다.
-            const isReadByPartner =
-              isMine &&
-              partnerLastReadMessageId !== null &&
-              message.message_id <= partnerLastReadMessageId
+            // 카카오톡처럼 "전체 인원 - 읽은 사람 수"를 보낸 사람뿐 아니라 방에 있는
+            // 모두에게 똑같이 보여준다 — message.sender_id만 빼고, 나까지 포함한
+            // allMemberIds 전원의 읽음 위치를 검사한다. 0이 되면(다 읽으면) 표시가 사라진다.
+            //
+            // 1:1(DIRECT)에서만 켠다. 상대의 "현재" 읽음 위치를 알려주는 API가 없어서
+            // (세션 중 실시간 이벤트로만 알 수 있음) 새로고침하면 이미 읽은 것도 다시
+            // 안읽음처럼 보이는 문제가 있다 — 그룹은 인원이 많을수록 이게 더 자주,
+            // 더 눈에 띄게 틀려서 일단 꺼둔다(백엔드에 상대별 읽음 위치 API 요청 예정).
+            const notReadCount =
+              room && room.room_type === 'DIRECT'
+                ? allMemberIds.filter(
+                    (id) => id !== message.sender_id && (readPositions.get(id) ?? 0) < message.message_id,
+                  ).length
+                : 0
             return (
-              <div
-                key={message.message_id}
-                className={`flex items-end gap-1 ${isMine ? 'justify-end' : 'justify-start'}`}
-              >
-                {isMine && isReadByPartner && (
-                  <span className="text-ink-subtle mb-0.5 text-[10px]">읽음</span>
+              <Fragment key={message.message_id}>
+                {message.message_id === firstUnreadMessageId && (
+                  <div className="my-2 flex items-center gap-2">
+                    <div className="bg-line h-px flex-1" />
+                    <span className="text-danger text-xs font-semibold">새 메시지</span>
+                    <div className="bg-line h-px flex-1" />
+                  </div>
                 )}
-                <div
-                  className={
-                    isMine
-                      ? 'bg-brand max-w-[70%] rounded-2xl px-3 py-2 text-sm text-white'
-                      : 'bg-surface-muted text-ink max-w-[70%] rounded-2xl px-3 py-2 text-sm'
-                  }
-                >
-                  <p>{message.content}</p>
-                  <p className={isMine ? 'mt-1 text-[10px] text-white/70' : 'text-ink-subtle mt-1 text-[10px]'}>
-                    {formatRelativeTime(message.sent_at)}
-                  </p>
+                <div className={`flex items-end gap-1 ${isMine ? 'justify-end' : 'justify-start'}`}>
+                  {/* 안 읽은 사람 수 — 보낸 사람뿐 아니라 방에 있는 모두에게 똑같이 보인다.
+                      말풍선 바깥, 화면 중앙 쪽에 둔다(내 메시지는 왼쪽, 받은 메시지는 오른쪽). */}
+                  {isMine && notReadCount > 0 && (
+                    <span className="text-ink-subtle mb-0.5 text-[10px]">{notReadCount}</span>
+                  )}
+                  <div
+                    className={
+                      isMine
+                        ? 'bg-brand max-w-[70%] rounded-2xl px-3 py-2 text-sm text-white'
+                        : 'bg-surface-muted text-ink max-w-[70%] rounded-2xl px-3 py-2 text-sm'
+                    }
+                  >
+                    {/* 그룹방에서만 — 1:1은 헤더에 상대가 이미 나와 있어 매 말풍선에 붙이면 중복. */}
+                    {!isMine && room?.room_type === 'GROUP' && (
+                      <p className="text-ink-subtle mb-0.5 text-[10px] font-semibold">
+                        {senderNickname.get(message.sender_id) ?? '알 수 없음'}
+                      </p>
+                    )}
+                    <p className={message.is_deleted ? 'italic opacity-70' : undefined}>
+                      {message.content}
+                    </p>
+                    <div className="mt-1 flex items-center gap-2">
+                      <p className={isMine ? 'text-[10px] text-white/70' : 'text-ink-subtle text-[10px]'}>
+                        {formatRelativeTime(message.sent_at)}
+                      </p>
+                      {isMine && !message.is_deleted && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMessage(message.message_id)}
+                          className="text-[10px] text-white/70 hover:underline"
+                        >
+                          삭제
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {!isMine && notReadCount > 0 && (
+                    <span className="text-ink-subtle mb-0.5 text-[10px]">{notReadCount}</span>
+                  )}
                 </div>
-              </div>
+              </Fragment>
             )
           })}
 
@@ -176,6 +257,18 @@ export default function ChatRoomPage() {
           ))}
         </div>
       </div>
+
+      {/* 서버가 개인 에러 큐(/user/queue/errors)로 알려준 방금 요청의 실패 사유 —
+          어느 pending 메시지 때문인지는 특정 못 해(payload에 상관관계 값이 없음) 특정
+          말풍선이 아니라 입력창 위 공통 배너로 보여준다(useChatRoomLive 주석 참고). */}
+      {errorMessage && (
+        <div className="bg-danger flex items-center justify-between gap-2 px-4 py-2 text-sm text-white">
+          <span>{errorMessage}</span>
+          <button type="button" onClick={dismissError} className="text-xs whitespace-nowrap hover:underline">
+            닫기
+          </button>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="border-line flex items-end gap-2 border-t p-3">
         <input

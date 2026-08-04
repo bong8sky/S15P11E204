@@ -7,7 +7,10 @@ import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import { bootstrapAuth } from '@/api/client'
 import { router } from '@/router'
 import { useAuthStore } from '@/stores/useAuthStore'
-import { connectStomp, disconnectStomp } from '@/socket/stompClient'
+import { useBadgeStore } from '@/stores/useBadgeStore'
+import { connectStomp, disconnectStomp, onPersonalMessage } from '@/socket/stompClient'
+import { getChatUnreadCount } from '@/features/chat/api'
+import { handleChatRoomUpdateEvent } from '@/features/chat/hooks'
 import './index.css'
 
 /**
@@ -16,12 +19,22 @@ import './index.css'
  * 화면(/settings/profile 온보딩 등)에서도 로그인 상태면 연결이 유지돼야 해서다.
  * 토큰 재발급(값이 값으로 바뀌는 경우)은 여기 안 걸린다 — 이미 연결된 소켓은
  * 최초 CONNECT 때 검증된 사용자로 계속 신뢰되므로 다시 연결할 필요가 없다.
+ *
+ * 같은 경계에서 DM 안읽음 뱃지 초기값도 seed한다 — 개인 큐 push를 아직 한 번도
+ * 못 받은 시점(로그인 직후·새로고침 직후)에 사이드바 뱃지가 0으로 비어 보이지
+ * 않게 하려는 것(useBadgeStore 주석 참고).
  */
 useAuthStore.subscribe((state, prevState) => {
   if (state.accessToken && !prevState.accessToken) {
     connectStomp(state.accessToken)
+    void getChatUnreadCount()
+      .then((count) => useBadgeStore.getState().setDmUnreadCount(count))
+      .catch(() => {
+        // 실패해도 뱃지가 0으로 남을 뿐 — 다음 로그인·새로고침 때 다시 시도된다.
+      })
   } else if (!state.accessToken && prevState.accessToken) {
     disconnectStomp()
+    useBadgeStore.getState().setDmUnreadCount(0)
   }
 })
 
@@ -34,6 +47,16 @@ const queryClient = new QueryClient({
       refetchOnWindowFocus: false,
     },
   },
+})
+
+/**
+ * 개인 큐(/user/queue/updates) 콜백 등록 — 앱 전역 1회, 컴포넌트 트리 밖(CLAUDE.md
+ * "개인 큐 핸들링은 socket/에 두고 각 feature가 콜백을 등록한다" 규칙). 지금은 채팅만
+ * 이 큐를 쓴다(feature/be-chat-personal-queue, develop 머지 완료) — 알림이 붙으면
+ * 같은 큐에 다른 payload가 섞여 오므로, 그때도 여기 등록만 하나 더 늘리면 된다.
+ */
+onPersonalMessage((payload) => {
+  handleChatRoomUpdateEvent(queryClient, payload, useAuthStore.getState().userId)
 })
 
 /**
