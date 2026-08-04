@@ -54,6 +54,36 @@ services:
       retries: 5
       start_period: 3s
 
+  # 파일 저장(MinIO). 프로필 사진·게시물 이미지가 여기에 들어간다.
+  #
+  # compose로 관리하는 이유: 전에는 서버에서 docker run 으로 따로 띄워 두었는데
+  #  - 백엔드와 다른 네트워크에 있어 `minio:9000` 이름 해석이 실패했고
+  #  - 자격증명이 설정되지 않아 기본값(minioadmin/minioadmin)으로 인터넷에 열려 있었고
+  #  - 로컬 개발자는 각자 docker run 명령을 찾아 실행해야 했다.
+  # 같은 compose 안에 두면 이름으로 통신되고, 설정이 한곳에 남고, 로컬도 그냥 뜬다.
+  #
+  # 포트를 127.0.0.1에 묶는 이유: 관리 콘솔(9001)이 인터넷에 열리면 자격증명 대입 표적이 된다.
+  # 배포에서 이미지 조회는 nginx가 127.0.0.1:9000으로 프록시하므로 외부 공개가 필요 없다.
+  # 콘솔은 SSH 터널로 접근한다: ssh -L 9001:127.0.0.1:9001 ...
+  minio:
+    image: minio/minio
+    container_name: minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
+    volumes:
+      - minio_data:/data
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   backend:
     build:
       context: ./backend
@@ -66,6 +96,8 @@ services:
         condition: service_healthy
       elasticmq:
         condition: service_healthy
+      minio:
+        condition: service_started
     environment:
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/helloworld?serverTimezone=UTC&characterEncoding=UTF-8
       SPRING_DATASOURCE_USERNAME: root
@@ -90,6 +122,17 @@ services:
       SPRING_CLOUD_AWS_SQS_ENDPOINT: http://elasticmq:9324
       SPRING_CLOUD_AWS_CREDENTIALS_ACCESS_KEY: test
       SPRING_CLOUD_AWS_CREDENTIALS_SECRET_KEY: test
+      # 파일 업로드(MinIO). 자격증명은 서버 .env 에서 주입 (커밋 금지)
+      #
+      # MINIO_PUBLIC_BASE_URL 은 반드시 nginx 경로(/files)여야 한다.
+      # MinIO 주소(:9000)를 그대로 내려주면 ① HTTPS가 아니라 브라우저가 혼합 콘텐츠로 차단하고
+      # ② 지금은 127.0.0.1 바인딩이라 외부에서 아예 접근되지 않는다.
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
+      MINIO_BUCKET: helloworld
+      # 기본값은 로컬용. 배포 서버는 .env 에서 https://i15e204.p.ssafy.io/files 로 덮어쓴다.
+      MINIO_PUBLIC_BASE_URL: ${MINIO_PUBLIC_BASE_URL:-http://localhost:9000/helloworld}
     ports:
       - "8080:8080"
 
@@ -106,3 +149,4 @@ services:
 volumes:
   mysql_data:
   redis_data:
+  minio_data:
