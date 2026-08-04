@@ -7,6 +7,8 @@ import com.helloworld.domain.comment.dto.response.CommentCreateResponse;
 import com.helloworld.domain.comment.dto.response.CommentResponse;
 import com.helloworld.domain.comment.entity.Comment;
 import com.helloworld.domain.comment.mapper.CommentMapper;
+import com.helloworld.domain.like.service.CommentLikeQueryService;
+import com.helloworld.domain.like.service.CommentLikeQueryService.CommentLikeStatus;
 import com.helloworld.global.common.PageResponse;
 import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
@@ -20,6 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -51,6 +54,9 @@ class CommentServiceTest {
 
     @Mock
     private CommentMapper commentMapper;
+
+    @Mock
+    private CommentLikeQueryService commentLikeQueryService;
 
     @InjectMocks
     private CommentService commentService;
@@ -220,6 +226,40 @@ class CommentServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.POST_NOT_FOUND);
+        }
+
+        @Test
+        @DisplayName("좋아요 정보(is_liked/like_count)가 Redis 조회 결과로 채워진다")
+        void fillsLikeStatus() {
+            given(commentMapper.existsPost(POST_ID)).willReturn(true);
+            given(commentMapper.selectCommentsByPostId(POST_ID, 0, 20))
+                    .willReturn(List.of(responseOf(AUTHOR_ID)));
+            given(commentMapper.countCommentsByPostId(POST_ID)).willReturn(1L);
+            given(commentLikeQueryService.getLikeStatuses(List.of(COMMENT_ID), AUTHOR_ID))
+                    .willReturn(Map.of(COMMENT_ID, new CommentLikeStatus(true, 7L)));
+
+            PageResponse<CommentResponse> page = commentService.getComments(AUTHOR_ID, POST_ID, 0, 20);
+
+            CommentResponse item = page.getItems().get(0);
+            assertThat(item.getIsLiked()).isTrue();
+            assertThat(item.getLikeCount()).isEqualTo(7L);
+        }
+
+        @Test
+        @DisplayName("Redis에 좋아요 정보가 없는 댓글은 like_count=0, is_liked=false 로 채워진다")
+        void defaultsLikeStatusWhenAbsent() {
+            given(commentMapper.existsPost(POST_ID)).willReturn(true);
+            given(commentMapper.selectCommentsByPostId(POST_ID, 0, 20))
+                    .willReturn(List.of(responseOf(AUTHOR_ID)));
+            given(commentMapper.countCommentsByPostId(POST_ID)).willReturn(1L);
+            given(commentLikeQueryService.getLikeStatuses(List.of(COMMENT_ID), AUTHOR_ID))
+                    .willReturn(Map.of()); // 조회 결과에 없음
+
+            PageResponse<CommentResponse> page = commentService.getComments(AUTHOR_ID, POST_ID, 0, 20);
+
+            CommentResponse item = page.getItems().get(0);
+            assertThat(item.getIsLiked()).isFalse();
+            assertThat(item.getLikeCount()).isEqualTo(0L);
         }
     }
 

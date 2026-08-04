@@ -6,6 +6,8 @@ import com.helloworld.domain.comment.dto.response.CommentCreateResponse;
 import com.helloworld.domain.comment.dto.response.CommentResponse;
 import com.helloworld.domain.comment.entity.Comment;
 import com.helloworld.domain.comment.mapper.CommentMapper;
+import com.helloworld.domain.like.service.CommentLikeQueryService;
+import com.helloworld.domain.like.service.CommentLikeQueryService.CommentLikeStatus;
 import com.helloworld.global.common.PageResponse;
 import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
@@ -14,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -34,6 +37,7 @@ import java.util.Objects;
 public class CommentService {
 
     private final CommentMapper commentMapper;
+    private final CommentLikeQueryService commentLikeQueryService; // 목록 좋아요 표시(Redis 읽기 전용, 순환참조 회피)
 
     /**
      * 댓글 생성.
@@ -100,11 +104,20 @@ public class CommentService {
         List<CommentResponse> items = commentMapper.selectCommentsByPostId(postId, offset, size);
         long totalCount = commentMapper.countCommentsByPostId(postId);
 
+        // 좋아요 정보(is_liked/like_count)는 Redis 정본에서 한 번에 배치로 읽는다(SQS 상태와 무관하게 정확).
+        List<Long> commentIds = items.stream().map(CommentResponse::getCommentId).toList();
+        Map<Long, CommentLikeStatus> likeStatuses =
+                commentLikeQueryService.getLikeStatuses(commentIds, loginUserId);
+
         // DB에서 오지 않는 파생 값이라 조회 후에 채운다.
         for (CommentResponse item : items) {
             boolean mine = item.getAuthor() != null
                     && Objects.equals(item.getAuthor().getUserId(), loginUserId);
             item.setIsMine(mine);
+
+            CommentLikeStatus status = likeStatuses.get(item.getCommentId());
+            item.setLikeCount(status != null ? status.likeCount() : 0L);
+            item.setIsLiked(status != null && status.liked());
         }
 
         return PageResponse.of(items, page, size, totalCount);

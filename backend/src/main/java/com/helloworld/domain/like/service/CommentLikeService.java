@@ -27,9 +27,6 @@ import java.util.List;
 @RequiredArgsConstructor
 public class CommentLikeService {
 
-    private static final String LIKE_USERS_KEY_PREFIX = "comment:like:users:";
-    private static final String LIKE_COUNT_KEY_PREFIX = "comment:like:count:";
-
     private final RedisTemplate<String, String> redisTemplate;
     private final RedisScript<List> toggleLikeScript;
     private final CommentLikeMapper commentLikeMapper;
@@ -45,8 +42,8 @@ public class CommentLikeService {
             throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
         }
 
-        String usersKey = LIKE_USERS_KEY_PREFIX + commentId;
-        String countKey = LIKE_COUNT_KEY_PREFIX + commentId;
+        String usersKey = CommentLikeKeys.USERS_PREFIX + commentId;
+        String countKey = CommentLikeKeys.COUNT_PREFIX + commentId;
 
         @SuppressWarnings("unchecked")
         List<Long> result = redisTemplate.execute(

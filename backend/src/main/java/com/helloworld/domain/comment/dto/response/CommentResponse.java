@@ -34,4 +34,13 @@ public class CommentResponse {
 
     /** 로그인 사용자가 이 댓글의 작성자인지 (Service가 채움) */
     private Boolean isMine;
+
+    /** 이 댓글의 좋아요 수. Redis 정본에서 배치로 읽어 Service가 채운다. */
+    private Long likeCount;
+
+    /**
+     * 로그인 사용자가 이 댓글에 좋아요를 눌렀는지. Redis 정본에서 배치로 읽어 Service가 채운다.
+     * (isMine과 같은 이유로 primitive boolean이 아닌 Boolean 래퍼 — JSON 키를 is_liked로 내보내기 위함)
+     */
+    private Boolean isLiked;
 }
