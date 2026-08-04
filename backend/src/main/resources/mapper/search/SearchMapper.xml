@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.helloworld.domain.search.mapper.SearchMapper">
+
+    <!-- 최근 검색어 최신순 (map-underscore-to-camel-case로 search_id→searchId 등 매핑) -->
+    <select id="selectRecentByUser" resultType="com.helloworld.domain.search.dto.response.RecentSearchResponse">
+        SELECT search_id, keyword, search_type, searched_at
+        FROM search_histories
+        WHERE user_id = #{userId}
+        ORDER BY searched_at DESC, search_id DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 소유자 확인용 (없으면 결과 없음 → null) -->
+    <select id="selectOwnerId" resultType="long">
+        SELECT user_id
+        FROM search_histories
+        WHERE search_id = #{searchId}
+    </select>
+
+    <delete id="deleteById">
+        DELETE FROM search_histories
+        WHERE search_id = #{searchId}
+    </delete>
+
+    <delete id="deleteAllByUser">
+        DELETE FROM search_histories
+        WHERE user_id = #{userId}
+    </delete>
+
+</mapper>
