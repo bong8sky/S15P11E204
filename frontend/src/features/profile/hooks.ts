@@ -127,6 +127,14 @@ export function useToggleFollow(userId: number) {
         queryClient.setQueryData(viewerFollowingCountKey, context.previousFollowingCount)
       }
     },
+    // 응답이 서버 확정값(is_following, follower_count)을 주므로 그대로 캐시에 반영한다.
+    // 낙관적 ±1은 "내 클릭 하나만 반영된" 추정치라, 그 사이 다른 사람이 팔로우했거나
+    // 서버가 멱등 처리(이미 같은 상태여서 수가 안 변함)한 경우와 어긋난다. 서버 값을
+    // 덮어써 두면 이어지는 재조회 전에도 화면이 정답을 보여준다.
+    onSuccess: (data) => {
+      queryClient.setQueryData<number>(targetFollowerCountKey, data.follower_count)
+      queryClient.setQueryData(['users', userId, 'follow', 'status'], data)
+    },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: targetFollowerCountKey })
       queryClient.invalidateQueries({ queryKey: ['users', userId, 'followers', 'list'] })
