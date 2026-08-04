@@ -10,8 +10,9 @@ import PostComposerModal from '@/features/feed/components/PostComposerModal'
  * 로그인 후 화면들의 공통 셸 — 좌측 사이드바 + 본문.
  *
  * 사이드바는 모든 화면에 존재하므로 DM 뱃지가 여기 붙는다(명세: "사이드바 뱃지 동기화").
- * 값은 stores/useBadgeStore에서 읽는다 — 지금은 로그인 시점 스냅샷까지만 반영되고,
- * 개인 큐 push로 실시간 증가하는 부분은 백엔드 다음 MR에서 붙는다(스토어 주석 참고).
+ * 값은 stores/useBadgeStore에서 읽는다 — 로그인·연결 시점 REST 스냅샷으로 seed되고,
+ * 개인 큐 push로 실시간 증가, 읽음 확인·재연결 때 재동기화된다(main.tsx의 등록 코드와
+ * features/chat/hooks.ts의 handleChatRoomUpdateEvent·resyncDmBadge 참고).
  * 알림 뱃지는 알림 백엔드 자체가 없어 아직 자리만 비어있다.
  */
 

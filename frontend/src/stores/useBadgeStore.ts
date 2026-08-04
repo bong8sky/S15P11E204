@@ -14,13 +14,22 @@ import { create } from 'zustand'
  */
 interface BadgeState {
   dmUnreadCount: number
+  /**
+   * 지금 보고 있는 채팅방 id (채팅방 화면 밖이면 null). useChatRoomLive가 입장/퇴장 때
+   * 갱신한다. 이 방의 개인 큐 push는 뱃지에 올리지 않는다 — 보고 있는 방의 새 메시지는
+   * 받는 즉시 읽음을 발행하므로, 올렸다가 재동기화로 내리면 뱃지가 깜빡이기만 한다.
+   */
+  activeDmRoomId: number | null
   setDmUnreadCount: (count: number) => void
   incrementDmUnreadCount: (by?: number) => void
+  setActiveDmRoomId: (roomId: number | null) => void
 }
 
 export const useBadgeStore = create<BadgeState>((set) => ({
   dmUnreadCount: 0,
+  activeDmRoomId: null,
   setDmUnreadCount: (count) => set({ dmUnreadCount: count }),
   incrementDmUnreadCount: (by = 1) =>
     set((state) => ({ dmUnreadCount: state.dmUnreadCount + by })),
+  setActiveDmRoomId: (roomId) => set({ activeDmRoomId: roomId }),
 }))
