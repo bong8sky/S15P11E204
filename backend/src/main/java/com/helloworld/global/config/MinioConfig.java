@@ -5,11 +5,13 @@ import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.SetBucketPolicyArgs;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.event.EventListener;
+import org.springframework.util.StringUtils;
 
 /**
  * MinIO 클라이언트 설정.
@@ -39,12 +41,50 @@ public class MinioConfig {
     @Value("${app.minio.bucket}")
     private String bucket;
 
+    /**
+     * 아래 {@code minioClient()}가 만든 빈을 버킷 준비 단계에서 다시 꺼내기 위한 창구.
+     *
+     * <p>{@code ObjectProvider}인 이유: 클라이언트는 설정이 없으면 null이다(=NullBean).
+     * 그냥 {@code MinioClient}로 주입받으면 그 순간 주입이 실패해 다시 기동이 막힌다.
+     * {@code getIfAvailable()}은 없을 때 null을 돌려주므로 "없으면 넘어간다"를 쓸 수 있다.
+     */
+    private final ObjectProvider<MinioClient> clientProvider;
+
+    public MinioConfig(ObjectProvider<MinioClient> clientProvider) {
+        this.clientProvider = clientProvider;
+    }
+
+    /**
+     * MinIO 클라이언트. <b>설정이 없거나 잘못되면 빈을 만들지 않고 null을 돌려준다.</b>
+     *
+     * <p>여기서 예외를 던지면 안 되는 이유 (2026-08-04 운영 장애로 확인):
+     * 자격증명이 빈 값이면 {@code MinioClient.builder()}가
+     * "AccessKey and SecretKey must not be empty"로 예외를 던진다. 그러면 이 빈을 주입받는
+     * {@code FileService} 생성이 실패하고, 스프링 컨텍스트가 통째로 취소되어
+     * <b>앱이 크래시 루프에 빠진다</b> — 파일 업로드와 무관한 로그인·피드·채팅까지 전부 멈춘다.
+     * 실제로 환경변수를 잘못된 {@code .env}에 넣었다가 운영이 내려갔다.
+     *
+     * <p>null을 돌려주면 스프링은 NullBean으로 등록하고, {@code ObjectProvider}로 받는 쪽은
+     * "없음"으로 처리할 수 있다. 팔로우·좋아요가 {@code SqsTemplate}에 쓰는 것과 같은 패턴이다.
+     * <b>부가 기능의 설정 실패는 그 기능만 실패해야 한다.</b>
+     */
     @Bean
     public MinioClient minioClient() {
-        return MinioClient.builder()
-                .endpoint(endpoint)
-                .credentials(accessKey, secretKey)
-                .build();
+        if (!StringUtils.hasText(accessKey) || !StringUtils.hasText(secretKey)) {
+            log.warn("[minio] 자격증명(app.minio.access-key/secret-key)이 비어 있어 파일 업로드를 사용할 수 없습니다. "
+                    + "앱은 정상 기동합니다. 배포라면 compose 프로젝트 디렉터리의 .env 를 확인하세요.");
+            return null;
+        }
+        try {
+            return MinioClient.builder()
+                    .endpoint(endpoint)
+                    .credentials(accessKey, secretKey)
+                    .build();
+        } catch (Exception e) {
+            log.warn("[minio] 클라이언트 생성 실패 — 파일 업로드를 사용할 수 없습니다(앱은 정상 기동). endpoint={}",
+                    endpoint, e);
+            return null;
+        }
     }
 
     /**
@@ -57,8 +97,11 @@ public class MinioConfig {
      */
     @EventListener(ApplicationReadyEvent.class)
     public void ensureBucket() {
+        MinioClient client = clientProvider.getIfAvailable();
+        if (client == null) {
+            return;   // 설정이 없어 클라이언트를 못 만든 경우. minioClient()에서 이미 경고를 남겼다.
+        }
         try {
-            MinioClient client = minioClient();
             boolean exists = client.bucketExists(BucketExistsArgs.builder().bucket(bucket).build());
             if (!exists) {
                 client.makeBucket(MakeBucketArgs.builder().bucket(bucket).build());

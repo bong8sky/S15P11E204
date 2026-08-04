@@ -13,8 +13,12 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
 
         # 파일 업로드(POST /api/files). 기본값이 1MB라 5MB 이미지가 413으로 막힌다.
-        # 앱(spring.servlet.multipart)과 값을 맞춰야 한다 — 한쪽만 올리면 배포에서만 실패한다.
-        client_max_body_size 6m;
+        #
+        # 앱 한도(5MB)보다 "넉넉하게" 두는 이유: nginx가 먼저 거부하면 봉투 없는
+        # 413 HTML이 나가 프론트가 이유(FILE_TOO_LARGE)를 읽을 수 없다. 여유를 두면
+        # 크기 초과 판정을 앱이 하고 규약대로 400 + 코드로 응답한다.
+        # nginx는 "말도 안 되는 크기"만 막는 마지막 방어선 역할을 한다.
+        client_max_body_size 20m;
     }
 
     # 업로드된 이미지 제공. MinIO(9000)로 직접 넘겨 앱을 지나지 않게 한다.
