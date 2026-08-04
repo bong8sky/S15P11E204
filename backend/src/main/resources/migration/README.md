@@ -35,6 +35,13 @@ docker exec -it helloworld-mysql mysql -uroot -p helloworld
 | 003 | `users.exp_point` / `level` 컬럼 제거 (미사용) | ✅ 2026-07-31 |
 | 004 | `dm_messages.client_message_id` 추가 + UNIQUE (중복 전송 방지) | ✅ 2026-08-03 |
 | 005 | `dm_messages (room_id, message_id, sender_id)` 인덱스 추가 (대화 목록 성능) | ✅ 2026-08-04 |
+| 005 | `post_likes` 커서 인덱스 2개 추가 + 중복된 `idx_post_likes_user` 제거 | ⬜ 미적용 |
+
+> ⚠️ **번호 005가 두 개입니다** (`005_add_dm_messages_room_msg_index.sql`,
+> `005_add_post_likes_cursor_indexes.sql`). 두 브랜치에서 같은 번호를 동시에 쓴 결과입니다.
+> "005 적용했어?"라는 말이 두 가지를 뜻하게 되므로 **`post_likes` 쪽을 `006`으로 바꾸는 것을 권합니다**
+> (아직 어디에도 적용되지 않았고, `dm_messages` 005는 이미 운영에 적용돼 번호를 못 바꿉니다).
+> **다음 번호를 쓸 때는 `git fetch` 후 `develop`의 migration 디렉터리를 먼저 확인하세요.**
 
 > **시드 데이터 수정 규칙**: 이미 실행된 파일을 고치면 환경마다 상태가 어긋납니다.
 > 태그를 바꿀 때는 `002`를 수정하지 말고 `003_*.sql`을 새로 만들어 INSERT/UPDATE/DELETE 하세요.
