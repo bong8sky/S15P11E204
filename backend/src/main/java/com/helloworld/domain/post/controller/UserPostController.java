@@ -23,9 +23,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class UserPostController {
 
-    /** 페이지 크기 상한 (과대 요청 방지). */
-    private static final int MAX_SIZE = 50;
-
     private final PostService postService;
 
     /**
@@ -38,8 +35,8 @@ public class UserPostController {
             @PathVariable("user_id") Long userId,
             @RequestParam(value = "cursor", required = false) Long cursor,
             @RequestParam(value = "size", defaultValue = "15") int size) {
-        int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
-        CursorResponse<UserPostResponse> data = postService.getUserPosts(loginUserId, userId, cursor, safeSize);
+        // size 보정은 서비스가 PageSize로 일괄 처리한다(컨트롤러 중복 제거)
+        CursorResponse<UserPostResponse> data = postService.getUserPosts(loginUserId, userId, cursor, size);
         return ResponseEntity.ok(ApiResponse.success(data));
     }
 }

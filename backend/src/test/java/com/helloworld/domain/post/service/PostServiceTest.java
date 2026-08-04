@@ -33,6 +33,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -198,7 +199,7 @@ class PostServiceTest {
         assertThat(res.getItems()).hasSize(2);
         assertThat(res.isHasNext()).isFalse();
         assertThat(res.getNextCursor()).isNull();
-        verify(userService).getUser(TARGET);
+        verify(userService).ensureExists(TARGET);
     }
 
     @Test
@@ -229,8 +230,8 @@ class PostServiceTest {
     @Test
     @DisplayName("유저 그리드: 없는 유저면 USER_NOT_FOUND, 조회는 하지 않는다")
     void userPostsUserNotFound() {
-        given(userService.getUser(TARGET))
-                .willThrow(new BusinessException(ErrorCode.USER_NOT_FOUND));
+        willThrow(new BusinessException(ErrorCode.USER_NOT_FOUND))
+                .given(userService).ensureExists(TARGET);
 
         assertThatThrownBy(() -> postService.getUserPosts(ME, TARGET, null, 15))
                 .isInstanceOf(BusinessException.class)
@@ -238,6 +239,32 @@ class PostServiceTest {
                 .isEqualTo(ErrorCode.USER_NOT_FOUND);
 
         verify(postMapper, never()).selectUserPosts(any(), anyBoolean(), any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("유저 그리드: cursor를 매퍼로 그대로 전달하고 다음 페이지 커서를 잇는다")
+    void userPostsForwardsCursor() {
+        given(postMapper.selectUserPosts(TARGET, true, 100L, 3))
+                .willReturn(new ArrayList<>(List.of(userPost(99L), userPost(98L), userPost(97L))));
+
+        CursorResponse<UserPostResponse> res = postService.getUserPosts(ME, TARGET, 100L, 2);
+
+        assertThat(res.getItems()).extracting(UserPostResponse::getPostId).containsExactly(99L, 98L);
+        assertThat(res.getNextCursor()).isEqualTo(98L);
+        verify(postMapper).selectUserPosts(TARGET, true, 100L, 3);
+    }
+
+    @Test
+    @DisplayName("유저 그리드: 결과가 비면 items 빈 배열·has_next=false·next_cursor=null")
+    void userPostsEmpty() {
+        given(postMapper.selectUserPosts(TARGET, true, null, 16))
+                .willReturn(new ArrayList<>());
+
+        CursorResponse<UserPostResponse> res = postService.getUserPosts(ME, TARGET, null, 15);
+
+        assertThat(res.getItems()).isEmpty();
+        assertThat(res.isHasNext()).isFalse();
+        assertThat(res.getNextCursor()).isNull();
     }
 
     /* ===================== 픽스처 ===================== */

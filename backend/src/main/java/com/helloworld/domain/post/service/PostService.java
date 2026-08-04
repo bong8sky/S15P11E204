@@ -15,6 +15,7 @@ import com.helloworld.domain.post.entity.PostMedia;
 import com.helloworld.domain.post.mapper.PostMapper;
 import com.helloworld.domain.user.service.UserService;
 import com.helloworld.global.common.CursorResponse;
+import com.helloworld.global.common.PageSize;
 import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -58,10 +59,11 @@ public class PostService {
      *
      * @param loginUserId 로그인 사용자 id (인증 필수)
      * @param cursor      직전 페이지 마지막 post_id (첫 페이지는 null)
-     * @param size        페이지 크기 (컨트롤러에서 clamp)
+     * @param size        페이지 크기 ([1, PageSize.MAX]로 보정됨)
      */
     @Transactional(readOnly = true)
     public FeedListResponse getFeed(Long loginUserId, Long cursor, int size) {
+        size = PageSize.clamp(size); // 과대/음수 요청 방어 (컨트롤러와 무관하게 서비스가 보장)
         List<Long> followingIds = followService.getFollowingUserIds(loginUserId);
 
         int fetch = size + 1; // has_next 판단용으로 1개 더 가져온다
@@ -128,11 +130,12 @@ public class PostService {
      * @param viewerId     로그인 사용자 id (인증 필수, 본인/타인 판별용)
      * @param targetUserId 그리드 주인 user_id (path)
      * @param cursor       직전 페이지 마지막 post_id (첫 페이지는 null)
-     * @param size         페이지 크기 (컨트롤러에서 clamp)
+     * @param size         페이지 크기 ([1, PageSize.MAX]로 보정됨)
      */
     @Transactional(readOnly = true)
     public CursorResponse<UserPostResponse> getUserPosts(Long viewerId, Long targetUserId, Long cursor, int size) {
-        userService.getUser(targetUserId); // 없는 유저면 USER_NOT_FOUND
+        size = PageSize.clamp(size); // 과대/음수 요청 방어 (컨트롤러와 무관하게 서비스가 보장)
+        userService.ensureExists(targetUserId); // 없는 유저면 USER_NOT_FOUND (엔티티 로딩 없이 존재만 확인)
 
         boolean onlyPublic = !targetUserId.equals(viewerId); // 본인이면 비공개 포함
         List<UserPostResponse> fetched = postMapper.selectUserPosts(targetUserId, onlyPublic, cursor, size + 1);

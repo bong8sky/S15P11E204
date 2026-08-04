@@ -74,13 +74,10 @@ public class PostController {
             @LoginUserId Long userId,
             @RequestParam(required = false) Long cursor,
             @RequestParam(defaultValue = "10") int size) {
-        int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
-        FeedListResponse data = postService.getFeed(userId, cursor, safeSize);
+        // size 보정은 서비스가 PageSize로 일괄 처리한다(컨트롤러 중복 제거)
+        FeedListResponse data = postService.getFeed(userId, cursor, size);
         return ResponseEntity.ok(ApiResponse.success(data));
     }
-
-    /** 페이지 크기 상한 (과대 요청으로 대량 조회 방지). 명세: 최대 50. */
-    private static final int MAX_SIZE = 50;
 
     /**
      * 게시물 상세 조회 (GET /api/posts/{postId})
