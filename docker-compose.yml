@@ -47,6 +47,9 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
       JWT_SECRET: ${JWT_SECRET}
+      # 팔로우 1회성 백필 스위치(기본 false). 백필 실행 때만 서버 .env에서 true로 주입 후
+      # `docker compose up -d backend`로 재생성, 완료(로그 [follow-backfill] 완료) 뒤 false로 되돌려 재생성.
+      APP_FOLLOW_BACKFILL_ENABLED: ${APP_FOLLOW_BACKFILL_ENABLED:-false}
       # AWS SQS 사용 시 채우기 (안 쓰면 비워둬도 무방)
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
