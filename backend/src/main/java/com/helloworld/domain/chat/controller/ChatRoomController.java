@@ -50,13 +50,21 @@ public class ChatRoomController {
      * 무한 스크롤은 page_info의 두 커서 값을 다음 요청에 그대로 넣으면 된다.
      * 정렬 키가 (마지막 메시지 id, room_id)라서 커서도 두 값이 필요하다 —
      * 마지막 메시지 id만으로는 값이 같은 방들에서 경계가 모호해 누락·중복이 생긴다.
+     *
+     * <p><b>쿼리 파라미터 이름을 snake_case로 명시하는 이유</b>:
+     * 전역 SNAKE_CASE 설정은 <b>JSON 본문 직렬화에만</b> 적용되고 쿼리 파라미터에는 적용되지 않는다.
+     * 이름을 지정하지 않으면 파라미터가 자바 필드명 그대로 {@code beforeLastMessageId}가 되어,
+     * 응답(`next_cursor_last_message_id`)을 받은 프론트가 자연스럽게 되돌려 보내는
+     * {@code before_last_message_id}는 <b>조용히 무시된다</b>. 오류도 안 나고 커서 없는
+     * 첫 페이지가 돌아와 무한 스크롤이 1페이지를 무한 반복한다.
+     * 응답이 snake_case면 요청도 snake_case여야 한다.
      */
     @GetMapping
     public ResponseEntity<ApiResponse<ChatRoomListResponse>> getRooms(
             @LoginUserId Long userId,
             @RequestParam(required = false) String keyword,
-            @RequestParam(required = false) Long beforeLastMessageId,
-            @RequestParam(required = false) Long beforeRoomId,
+            @RequestParam(name = "before_last_message_id", required = false) Long beforeLastMessageId,
+            @RequestParam(name = "before_room_id", required = false) Long beforeRoomId,
             @RequestParam(required = false) Integer size) {
         ChatRoomListResponse data =
                 chatRoomService.getRooms(userId, keyword, beforeLastMessageId, beforeRoomId, size);

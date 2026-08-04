@@ -3,6 +3,7 @@ package com.helloworld.domain.chat.controller;
 import com.helloworld.domain.chat.dto.request.ChatMessageSendRequest;
 import com.helloworld.domain.chat.dto.request.ChatReadRequest;
 import com.helloworld.domain.chat.dto.response.ChatReadEvent;
+import com.helloworld.domain.chat.dto.response.ChatRoomUpdateEvent;
 import com.helloworld.domain.chat.dto.response.ChatStompErrorResponse;
 import com.helloworld.domain.chat.service.ChatMessageService;
 import com.helloworld.global.exception.BusinessException;
@@ -44,6 +45,13 @@ public class ChatStompController {
      */
     private static final String ERROR_QUEUE = "/queue/errors";
 
+    /**
+     * 대화 목록·뱃지 갱신용 개인 큐. <b>주소를 바꾸면 프론트가 깨진다</b> —
+     * 프론트(stompClient.ts)가 이미 이 주소를 구독하고 있어 이름을 맞췄다.
+     * (내 API 명세 초안은 /queue/chat-updates였지만 프론트 구현이 먼저 있었다)
+     */
+    private static final String UPDATES_QUEUE = "/queue/updates";
+
     private final ChatMessageService chatMessageService;
     private final SimpMessagingTemplate messagingTemplate;
 
@@ -68,10 +76,33 @@ public class ChatStompController {
 
         if (result.created()) {
             messagingTemplate.convertAndSend(ROOM_TOPIC + roomId, result.message());
+            sendRoomUpdates(roomId, result);
         }
         // 중복 전송이면 아무것도 뿌리지 않는다.
         // 보낸 사람은 첫 전송 때 이미 브로드캐스트를 받았고, 못 받았다면
         // 재연결 후 갭 복구(GET /api/chat/rooms/{roomId}/messages?after=...)로 따라잡는다.
+    }
+
+    /**
+     * 방 참여자 각자의 개인 큐로 목록 갱신을 보낸다.
+     *
+     * 방 topic은 그 방을 열어둔 사람만 받으므로, 목록 화면이나 다른 화면에 있는 사람은
+     * 새 메시지를 알 수 없다. 그 사람들의 안읽음 뱃지를 실시간으로 갱신하는 것이 이 발송의 목적이다.
+     *
+     * 보낸 사람도 제외하지 않는다 — 여러 기기를 쓰면 다른 기기의 목록도 맨 위로 올라와야 한다.
+     * 자기가 보낸 메시지는 자기 안읽음 수에 잡히지 않으므로(sender_id 조건) 뱃지가 잘못 늘지 않는다.
+     *
+     * 목적지는 {@code /user/queue/updates}이고, 스프링이 Principal.getName()(=user_id)으로
+     * 각 사용자의 세션에 라우팅한다. 접속해 있지 않은 사용자에게는 그냥 버려지고 오류가 되지 않는다 —
+     * 그 사람은 다음 접속 때 대화 목록 조회로 현재 상태를 받는다.
+     */
+    private void sendRoomUpdates(Long roomId, ChatMessageService.SendResult result) {
+        result.memberUnreads().forEach(member ->
+                messagingTemplate.convertAndSendToUser(
+                        String.valueOf(member.getUserId()),
+                        UPDATES_QUEUE,
+                        ChatRoomUpdateEvent.newMessage(
+                                roomId, member.getUnreadCount(), result.message())));
     }
 
     /**

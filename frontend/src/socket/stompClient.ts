@@ -25,6 +25,18 @@ export type StompConnectionStatus =
 
 type StatusListener = (status: StompConnectionStatus) => void
 type PersonalMessageListener = (payload: unknown) => void
+type ErrorMessageListener = (payload: unknown) => void
+
+/**
+ * STOMP 처리 중 내 요청만 실패했을 때 서버가 개인 에러 큐(/user/queue/errors)로
+ * 돌려주는 프레임. REST 에러 봉투와 필드를 맞췄다(백엔드 ChatStompErrorResponse 주석
+ * 참고) — 상태 코드만 없다.
+ */
+export interface StompErrorPayload {
+  status: 'ERROR'
+  code: string
+  message: string
+}
 
 let client: Client | null = null
 let reconnectAttempt = 0
@@ -34,6 +46,8 @@ let status: StompConnectionStatus = 'idle'
 const statusListeners = new Set<StatusListener>()
 // 개인 큐는 채팅·알림이 payload 종류로 나눠 같이 쓴다 — 각 feature가 여기 등록해서 받는다.
 const personalMessageListeners = new Set<PersonalMessageListener>()
+// 개인 에러 큐 — /user/queue/updates와 별도 주소(백엔드가 STOMP 규격상 분리해서 보낸다).
+const errorMessageListeners = new Set<ErrorMessageListener>()
 
 function setStatus(next: StompConnectionStatus) {
   status = next
@@ -52,6 +66,17 @@ function subscribePersonalQueue() {
       personalMessageListeners.forEach((listener) => listener(payload))
     } catch {
       // 파싱 안 되는 프레임은 무시 — 리스너 하나가 죽는다고 나머지까지 끊기면 안 된다.
+    }
+  })
+}
+
+function subscribeErrorQueue() {
+  client?.subscribe('/user/queue/errors', (message: IMessage) => {
+    try {
+      const payload: unknown = JSON.parse(message.body)
+      errorMessageListeners.forEach((listener) => listener(payload))
+    } catch {
+      // 파싱 안 되는 프레임은 무시.
     }
   })
 }
@@ -99,6 +124,7 @@ export function connectStomp(accessToken: string) {
       reconnectAttempt = 0
       setStatus('connected')
       subscribePersonalQueue()
+      subscribeErrorQueue()
     },
     onStompError: () => {
       // CONNECT 검증 실패(토큰 만료 등). 재발급은 이 모듈의 책임이 아니라서(순환 의존
@@ -139,6 +165,12 @@ export function disconnectStomp() {
 export function onPersonalMessage(listener: PersonalMessageListener): () => void {
   personalMessageListeners.add(listener)
   return () => personalMessageListeners.delete(listener)
+}
+
+/** 개인 에러 큐(/user/queue/errors) 콜백 등록. 구독 해제 함수를 돌려준다. */
+export function onPersonalErrorMessage(listener: ErrorMessageListener): () => void {
+  errorMessageListeners.add(listener)
+  return () => errorMessageListeners.delete(listener)
 }
 
 function subscribeStatus(listener: StatusListener): () => void {

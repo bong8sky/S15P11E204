@@ -173,6 +173,29 @@ public class PostService {
         return PostCreateResponse.of(postId);
     }
 
+    /**
+     * 게시물 단건 조회 (없으면 예외).
+     * 다른 도메인(좋아요 등)이 "게시물이 실제로 존재하는지"를 확인할 때 이걸 쓴다.
+     * (Controller가 아니라 Service끼리 호출하므로 계층 규약 위반 아님)
+     */
+    @Transactional(readOnly = true)
+    public Post getPostOrThrow(Long postId) {
+        return postMapper.selectById(postId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.POST_NOT_FOUND));
+    }
+
+    /** like_count 캐시 컬럼 +1 (좋아요 SQS Listener가 호출) */
+    @Transactional
+    public void increaseLikeCount(Long postId) {
+        postMapper.increaseLikeCount(postId);
+    }
+
+    /** like_count 캐시 컬럼 -1 (좋아요 취소 SQS Listener가 호출) */
+    @Transactional
+    public void decreaseLikeCount(Long postId) {
+        postMapper.decreaseLikeCount(postId);
+    }
+
     /** image_urls를 순번과 함께 post_medias(IMAGE)로 저장 */
     private void saveImages(Long postId, List<String> imageUrls) {
         if (CollectionUtils.isEmpty(imageUrls)) {

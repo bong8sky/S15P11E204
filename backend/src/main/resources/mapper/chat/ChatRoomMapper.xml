@@ -133,12 +133,17 @@
         LIMIT #{size}
     </select>
 
-    <!-- 상대방 정보를 방 목록 전체에 대해 한 번에 조회한다(N+1 방지) -->
+    <!--
+      상대방 정보를 방 목록 전체에 대해 한 번에 조회한다(N+1 방지).
+      last_read_message_id는 목록에서 "내 마지막 메시지를 상대가 읽었나"를 표시하는 데 쓴다
+      (프론트 요청). dm_members에 이미 있는 값이라 조인이 늘지 않는다.
+    -->
     <select id="selectCounterparts" resultType="com.helloworld.domain.chat.entity.ChatRoomCounterpart">
         SELECT m.room_id          AS roomId,
                u.user_id          AS userId,
                u.nickname         AS nickname,
-               u.profile_image_url AS profileImageUrl
+               u.profile_image_url AS profileImageUrl,
+               m.last_read_message_id AS lastReadMessageId
         FROM dm_members m
         JOIN users u ON u.user_id = m.user_id
         WHERE m.user_id &lt;&gt; #{userId}
@@ -162,6 +167,27 @@
                ), 0)
         FROM dm_members me
         WHERE me.user_id = #{userId}
+          AND me.left_at IS NULL
+    </select>
+
+    <!--
+      한 방의 참여자 전원 + 각자의 안읽음 수. 메시지 저장 직후 개인 큐 갱신에 쓴다.
+      보낸 사람도 포함한다 — 여러 기기를 쓰면 다른 기기의 목록도 맨 위로 올라와야 하고,
+      sender_id <> user_id 조건 때문에 자기가 보낸 메시지는 자기 안읽음에 잡히지 않는다.
+
+      COALESCE를 쓰는 이유는 selectRoomSummaries와 같다(범위 최적화).
+      방 하나에 대한 조회이고 idx_dm_messages_room_msg가 커버하므로 전송 경로에 부담이 적다.
+    -->
+    <select id="selectMemberUnreadCounts" resultType="com.helloworld.domain.chat.entity.ChatRoomMemberUnread">
+        SELECT me.user_id AS userId,
+               (SELECT COUNT(*)
+                  FROM dm_messages u
+                 WHERE u.room_id = me.room_id
+                   AND u.sender_id &lt;&gt; me.user_id
+                   AND u.message_id &gt; COALESCE(me.last_read_message_id, 0)
+               )        AS unreadCount
+        FROM dm_members me
+        WHERE me.room_id = #{roomId}
           AND me.left_at IS NULL
     </select>
 
