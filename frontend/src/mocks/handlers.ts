@@ -884,7 +884,7 @@ function searchPostsMock(keyword: string) {
     .sort((a, b) => b.post_id - a.post_id)
     .map((post) => ({
       post_id: post.post_id,
-      content: post.content,
+      content_preview: post.content,
       thumbnail_url: post.thumbnail_url ?? post.image_urls[0] ?? null,
       author: { user_id: post.author.user_id, nickname: post.author.nickname },
     }))
@@ -902,7 +902,7 @@ function searchStacksMock(keyword: string) {
     .sort((a, b) => b.post.post_id - a.post.post_id)
     .map(({ post, matched }) => ({
       post_id: post.post_id,
-      content: post.content,
+      content_preview: post.content,
       thumbnail_url: post.thumbnail_url ?? post.image_urls[0] ?? null,
       matched_stacks: matched,
     }))
@@ -1150,7 +1150,7 @@ export const handlers = [
       }),
     )
 
-    // 그룹방(NewChatModal로 생성) — 메시지 이력을 지어내지 않으므로
+    // 그룹방(NewGroupModal로 생성) — 메시지 이력을 지어내지 않으므로
     // last_message는 항상 null, unread_count는 항상 0(방금 만들었을 때뿐이라 자연스럽다).
     const myGroupEntries = [...mockGroupRooms.entries()].filter(([, members]) =>
       members.includes(viewerId),

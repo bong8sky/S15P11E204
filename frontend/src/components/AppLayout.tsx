@@ -26,7 +26,7 @@ import { BrandMark, Home, Bell, Send, Heart, User, SquarePlus, LogOut } from './
 const NAV = [
   { to: '/', label: '홈', short: '홈', end: true, Icon: Home },
   { to: '/notifications', label: '알림', short: '알림', end: false, Icon: Bell },
-  { to: '/chat', label: '채팅', short: '채팅', end: false, Icon: Send },
+  { to: '/chat', label: '대화', short: '대화', end: false, Icon: Send },
   { to: '/likes', label: '좋아요 목록', short: '좋아요', end: false, Icon: Heart },
   { to: '/users/me', label: '프로필', short: '프로필', end: false, Icon: User },
 ]
@@ -81,10 +81,10 @@ export default function AppLayout() {
                 ].join(' ')
               }
             >
-              {({ isActive }) => (
+              {() => (
                 <>
                   <span className="relative inline-flex flex-none">
-                    {Icon === User ? <User active={isActive} /> : <Icon />}
+                    <Icon />
                     {to === '/chat' && dmUnreadCount > 0 && (
                       <span
                         aria-hidden
@@ -116,7 +116,7 @@ export default function AppLayout() {
             aria-label="로그아웃"
             onClick={() => logout()}
             disabled={isLoggingOut}
-            className={`${TILE} text-ink/[.48] hover:text-danger disabled:opacity-50`}
+            className={`${TILE} text-ink/[.55] hover:bg-ink/5 hover:text-ink disabled:opacity-50`}
           >
             <LogOut size={24} />
             <TileLabel text={isLoggingOut ? '로그아웃 중...' : '로그아웃'} />
@@ -170,10 +170,10 @@ export default function AppLayout() {
               ].join(' ')
             }
           >
-            {({ isActive }) => (
+            {() => (
               <>
                 <span className="relative inline-flex">
-                  {Icon === User ? <User active={isActive} /> : <Icon />}
+                  <Icon />
                   {to === '/chat' && dmUnreadCount > 0 && (
                     <span
                       aria-hidden

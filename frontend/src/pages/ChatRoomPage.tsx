@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { useAuthStore } from '@/stores/useAuthStore'
 import {
   useChatMessages,
@@ -26,7 +26,7 @@ function GroupAvatar() {
   return (
     <span
       aria-hidden
-      className="border-line bg-surface-muted text-ink-muted flex h-10 w-10 shrink-0 items-center justify-center rounded-full border"
+      className="border-line bg-surface-muted text-ink/[.66] flex h-10 w-10 shrink-0 items-center justify-center rounded-full border"
     >
       <svg width="18" height="18" viewBox="0 0 24 24" strokeWidth="1.7" {...ICON_PROPS}>
         <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
@@ -38,8 +38,21 @@ function GroupAvatar() {
   )
 }
 
+/** 시안 말풍선 공통 수치 — 14.5px / lh 1.62 / padding 11×15. */
+const BUBBLE_BASE =
+  'w-fit px-[15px] py-[11px] text-[14.5px] leading-[1.62] whitespace-pre-wrap [overflow-wrap:anywhere]'
+
+/**
+ * 말풍선 폭 제한 — 시안 cap 88%(모바일)·min(66%,460px)(데스크톱).
+ * ⚠️ 반드시 "행의 직접 자식"(전체 폭이 확정된 부모의 자식)에 걸어야 한다.
+ * 내용 크기로 줄어드는 래퍼 안쪽에 걸면 %의 기준이 사라져 말풍선이
+ * 한 글자 폭으로 무너진다(세로 출력).
+ */
+const BUBBLE_CAP = 'max-w-[88%] md:max-w-[min(66%,460px)]'
+
 /**
  * 채팅방 — 메시지 조회·전송·삭제·방 topic 실시간 구독까지 구현.
+ * 레이아웃·말풍선·삭제 UX(우클릭 메뉴 → 확인 다이얼로그)는 시안 Chat.dc.html과 1:1.
  *
  * WebSocket 연결 자체는 여기서 만들지 않는다 — 앱 전역 1개(CLAUDE.md 규칙 5,
  * socket/stompClient.ts). 이 화면은 입장 시 방 topic만 구독하고 퇴장 시 해제한다
@@ -56,9 +69,9 @@ export default function ChatRoomPage() {
   const { data: roomPages } = useChatRooms('')
   const rooms = roomPages?.pages.flatMap((page) => page.rooms)
   const room = rooms?.find((r) => r.room_id === roomId)
-  // 메시지엔 sender_id만 오고 닉네임이 없다 — 그룹방에서 "누가 보냈는지" 표시하려고
-  // 같은 방 응답의 counterparts(참여자 닉네임)로 조회 테이블을 만든다(API 추가 호출 없음).
-  const senderNickname = new Map(room?.counterparts.map((c) => [c.user_id, c.nickname]))
+  // 메시지엔 sender_id만 오고 닉네임·프사가 없다 — 받은 메시지의 프사·이름 표시를 위해
+  // 같은 방 응답의 counterparts(참여자 정보)로 조회 테이블을 만든다(API 추가 호출 없음).
+  const senderById = new Map(room?.counterparts.map((c) => [c.user_id, c]))
 
   const {
     data,
@@ -97,10 +110,34 @@ export default function ChatRoomPage() {
       ? capturedReadBoundaryRef.current.value
       : undefined
 
+  // 내 메시지 우클릭 컨텍스트 메뉴 → 삭제 확인 다이얼로그 (시안 흐름).
+  const [menu, setMenu] = useState<{ x: number; y: number; id: number } | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
 
-  function handleDeleteMessage(messageId: number) {
-    setConfirmDeleteId(messageId)
+  useEffect(() => {
+    if (!menu) return
+    const onDown = (e: MouseEvent) => {
+      if (!(menuRef.current && menuRef.current.contains(e.target as Node))) setMenu(null)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenu(null)
+    }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [menu])
+
+  function openMessageMenu(e: React.MouseEvent, messageId: number) {
+    e.preventDefault()
+    setMenu({
+      x: Math.min(e.clientX, window.innerWidth - 200),
+      y: Math.min(e.clientY, window.innerHeight - 90),
+      id: messageId,
+    })
   }
 
   function confirmDelete() {
@@ -186,28 +223,40 @@ export default function ChatRoomPage() {
   let dayCursor = ''
 
   return (
-    <div className="bg-surface flex h-full flex-col">
-      <div className="border-line flex items-center gap-3 border-b px-4 py-3">
-        {room?.room_type === 'GROUP' ? (
-          <GroupAvatar />
-        ) : (
-          <UserAvatar
-            user={{
-              nickname: room?.counterparts[0]?.nickname,
-              profile_image_url: room?.counterparts[0]?.profile_image_url,
-            }}
-            className="h-10 w-10"
-          />
-        )}
-        <div className="min-w-0">
-          <p className="text-ink truncate text-[15px] font-semibold tracking-tight">
-            {room ? roomDisplayName(room) : `채팅방 #${roomId}`}
-          </p>
-          {room?.room_type === 'GROUP' && (
-            <p className="text-ink-subtle font-mono text-[11px]">
-              참여자 {room.counterparts.length + 1}명
-            </p>
+    <div className="bg-surface-muted flex h-full flex-col">
+      {/* 방 헤더 — 시안 inner max 760px 중앙, 모바일은 목록으로 돌아가는 ← 버튼 */}
+      <div className="border-line border-b">
+        <div className="mx-auto flex w-full max-w-[760px] items-center gap-3 px-4 py-3.5 md:px-5">
+          <Link
+            to="/chat"
+            aria-label="대화 목록으로"
+            className="text-ink -ml-2 flex h-10 w-10 flex-none items-center justify-center rounded-[10px] md:hidden"
+          >
+            <svg width="19" height="19" viewBox="0 0 24 24" strokeWidth="1.75" {...ICON_PROPS} aria-hidden>
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+          </Link>
+          {room?.room_type === 'GROUP' ? (
+            <GroupAvatar />
+          ) : (
+            <UserAvatar
+              user={{
+                nickname: room?.counterparts[0]?.nickname,
+                profile_image_url: room?.counterparts[0]?.profile_image_url,
+              }}
+              className="h-10 w-10"
+            />
           )}
+          <div className="flex min-w-0 flex-col gap-[3px]">
+            <p className="text-ink truncate text-[15px] font-semibold tracking-[-0.01em]">
+              {room ? roomDisplayName(room) : `채팅방 #${roomId}`}
+            </p>
+            {room?.room_type === 'GROUP' && (
+              <p className="text-ink/[.58] font-mono text-[11px] tracking-[0.02em]">
+                참여자 {room.counterparts.length + 1}명
+              </p>
+            )}
+          </div>
         </div>
       </div>
 
@@ -222,127 +271,158 @@ export default function ChatRoomPage() {
           </button>
         )}
 
-        <div ref={scrollRef} className="h-full overflow-y-auto p-4">
-          {isPending && <p className="text-ink-muted text-center text-sm">불러오는 중...</p>}
+        <div ref={scrollRef} className="h-full overflow-y-auto px-4 pt-[18px] pb-[22px] md:px-5 md:pt-[22px] md:pb-[26px]">
+          <div className="mx-auto w-full max-w-[760px]">
+            {isPending && <p className="text-ink-muted text-center text-sm">불러오는 중...</p>}
 
-          {hasPreviousPage && <div ref={topSentinelRef} className="h-1" />}
-          {isFetchingPreviousPage && (
-            <p className="text-ink-muted py-2 text-center text-sm">이전 메시지 불러오는 중...</p>
-          )}
+            {hasPreviousPage && <div ref={topSentinelRef} className="h-1" />}
+            {isFetchingPreviousPage && (
+              <p className="text-ink-muted py-2 text-center text-sm">이전 메시지 불러오는 중...</p>
+            )}
 
-          <div className="flex flex-col gap-2">
-            {messages.map((message) => {
-              const isMine = message.sender_id === myUserId
-              // 카카오톡처럼 "전체 인원 - 읽은 사람 수"를 보낸 사람뿐 아니라 방에 있는
-              // 모두에게 똑같이 보여준다 — message.sender_id만 빼고, 나까지 포함한
-              // allMemberIds 전원의 읽음 위치를 검사한다. 0이 되면(다 읽으면) 표시가 사라진다.
-              //
-              // DIRECT·GROUP 공통으로 켠다. readPositions는 이제 상대별 초기값을
-              // room.counterparts[].last_read_message_id로 seed하므로(useChatRoomLive 참고,
-              // feature/be-chat-counterpart-read) 새로고침해도 이미 읽은 메시지가 다시
-              // 안읽음으로 보이지 않는다.
-              const notReadCount = room
-                ? allMemberIds.filter(
-                    (id) => id !== message.sender_id && (readPositions.get(id) ?? 0) < message.message_id,
-                  ).length
-                : 0
-              const dayLabel = formatDayLabel(message.sent_at)
-              const showDayDivider = dayLabel !== dayCursor
-              if (showDayDivider) dayCursor = dayLabel
+            <div className="flex flex-col gap-1">
+              {messages.map((message) => {
+                const isMine = message.sender_id === myUserId
+                // 카카오톡처럼 "전체 인원 - 읽은 사람 수"를 보낸 사람뿐 아니라 방에 있는
+                // 모두에게 똑같이 보여준다 — message.sender_id만 빼고, 나까지 포함한
+                // allMemberIds 전원의 읽음 위치를 검사한다. 0이 되면(다 읽으면) 표시가 사라진다.
+                //
+                // DIRECT·GROUP 공통으로 켠다. readPositions는 이제 상대별 초기값을
+                // room.counterparts[].last_read_message_id로 seed하므로(useChatRoomLive 참고,
+                // feature/be-chat-counterpart-read) 새로고침해도 이미 읽은 메시지가 다시
+                // 안읽음으로 보이지 않는다.
+                const notReadCount = room
+                  ? allMemberIds.filter(
+                      (id) => id !== message.sender_id && (readPositions.get(id) ?? 0) < message.message_id,
+                    ).length
+                  : 0
+                const dayLabel = formatDayLabel(message.sent_at)
+                const showDayDivider = dayLabel !== dayCursor
+                if (showDayDivider) dayCursor = dayLabel
 
-              return (
-                <Fragment key={message.message_id}>
-                  {showDayDivider && (
-                    <div className="my-2 flex items-center gap-3">
-                      <div className="bg-line h-px flex-1" />
-                      <span className="text-ink-subtle text-[11.5px] font-semibold tracking-wide">
-                        {dayLabel}
-                      </span>
-                      <div className="bg-line h-px flex-1" />
-                    </div>
-                  )}
-                  {message.message_id === firstUnreadMessageId && (
-                    <div ref={dividerRef} className="my-2 flex items-center gap-2">
-                      <div className="bg-line h-px flex-1" />
-                      <span className="text-danger text-xs font-semibold">새 메시지</span>
-                      <div className="bg-line h-px flex-1" />
-                    </div>
-                  )}
-                  <div className={`flex items-end gap-1 ${isMine ? 'justify-end' : 'justify-start'}`}>
-                    {/* 안 읽은 사람 수 — 보낸 사람뿐 아니라 방에 있는 모두에게 똑같이 보인다.
-                        말풍선 바깥, 화면 중앙 쪽에 둔다(내 메시지는 왼쪽, 받은 메시지는 오른쪽). */}
-                    {isMine && notReadCount > 0 && (
-                      <span className="text-ink-subtle mb-0.5 text-[10px]">{notReadCount}</span>
+                return (
+                  <Fragment key={message.message_id}>
+                    {showDayDivider && (
+                      <div className="mt-3.5 mb-2.5 flex items-center gap-3.5">
+                        <div className="bg-line h-px flex-1" />
+                        <span className="text-ink/[.58] text-[11.5px] font-semibold tracking-[0.04em]">
+                          {dayLabel}
+                        </span>
+                        <div className="bg-line h-px flex-1" />
+                      </div>
                     )}
-                    <div
-                      className={
-                        isMine
-                          ? 'bg-[color-mix(in_srgb,var(--color-brand)_14%,var(--color-surface))] border-[color-mix(in_srgb,var(--color-brand)_48%,transparent)] text-ink max-w-[70%] rounded-2xl rounded-br-md border px-3 py-2 text-sm'
-                          : 'bg-surface border-line text-ink max-w-[70%] rounded-2xl rounded-bl-md border px-3 py-2 text-sm shadow-sm'
-                      }
-                    >
-                      {/* 그룹방에서만 — 1:1은 헤더에 상대가 이미 나와 있어 매 말풍선에 붙이면 중복. */}
-                      {!isMine && room?.room_type === 'GROUP' && (
-                        <p className="text-ink-subtle mb-0.5 text-[10px] font-semibold">
-                          {senderNickname.get(message.sender_id) ?? '알 수 없음'}
-                        </p>
+                    {message.message_id === firstUnreadMessageId && (
+                      <div ref={dividerRef} className="my-2 flex items-center gap-2">
+                        <div className="bg-line h-px flex-1" />
+                        <span className="text-danger text-xs font-semibold">새 메시지</span>
+                        <div className="bg-line h-px flex-1" />
+                      </div>
+                    )}
+                    <div className={`flex items-end gap-1 py-[3px] ${isMine ? 'justify-end' : 'justify-start'}`}>
+                      {/* 안 읽은 사람 수 — 보낸 사람뿐 아니라 방에 있는 모두에게 똑같이 보인다.
+                          말풍선 바깥, 화면 중앙 쪽에 둔다(내 메시지는 왼쪽, 받은 메시지는 오른쪽). */}
+                      {isMine && notReadCount > 0 && (
+                        <span className="text-ink-subtle mb-5 text-[10px]">{notReadCount}</span>
                       )}
-                      <p className={message.is_deleted ? 'italic opacity-70' : undefined}>
-                        {message.content}
-                      </p>
-                      <div className="mt-1 flex items-center gap-2">
-                        <p className="text-ink-subtle font-mono text-[10.5px] tabular-nums">
+                      {/* 받은 메시지 — 카카오톡처럼 왼쪽에 둥근 프사 (행 상단 정렬) */}
+                      {!isMine && (
+                        <UserAvatar
+                          user={{
+                            nickname: senderById.get(message.sender_id)?.nickname,
+                            profile_image_url: senderById.get(message.sender_id)?.profile_image_url,
+                          }}
+                          className="mr-1 h-9 w-9 self-start"
+                        />
+                      )}
+                      <div className={`flex min-w-0 flex-col ${BUBBLE_CAP} ${isMine ? 'items-end' : 'items-start'}`}>
+                        {/* 그룹방 — 이름은 말풍선 안이 아니라 위에 (카카오톡 스타일).
+                            1:1은 헤더에 상대가 이미 나와 있어 생략. */}
+                        {!isMine && room?.room_type === 'GROUP' && (
+                          <p className="text-ink/[.6] mb-1 text-[11.5px]">
+                            {senderById.get(message.sender_id)?.nickname ?? '알 수 없음'}
+                          </p>
+                        )}
+                        {message.is_deleted ? (
+                          /* 시안 — 대시 테두리 + 이탤릭. 문구는 서버가 치환해 내려준 content 그대로. */
+                          <div
+                            className={[
+                              BUBBLE_BASE,
+                              'border-line-strong text-ink/[.54] rounded-[14px] border border-dashed bg-transparent text-sm italic',
+                              isMine ? 'rounded-tr-[4px]' : 'rounded-tl-[4px]',
+                            ].join(' ')}
+                          >
+                            {message.content}
+                          </div>
+                        ) : (
+                          <div
+                            onContextMenu={isMine ? (e) => openMessageMenu(e, message.message_id) : undefined}
+                            className={[
+                              BUBBLE_BASE,
+                              'text-ink rounded-[14px] border',
+                              isMine
+                                ? 'rounded-tr-[4px] border-[color-mix(in_srgb,var(--color-brand)_48%,transparent)] bg-[color-mix(in_srgb,var(--color-brand)_14%,var(--color-surface))]'
+                                : 'bg-surface border-line rounded-tl-[4px] shadow-sm',
+                            ].join(' ')}
+                          >
+                            {message.content}
+                          </div>
+                        )}
+                        {/* 시안 — 시각은 말풍선 밖 아래 (mono 10.5) */}
+                        <p className="text-ink/[.56] mt-[5px] font-mono text-[10.5px] tabular-nums">
                           {formatTimeLabel(message.sent_at)}
                         </p>
-                        {isMine && !message.is_deleted && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteMessage(message.message_id)}
-                            className="text-ink-subtle text-[10px] hover:underline"
-                          >
-                            삭제
-                          </button>
-                        )}
                       </div>
+                      {!isMine && notReadCount > 0 && (
+                        <span className="text-ink-subtle mb-5 text-[10px]">{notReadCount}</span>
+                      )}
                     </div>
-                    {!isMine && notReadCount > 0 && (
-                      <span className="text-ink-subtle mb-0.5 text-[10px]">{notReadCount}</span>
-                    )}
-                  </div>
-                </Fragment>
-              )
-            })}
+                  </Fragment>
+                )
+              })}
 
-            {/* 에코로 아직 확정 안 된(또는 실패한) 내 메시지 — 항상 맨 뒤(최신)에 그린다. */}
-            {pendingMessages.map((pending) => (
-              <div key={pending.client_message_id} className="flex flex-col items-end gap-1">
-                <div className="bg-[color-mix(in_srgb,var(--color-brand)_14%,var(--color-surface))] border-[color-mix(in_srgb,var(--color-brand)_48%,transparent)] text-ink max-w-[70%] rounded-2xl rounded-br-md border px-3 py-2 text-sm opacity-60">
-                  <p>{pending.content}</p>
-                </div>
-                {pending.status === 'pending' && (
-                  <span className="text-ink-subtle text-[10px]">전송 중...</span>
-                )}
-                {pending.status === 'failed' && (
-                  <div className="flex items-center gap-2">
-                    <span className="text-danger text-[10px]">전송 실패</span>
-                    <button
-                      type="button"
-                      onClick={() => retryMessage(pending.client_message_id)}
-                      className="text-brand text-[10px] hover:underline"
-                    >
-                      재전송
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => deletePendingMessage(pending.client_message_id)}
-                      className="text-ink-subtle text-[10px] hover:underline"
-                    >
-                      삭제
-                    </button>
+              {/* 에코로 아직 확정 안 된(또는 실패한) 내 메시지 — 항상 맨 뒤(최신)에 그린다. */}
+              {pendingMessages.map((pending) => (
+                <div key={pending.client_message_id} className="flex flex-col items-end gap-1 py-[3px]">
+                  <div
+                    className={`${BUBBLE_BASE} ${BUBBLE_CAP} text-ink rounded-[14px] rounded-tr-[4px] border border-[color-mix(in_srgb,var(--color-brand)_48%,transparent)] bg-[color-mix(in_srgb,var(--color-brand)_14%,var(--color-surface))] opacity-60`}
+                  >
+                    {pending.content}
                   </div>
-                )}
-              </div>
-            ))}
+                  {pending.status === 'pending' && (
+                    <span className="text-ink-subtle text-[10px]">전송 중...</span>
+                  )}
+                  {/* 전송 실패 — 카카오톡처럼 재전송(↻)·삭제(✕) 아이콘 두 개만 */}
+                  {pending.status === 'failed' && (
+                    <div role="group" aria-label="전송 실패" className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => retryMessage(pending.client_message_id)}
+                        aria-label="재전송"
+                        title="재전송"
+                        className="bg-brand-hover flex h-6 w-6 items-center justify-center rounded-full text-white transition-opacity hover:opacity-85"
+                      >
+                        <svg width="12" height="12" viewBox="0 0 24 24" strokeWidth="2.2" {...ICON_PROPS} aria-hidden>
+                          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                          <path d="M3 3v5h5" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deletePendingMessage(pending.client_message_id)}
+                        aria-label="보내지 못한 메시지 삭제"
+                        title="삭제"
+                        className="bg-brand-hover flex h-6 w-6 items-center justify-center rounded-full text-white transition-opacity hover:opacity-85"
+                      >
+                        <svg width="12" height="12" viewBox="0 0 24 24" strokeWidth="2.2" {...ICON_PROPS} aria-hidden>
+                          <path d="M18 6 6 18" />
+                          <path d="m6 6 12 12" />
+                        </svg>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>
@@ -359,49 +439,94 @@ export default function ChatRoomPage() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="border-line bg-surface flex items-center gap-2 border-t px-4 py-3">
-        <input
-          type="text"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          maxLength={MAX_MESSAGE_LENGTH}
-          aria-label="메시지 입력"
-          placeholder={
-            socketStatus === 'connected' ? '메시지를 입력하세요' : '연결되면 메시지를 보낼 수 있어요'
-          }
-          disabled={socketStatus !== 'connected'}
-          className="border-line bg-surface text-ink flex-1 rounded-lg border px-3 py-2.5 text-sm disabled:opacity-50"
-        />
-        <button
-          type="submit"
-          disabled={!canSend}
-          aria-label="전송"
-          className="bg-brand hover:bg-brand-hover flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-white transition-colors disabled:opacity-50"
+      {/* 입력줄 — 시안 inner max 760px, 입력창 44px, 전송 버튼 44×44 accent-600 */}
+      <div className="border-line border-t">
+        <form
+          onSubmit={handleSubmit}
+          className="mx-auto flex w-full max-w-[760px] items-end gap-2.5 px-4 pt-3 pb-3.5 md:px-5 md:pt-3.5 md:pb-4"
         >
-          <svg width="17" height="17" viewBox="0 0 24 24" strokeWidth="1.85" {...ICON_PROPS}>
-            <path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" />
-            <path d="m21.854 2.147-10.94 10.939" />
-          </svg>
-        </button>
-      </form>
+          <input
+            type="text"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            maxLength={MAX_MESSAGE_LENGTH}
+            aria-label="메시지 입력"
+            placeholder={
+              socketStatus === 'connected' ? '메시지를 입력하세요' : '연결되면 메시지를 보낼 수 있어요'
+            }
+            disabled={socketStatus !== 'connected'}
+            className="border-line-strong bg-surface text-ink focus:border-brand min-h-11 flex-1 rounded-[10px] border px-3 text-sm outline-none disabled:opacity-50"
+          />
+          <button
+            type="submit"
+            disabled={!canSend}
+            aria-label="전송"
+            className="bg-brand-hover flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] text-white transition-colors hover:opacity-90 disabled:opacity-50"
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" strokeWidth="1.85" {...ICON_PROPS}>
+              <path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" />
+              <path d="m21.854 2.147-10.94 10.939" />
+            </svg>
+          </button>
+        </form>
+      </div>
 
+      {/* 내 메시지 우클릭 컨텍스트 메뉴 (시안) */}
+      {menu && (
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label="메시지 메뉴"
+          className="border-line bg-surface fixed z-[130] min-w-[176px] rounded-[10px] border p-1.5 shadow-lg"
+          style={{ left: menu.x, top: menu.y }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setConfirmDeleteId(menu.id)
+              setMenu(null)
+            }}
+            className="text-ink hover:bg-surface-muted flex min-h-10 w-full items-center gap-2.5 rounded-[6px] px-[11px] text-left text-[13.5px]"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" strokeWidth="1.75" {...ICON_PROPS} aria-hidden>
+              <path d="M3 6h18" />
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+              <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+            </svg>
+            메시지 삭제
+          </button>
+        </div>
+      )}
+
+      {/* 삭제 확인 다이얼로그 — 제목·본문·버튼 문구 시안 그대로 */}
       {confirmDeleteId !== null && (
-        <Modal onClose={() => setConfirmDeleteId(null)} label="메시지 삭제 확인" className="max-w-xs">
-          <p className="text-ink text-sm">메시지를 삭제할까요?</p>
-          <div className="mt-4 flex justify-end gap-2">
+        <Modal
+          onClose={() => setConfirmDeleteId(null)}
+          label="대화 상대에게서 삭제"
+          bare
+          className="max-w-[420px] p-[26px]"
+        >
+          <h2 className="text-ink text-[19px] leading-[1.35] font-bold tracking-[-0.015em]">
+            대화 상대에게서 삭제
+          </h2>
+          <p className="text-ink/[.78] mt-3 text-sm leading-[1.7] break-keep">
+            선택한 메시지를 대화 상대의 채팅방 화면에서 삭제합니다. 메시지를 삭제하시겠습니까?
+          </p>
+          <div className="mt-[26px] flex justify-end gap-2.5">
             <button
               type="button"
               onClick={() => setConfirmDeleteId(null)}
-              className="border-line rounded-lg border px-3 py-1.5 text-sm hover:bg-surface-muted"
+              className="border-line-strong text-ink hover:bg-surface-muted min-h-[42px] rounded-[10px] border px-5 text-sm font-semibold"
             >
-              취소
+              아니오
             </button>
             <button
               type="button"
               onClick={confirmDelete}
-              className="bg-danger rounded-lg px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90"
+              className="bg-brand-subtle border-brand-hover text-brand-deep min-h-[42px] rounded-[10px] border px-6 text-sm font-semibold"
             >
-              삭제
+              네
             </button>
           </div>
         </Modal>

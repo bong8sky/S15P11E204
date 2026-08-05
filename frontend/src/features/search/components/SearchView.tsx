@@ -52,7 +52,8 @@ export default function SearchView() {
     <>
       {/* 검색 입력은 AppLayout 스티키 헤더의 공통 검색바가 담당한다 (시안 이식, 2026-08-05).
           URL 검색어가 바뀌면 헤더 바에도 프리필된다 — 여기는 결과만 그린다. */}
-      <div className="mx-auto max-w-xl px-4 pt-6 pb-6">
+      {/* 시안 SearchPage main — width min(880px, 100%), 패딩 모바일 22/16, 데스크톱 30/28 */}
+      <div className="mx-auto w-full max-w-[880px] px-4 pt-[22px] pb-6 md:px-7 md:pt-[30px]">
         {keyword.length < 2 ? (
           // 검색 전(빈 keyword) 또는 URL을 직접 고쳐 1자로 진입한 경우.
           <p className="text-ink-subtle py-16 text-center text-sm">
@@ -60,18 +61,26 @@ export default function SearchView() {
           </p>
         ) : (
           <>
-            <div className="border-line mt-4 flex gap-1 rounded-lg border p-1">
-              {TABS.map(({ value, label }) => (
+            {/* 시안 검색 범위 필터 — 좌측 정렬 세그먼트 컨트롤 (가로로 늘리지 않는다).
+                활성: accent-100 배경 + accent-700 글자, 탭 사이 1px 구분선, 높이 40px */}
+            <div
+              role="tablist"
+              aria-label="검색 범위"
+              className="border-line bg-surface mb-6 inline-flex overflow-hidden rounded-[6px] border"
+            >
+              {TABS.map(({ value, label }, i) => (
                 <button
                   key={value}
                   type="button"
-                  aria-pressed={type === value}
+                  role="tab"
+                  aria-selected={type === value}
                   onClick={() => switchTab(value)}
                   className={[
-                    'flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+                    'inline-flex min-h-10 items-center px-4 text-[13.5px] transition-colors',
+                    i < TABS.length - 1 ? 'border-line border-r' : '',
                     type === value
-                      ? 'bg-brand text-white'
-                      : 'text-ink-muted hover:bg-surface-muted',
+                      ? 'bg-brand-subtle text-brand-strong font-semibold'
+                      : 'text-ink/[.62] hover:bg-surface-muted',
                   ].join(' ')}
                 >
                   {label}

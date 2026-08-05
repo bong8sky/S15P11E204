@@ -8,9 +8,10 @@
  * 다크 모드 값은 시안에 있으나 테마 전환 체계와 함께 별도 작업으로 도입한다.
  */
 @theme {
+  /* 시안 tokens.css의 --font-body / --font-mono 스택 그대로 (웹폰트는 index.html에서 로드) */
   --font-sans:
-    'Pretendard', -apple-system, 'Segoe UI', 'Apple SD Gothic Neo',
-    'Malgun Gothic', system-ui, sans-serif;
+    'Pretendard Variable', Pretendard, 'Noto Sans KR', -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'SF Mono', Consolas, monospace;
 
   /* 브랜드 (시안 액센트 오렌지) */
   --color-brand: #ea700f;
@@ -18,6 +19,8 @@
   --color-brand-subtle: #fdf1e3;
   /* 시안 accent-700 — 레일·탭바의 활성 아이콘 색 (AppShell 수치) */
   --color-brand-strong: #ad5107;
+  /* 시안 accent-800 — 연오렌지(brand-subtle) 배경 위의 글자색 (그룹 만들기 버튼·선택 칩) */
+  --color-brand-deep: #8a4106;
 
   /* 표면 */
   --color-surface: #ffffff;
@@ -46,6 +49,9 @@
     background-color: var(--color-surface-muted);
     color: var(--color-ink);
     font-family: var(--font-sans);
+    /* 시안 base.css의 본문 기준값 — 크기를 명시하지 않은 텍스트가 시안과 같은 15px로 나온다 */
+    font-size: 15px;
+    line-height: 1.55;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -68,8 +74,16 @@
 }
 .hw-mfade { animation: hw-mfade 0.15s ease both; }
 .hw-mrise { animation: hw-mrise 0.2s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+
+/* 좋아요 목록 타일 등장 — 시안 hw-cell (중심에서 퍼지는 스태거, delay는 컴포넌트가 계산) */
+@keyframes hw-cell {
+  from { opacity: 0; transform: scale(0.86); }
+  to { opacity: 1; transform: none; }
+}
+.hw-cell { animation: hw-cell 0.46s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+
 @media (prefers-reduced-motion: reduce) {
-  .hw-mfade, .hw-mrise { animation: none; }
+  .hw-mfade, .hw-mrise, .hw-cell { animation: none; }
 }
 
 /* 다크 모드는 시안 확정 후 추가한다. @theme 값을 미디어쿼리로 재정의하는 방식. */

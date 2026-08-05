@@ -40,12 +40,12 @@ function BrandPanel() {
         </div>
       </div>
 
-      <h1 className="text-ink mt-6 mb-3 text-3xl leading-snug font-bold tracking-tight break-keep lg:mt-8 lg:text-4xl">
+      <h1 className="text-ink mt-6 mb-3 text-3xl leading-[1.3] font-bold tracking-[-0.02em] break-keep lg:mt-8 lg:text-[41px]">
         다시 만나 반가워요.
         <br />
         함께 <span className="text-brand">만들어가요.</span>
       </h1>
-      <p className="text-ink-muted m-0 text-[15px] leading-relaxed break-keep">
+      <p className="text-ink-muted m-0 text-[15px] leading-[1.85] break-keep">
         개발자와 연결하고, 아이디어를 나누며,
         <br />
         완성한 프로젝트를 다시 세상에 소개하세요.
