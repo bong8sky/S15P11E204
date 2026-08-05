@@ -38,8 +38,9 @@ export default function SearchResultsAll({
     )
   }
 
-  // 서버가 상위 N건으로 안 잘라주고 전체를 다 준다(types.ts의 SearchAllResponse 주석
-  // 참고) — 여기서 3건으로 잘라 보여주고, 실제로 더 있으면(길이 > 3) 더보기를 노출한다.
+  // 서버가 ALL_PREVIEW_SIZE(=3)로 정확히 잘라서 준다(SearchService.ALL_PREVIEW_SIZE) —
+  // has_more 필드는 안 내려주므로, 상한(3건)만큼 꽉 찼으면 더 있다고 추정한다.
+  // (length > 3은 실제로 절대 발생하지 않아 '더보기'가 영원히 안 뜨는 버그였다.)
   const MAX_PREVIEW = 3
   const { users, posts, tech_stack_posts: stacks } = data
   const isEmpty = users.length === 0 && posts.length === 0 && stacks.length === 0
@@ -56,7 +57,7 @@ export default function SearchResultsAll({
       {users.length > 0 && (
         <Section
           title="사용자"
-          hasMore={users.length > MAX_PREVIEW}
+          hasMore={users.length >= MAX_PREVIEW}
           onMore={() => onMore('USER')}
         >
           {users.slice(0, MAX_PREVIEW).map((user) => (
@@ -69,7 +70,7 @@ export default function SearchResultsAll({
       {posts.length > 0 && (
         <Section
           title="게시물"
-          hasMore={posts.length > MAX_PREVIEW}
+          hasMore={posts.length >= MAX_PREVIEW}
           onMore={() => onMore('POST')}
         >
           {posts.slice(0, MAX_PREVIEW).map((post) => (
@@ -82,7 +83,7 @@ export default function SearchResultsAll({
       {stacks.length > 0 && (
         <Section
           title="기술스택"
-          hasMore={stacks.length > MAX_PREVIEW}
+          hasMore={stacks.length >= MAX_PREVIEW}
           onMore={() => onMore('TECH_STACK')}
         >
           {stacks.slice(0, MAX_PREVIEW).map((item) => (
