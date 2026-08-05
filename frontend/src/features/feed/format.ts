@@ -15,6 +15,14 @@ export function toExcerpt(markdown: string): string {
     .trim()
 }
 
+/**
+ * 작성자 표시명 — 닉네임 미설정 유저(가입 직후) 폴백.
+ * 서버 non_null 직렬화라 nickname이 null이면 키 자체가 생략된다 (types.ts PostAuthor).
+ */
+export function displayNickname(author: { nickname?: string | null }): string {
+  return author.nickname ?? '이름 미설정'
+}
+
 /** "방금 전 / n분 전 / n시간 전 / n일 전 / 날짜" — 피드 카드·댓글 공용. */
 export function formatRelativeTime(iso: string): string {
   const minutes = Math.floor((Date.now() - new Date(iso).getTime()) / 60_000)
