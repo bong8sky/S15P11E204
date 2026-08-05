@@ -24,6 +24,13 @@ import java.util.List;
  * (좋아요 SQS가 큐 없이 켜져 운영을 크래시 루프에 빠뜨린 사고에서 얻은 원칙 —
  *  부가 기능의 실패는 그 기능만 실패해야 한다)
  *
+ * <p><b>이 클래스가 유일한 방어선이다.</b> 호출하는 쪽(FollowService·PostLikeService)에는
+ * try-catch가 없다 — 여기서 절대 예외를 내보내지 않는다는 약속에 기대고 있다.
+ * 호출부마다 try-catch를 두면 방어가 여러 곳에 흩어져 한 곳을 빠뜨리기 쉽고,
+ * "알림은 실패해도 된다"는 규칙이 호출부 개수만큼 반복된다.
+ * 그래서 그 약속은 {@code NotificationServiceTest}가 직접 검증한다 —
+ * 매퍼가 터져도, push가 터져도 이 클래스의 notify* 는 정상 반환해야 한다.
+ *
  * <p>조회는 사용자가 직접 요청한 동작이라 실패를 숨기지 않는다(그대로 500이 나간다).
  * 읽음 처리는 예외를 던지지 않는데, 그 이유는 {@link #markAsRead}에 적었다.
  */
@@ -141,11 +148,20 @@ public class NotificationService {
                     .targetCommentId(targetCommentId)
                     .build();
 
-            // 같은 알림이 이미 있으면 0행 → 새로 생긴 것이 아니므로 push도 하지 않는다.
+            // 같은 알림이 이미 있으면 만들지 않는다 — 새로 생긴 것이 아니므로 push도 하지 않는다.
             // (좋아요를 취소하고 다시 눌러도 알림이 다시 뜨지 않는다)
-            if (notificationMapper.insertIfAbsent(notification) > 0) {
-                push(recipientId, notification.getNotificationId());
+            //
+            // 확인과 INSERT를 나누는 이유는 데드락이다. 한 문장으로 합치면(INSERT ... SELECT ...
+            // WHERE NOT EXISTS) 같은 사람에게 가는 알림이 동시에 들어올 때 서로의 락을 기다려
+            // 데드락이 나고, 이 클래스가 예외를 삼키므로 알림이 조용히 유실된다.
+            // 그 대가로 여기에 경쟁 구간이 남는다 — 같은 알림이 동시에 들어오면 중복될 수 있다.
+            // 순차 요청은 정확히 1건이고, 중복은 한 줄 더 보이는 것뿐이라 유실보다 가볍다.
+            // (자세한 배경과 완전히 막는 방법은 NotificationMapper.xml 주석에 적었다)
+            if (notificationMapper.existsSame(notification)) {
+                return;
             }
+            notificationMapper.insert(notification);
+            push(recipientId, notification.getNotificationId());
         } catch (Exception e) {
             // 알림은 부가 기능이다. 여기서 예외가 나가면 팔로우·좋아요 같은 본 기능이 실패한다.
             log.warn("알림 생성 실패 (recipientId={}, actorId={}, type={})",
@@ -165,16 +181,13 @@ public class NotificationService {
      */
     private void push(Long recipientId, Long notificationId) {
         try {
-            // 커서는 "이 값보다 작은 id"라서, 방금 만든 id를 포함시키려면 +1을 넣는다.
-            // 최신순 1건이므로 결과는 방금 만든 그 알림이다.
-            List<NotificationResponse> one =
-                    notificationMapper.selectByRecipient(recipientId, false, notificationId + 1, 1);
-            if (one.isEmpty()) {
+            NotificationResponse one = notificationMapper.selectOne(notificationId, recipientId);
+            if (one == null) {
                 return;
             }
             messagingTemplate.convertAndSendToUser(
                     String.valueOf(recipientId), UPDATES_QUEUE,
-                    NotificationPushEvent.of(one.get(0), notificationMapper.countUnread(recipientId)));
+                    NotificationPushEvent.of(one, notificationMapper.countUnread(recipientId)));
         } catch (Exception e) {
             log.warn("알림 실시간 전송 실패 (recipientId={}, notificationId={})",
                     recipientId, notificationId, e);
