@@ -16,6 +16,8 @@
   --color-brand: #ea700f;
   --color-brand-hover: #d26208;
   --color-brand-subtle: #fdf1e3;
+  /* 시안 accent-700 — 레일·탭바의 활성 아이콘 색 (AppShell 수치) */
+  --color-brand-strong: #ad5107;
 
   /* 표면 */
   --color-surface: #ffffff;
@@ -53,6 +55,21 @@
     outline: 2px solid var(--color-brand);
     outline-offset: 2px;
   }
+}
+
+/* 모달 등장 모션 — 시안 키프레임(hw-mfade/hw-mrise) 그대로. 감속 모션 설정이면 끈다. */
+@keyframes hw-mfade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes hw-mrise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+.hw-mfade { animation: hw-mfade 0.15s ease both; }
+.hw-mrise { animation: hw-mrise 0.2s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .hw-mfade, .hw-mrise { animation: none; }
 }
 
 /* 다크 모드는 시안 확정 후 추가한다. @theme 값을 미디어쿼리로 재정의하는 방식. */

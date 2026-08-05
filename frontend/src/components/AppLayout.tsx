@@ -5,96 +5,198 @@ import { useStompConnectionStatus } from '@/socket/stompClient'
 import { useBadgeStore } from '@/stores/useBadgeStore'
 import { formatUnreadCount } from '@/features/chat/format'
 import PostComposerModal from '@/features/feed/components/PostComposerModal'
+import SearchBar from '@/features/search/components/SearchBar'
+import { BrandMark, Home, Bell, Send, Heart, User, SquarePlus, LogOut } from './icons'
 
 /**
- * 로그인 후 화면들의 공통 셸 — 좌측 사이드바 + 본문.
+ * 로그인 후 화면들의 공통 셸 — 시안(front.zip handoff AppShell) 이식.
+ * 데스크톱: 좌측 고정 아이콘 레일(80px, 타일 52px, hover 시 라벨 툴팁) + 콘텐츠 오프셋 200px.
+ * 모바일(<768): 상단 헤더(브랜드·검색·로그아웃) + 하단 탭바(58px).
+ * 검색바는 전 화면 공통으로 스티키 헤더 중앙에 둔다 (시안 Header).
  *
- * 사이드바는 모든 화면에 존재하므로 DM 뱃지가 여기 붙는다(명세: "사이드바 뱃지 동기화").
- * 값은 stores/useBadgeStore에서 읽는다 — 로그인·연결 시점 REST 스냅샷으로 seed되고,
- * 개인 큐 push로 실시간 증가, 읽음 확인·재연결 때 재동기화된다(main.tsx의 등록 코드와
- * features/chat/hooks.ts의 handleChatRoomUpdateEvent·resyncDmBadge 참고).
- * 알림 뱃지는 알림 백엔드 자체가 없어 아직 자리만 비어있다.
+ * 시안과 다른 점:
+ * - DM 뱃지는 알림이 아니라 채팅 타일에 붙는다 — 우리 useBadgeStore가 DM 카운트라서.
+ *   (알림 뱃지는 알림 백엔드가 생기면 같은 자리에 추가)
+ * - 작성 진입점: 시안은 ?compose=1 쿼리(TODO(team) 표시)지만, 우리는 확정돼 있던
+ *   "URL 없는 모달" 방식 유지 (작성 중 내용이 뒤로가기로 날아가지 않게).
+ *   모바일은 시안 screens.md대로 탭바에 '작성' 버튼을 넣었다(AppShell엔 없어 6칸으로 확장).
+ * - 테마 토글 FAB: 다크 모드 도입과 함께 별도 작업 (index.css 주석).
  */
 
-// 검색은 사이드바 메뉴가 아니라 홈 상단 검색 바(features/search/SearchBar)로 진입한다.
 const NAV = [
-  { to: '/', label: '홈', end: true },
-  { to: '/notifications', label: '알림' },
-  { to: '/chat', label: 'DM' },
-  { to: '/likes', label: '좋아요' },
-  { to: '/users/me', label: '프로필' },
+  { to: '/', label: '홈', short: '홈', end: true, Icon: Home },
+  { to: '/notifications', label: '알림', short: '알림', end: false, Icon: Bell },
+  { to: '/chat', label: '채팅', short: '채팅', end: false, Icon: Send },
+  { to: '/likes', label: '좋아요 목록', short: '좋아요', end: false, Icon: Heart },
+  { to: '/users/me', label: '프로필', short: '프로필', end: false, Icon: User },
 ]
+
+/** 레일 타일 hover/focus 라벨 툴팁 (시안 label — bg neutral-900, 좌측 60px). */
+function TileLabel({ text }: { text: string }) {
+  return (
+    <span className="bg-ink text-surface pointer-events-none absolute top-1/2 left-[60px] z-[70] hidden -translate-y-1/2 rounded-[10px] px-3 py-[7px] text-[13px] font-semibold tracking-[-0.01em] whitespace-nowrap shadow-md group-hover:block group-focus-visible:block">
+      {text}
+    </span>
+  )
+}
+
+const TILE =
+  'group relative ml-[14px] flex h-[52px] w-[52px] flex-none items-center justify-center rounded-[10px] transition-colors'
 
 export default function AppLayout() {
   const [isComposerOpen, setComposerOpen] = useState(false)
-  // 로그아웃은 사이드바에 둔다 (계정 설정 화면은 만들지 않기로 확정)
+  // 로그아웃은 셸에 둔다 (계정 설정 화면은 만들지 않기로 확정)
   const { mutate: logout, isPending: isLoggingOut } = useLogout()
   const socketStatus = useStompConnectionStatus()
   const dmUnreadCount = useBadgeStore((state) => state.dmUnreadCount)
 
   return (
-    <div className="min-h-svh md:flex">
+    <div className="min-h-svh">
       {/* 재연결 5회 실패 — 명세 문구 그대로. */}
       {socketStatus === 'failed' && (
-        <div className="bg-danger fixed inset-x-0 top-0 z-50 px-4 py-2 text-center text-sm text-white">
+        <div className="bg-danger fixed inset-x-0 top-0 z-[90] px-4 py-2 text-center text-sm text-white">
           연결에 실패했습니다. 새로고침 해주세요.
         </div>
       )}
-      <aside className="border-line bg-surface md:h-svh md:w-60 md:shrink-0 md:border-r border-b md:sticky md:top-0">
-        <div className="flex h-full flex-col gap-1 p-4">
-          <div className="text-brand mb-4 px-3 text-lg font-bold tracking-tight">
-            Hello World
-          </div>
 
-          <nav className="flex gap-1 overflow-x-auto md:flex-col md:overflow-visible">
-            {NAV.map(({ to, label, end }) => (
-              <NavLink
-                key={to}
-                to={to}
-                end={end}
-                className={({ isActive }) =>
-                  [
-                    'flex items-center gap-2 rounded-lg px-3 py-2 text-sm whitespace-nowrap transition-colors',
-                    isActive
-                      ? 'bg-brand-subtle text-brand font-semibold'
-                      : 'text-ink-muted hover:bg-surface-muted hover:text-ink',
-                  ].join(' ')
-                }
-              >
-                {label}
-                {to === '/chat' && dmUnreadCount > 0 && (
-                  <span className="bg-brand rounded-full px-1.5 py-0.5 text-xs font-semibold text-white">
-                    {formatUnreadCount(dmUnreadCount)}
+      {/* 데스크톱 아이콘 레일 */}
+      <aside className="bg-surface-muted fixed top-0 bottom-0 left-0 z-50 hidden w-20 flex-col items-start pt-[18px] pb-[22px] md:flex">
+        {/* 브랜드 마크 — 장식 전용. 홈 이동은 아래 '홈' 타일이 담당하므로 링크를 걸지 않는다. */}
+        <div aria-hidden className={`${TILE} text-ink`}>
+          <BrandMark size={26} />
+        </div>
+
+        <nav aria-label="주 메뉴" className="mt-[22px] flex flex-col items-start gap-1.5">
+          {NAV.map(({ to, label, end, Icon }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              className={({ isActive }) =>
+                [
+                  TILE,
+                  isActive
+                    ? 'text-brand-strong'
+                    : 'text-ink/[.55] hover:bg-ink/5 hover:text-ink',
+                ].join(' ')
+              }
+            >
+              {({ isActive }) => (
+                <>
+                  <span className="relative inline-flex flex-none">
+                    {Icon === User ? <User active={isActive} /> : <Icon />}
+                    {to === '/chat' && dmUnreadCount > 0 && (
+                      <span
+                        aria-hidden
+                        className="bg-brand-hover absolute -top-[5px] -right-[7px] flex h-[17px] min-w-[17px] items-center justify-center rounded-full px-1 font-mono text-[9.5px] leading-none text-white tabular-nums"
+                      >
+                        {formatUnreadCount(dmUnreadCount)}
+                      </span>
+                    )}
                   </span>
-                )}
-              </NavLink>
-            ))}
-          </nav>
+                  <TileLabel text={label} />
+                </>
+              )}
+            </NavLink>
+          ))}
+          {/* 게시물 작성은 URL 없이 모달로 연다 (작성 중 내용이 뒤로가기로 날아가지 않게) */}
+          <button
+            type="button"
+            onClick={() => setComposerOpen(true)}
+            className={`${TILE} text-ink/[.55] hover:bg-ink/5 hover:text-ink`}
+          >
+            <SquarePlus />
+            <TileLabel text="게시글 작성" />
+          </button>
+        </nav>
 
-          <div className="mt-3 flex gap-2 md:mt-auto md:flex-col md:gap-0">
-            {/* 게시물 작성은 URL 없이 모달로 연다 (작성 중 내용이 뒤로가기로 날아가지 않게) */}
-            <button
-              type="button"
-              onClick={() => setComposerOpen(true)}
-              className="bg-brand hover:bg-brand-hover flex-1 rounded-lg px-3 py-2 text-sm font-semibold whitespace-nowrap text-white transition-colors"
-            >
-              게시물 작성
-            </button>
-            <button
-              type="button"
-              onClick={() => logout()}
-              disabled={isLoggingOut}
-              className="text-ink-subtle hover:text-ink rounded-lg px-3 py-2 text-sm whitespace-nowrap transition-colors disabled:opacity-50 md:mt-2 md:w-full"
-            >
-              {isLoggingOut ? '로그아웃 중...' : '로그아웃'}
-            </button>
-          </div>
+        <div className="mt-auto flex flex-col items-start">
+          <button
+            type="button"
+            aria-label="로그아웃"
+            onClick={() => logout()}
+            disabled={isLoggingOut}
+            className={`${TILE} text-ink/[.48] hover:text-danger disabled:opacity-50`}
+          >
+            <LogOut size={24} />
+            <TileLabel text={isLoggingOut ? '로그아웃 중...' : '로그아웃'} />
+          </button>
         </div>
       </aside>
 
-      <main className="min-w-0 flex-1">
-        <Outlet />
-      </main>
+      <div className="pb-[76px] md:ml-[200px] md:pb-12">
+        {/* 스티키 헤더 — 중앙 검색(전 화면 공통), 모바일은 브랜드·로그아웃 포함 */}
+        <header className="border-line bg-surface-muted/[.88] sticky top-0 z-40 flex h-[60px] items-center gap-2.5 border-b px-4 backdrop-blur-[10px] md:h-[66px] md:gap-5 md:px-8">
+          {/* 모바일 브랜드 마크도 장식 전용 — 홈 이동은 하단 탭바 '홈'이 담당. */}
+          <div
+            aria-hidden
+            className="text-ink -ml-2 flex h-10 w-10 flex-none items-center justify-center md:hidden"
+          >
+            <BrandMark size={24} />
+          </div>
+          <div className="min-w-0 flex-1 md:mx-auto md:max-w-[520px]">
+            <SearchBar />
+          </div>
+          <button
+            type="button"
+            aria-label="로그아웃"
+            onClick={() => logout()}
+            disabled={isLoggingOut}
+            className="text-ink/[.58] -mr-2 flex h-11 w-11 flex-none items-center justify-center rounded-[10px] disabled:opacity-50 md:hidden"
+          >
+            <LogOut size={21} />
+          </button>
+        </header>
+
+        <main className="min-w-0">
+          <Outlet />
+        </main>
+      </div>
+
+      {/* 모바일 하단 탭바 */}
+      <nav
+        aria-label="모바일 메뉴"
+        className="border-line bg-surface-muted/[.94] fixed inset-x-0 bottom-0 z-[60] grid grid-cols-6 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur-[10px] md:hidden"
+      >
+        {NAV.map(({ to, short, end, Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={end}
+            className={({ isActive }) =>
+              [
+                'flex min-h-[58px] flex-col items-center justify-center gap-1 text-[10.5px]',
+                isActive ? 'text-brand-strong font-semibold' : 'text-ink/[.6]',
+              ].join(' ')
+            }
+          >
+            {({ isActive }) => (
+              <>
+                <span className="relative inline-flex">
+                  {Icon === User ? <User active={isActive} /> : <Icon />}
+                  {to === '/chat' && dmUnreadCount > 0 && (
+                    <span
+                      aria-hidden
+                      className="bg-brand-hover absolute -top-[3px] -right-[7px] flex h-[15px] min-w-[15px] items-center justify-center rounded-full px-1 font-mono text-[9px] leading-none text-white tabular-nums"
+                    >
+                      {formatUnreadCount(dmUnreadCount)}
+                    </span>
+                  )}
+                </span>
+                {short}
+              </>
+            )}
+          </NavLink>
+        ))}
+        <button
+          type="button"
+          onClick={() => setComposerOpen(true)}
+          className="text-ink/[.6] flex min-h-[58px] flex-col items-center justify-center gap-1 text-[10.5px]"
+        >
+          <SquarePlus />
+          작성
+        </button>
+      </nav>
 
       {isComposerOpen && <PostComposerModal onClose={() => setComposerOpen(false)} />}
     </div>
