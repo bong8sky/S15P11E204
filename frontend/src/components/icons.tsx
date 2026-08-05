@@ -67,14 +67,14 @@ export function Heart(p: IconProps) {
   )
 }
 
-/** active면 시안처럼 채운다 (레일·탭바 프로필 아이콘). */
-export function User({ active, ...rest }: IconProps & { active?: boolean }) {
+/**
+ * 시안은 활성 시 이 아이콘만 주황으로 채웠지만(fill), 다른 타일은 전부 스트로크 색만
+ * 바뀌어서 통일성을 위해 채움을 뺐다 (2026-08-05 결정) — 활성 색은 부모 타일의
+ * text-brand-strong을 다른 아이콘과 똑같이 물려받는다.
+ */
+export function User(p: IconProps) {
   return (
-    <svg
-      {...base(rest.size, rest)}
-      fill={active ? 'var(--color-brand)' : 'none'}
-      stroke={active ? 'var(--color-brand-strong)' : 'currentColor'}
-    >
+    <svg {...base(p.size, p)}>
       <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
       <circle cx="12" cy="7" r="4" />
     </svg>

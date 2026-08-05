@@ -81,10 +81,10 @@ export default function AppLayout() {
                 ].join(' ')
               }
             >
-              {({ isActive }) => (
+              {() => (
                 <>
                   <span className="relative inline-flex flex-none">
-                    {Icon === User ? <User active={isActive} /> : <Icon />}
+                    <Icon />
                     {to === '/chat' && dmUnreadCount > 0 && (
                       <span
                         aria-hidden
@@ -170,10 +170,10 @@ export default function AppLayout() {
               ].join(' ')
             }
           >
-            {({ isActive }) => (
+            {() => (
               <>
                 <span className="relative inline-flex">
-                  {Icon === User ? <User active={isActive} /> : <Icon />}
+                  <Icon />
                   {to === '/chat' && dmUnreadCount > 0 && (
                     <span
                       aria-hidden
