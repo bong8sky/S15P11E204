@@ -53,14 +53,18 @@ public class PostService {
     private final UserService userService;                  // 대상 유저 존재 확인 (그리드 조회 시 USER_NOT_FOUND)
 
     /**
-     * 메인 피드 조회 (팔로잉 기반 Pull, post_id 내림차순 커서).
-     * 설계서 5장: 내가 팔로우한 유저들의 최신 공개 게시물을 모아 보여준다.
-     * 팔로잉이 0명(신규 유저)이면 전체 공개 게시물 최신순으로 폴백한다.
+     * 메인 피드 조회 — 전체 공개 게시물을 post_id 내림차순(최신순) 커서로 보여준다(본인 글 제외).
+     * 팔로우한 유저의 글도 최신순으로 자연히 포함된다.
+     *
+     * <p>예전엔 "팔로잉이 있으면 그 유저 글만" 보여줬는데, 글이 적은 유저를 팔로우하면 피드가
+     * 그 몇 개로 붕괴하는 문제가 있었다(전체 보다가 → 1개). 그래서 팔로잉 분기를 없애고
+     * 통합 최신 피드로 바꿨다 — 팔로우해도 피드가 좁아지지 않는다.
+     * (팔로우 글 상단 고정은 커서를 복합 형식으로 바꿔야 해서, 프론트 커서 변경과 함께 별도 진행.)
      *
      * thumbnail_url은 조회 SQL이 직접(CARD_NEWS 등 null이면 첫 이미지 폴백),
      * tech_stacks(post_tags)와 like_count/is_liked(Redis 정본)는 조회 후 배치로 채운다.
      *
-     * @param loginUserId 로그인 사용자 id (인증 필수)
+     * @param loginUserId 로그인 사용자 id (인증 필수, 본인 글 제외에 사용)
      * @param cursor      직전 페이지 마지막 post_id (첫 페이지는 null)
      * @param postType    유형 필터 (PROJECT/CARD_NEWS, 널·빈값이면 전체). 그 외 값이면 400.
      * @param size        페이지 크기 ([1, PageSize.MAX]로 보정됨)
@@ -69,12 +73,9 @@ public class PostService {
     public FeedListResponse getFeed(Long loginUserId, Long cursor, String postType, int size) {
         String type = validatePostTypeOrNull(postType); // null이면 전체, 값이 있으면 해당 유형만(탭 필터)
         size = PageSize.clamp(size); // 과대/음수 요청 방어 (컨트롤러와 무관하게 서비스가 보장)
-        List<Long> followingIds = followService.getFollowingUserIds(loginUserId);
 
         int fetch = size + 1; // has_next 판단용으로 1개 더 가져온다
-        List<FeedItemResponse> rows = followingIds.isEmpty()
-                ? postMapper.selectPublicFeed(cursor, fetch, loginUserId, type)
-                : postMapper.selectFeedByFollowing(followingIds, cursor, fetch, type);
+        List<FeedItemResponse> rows = postMapper.selectPublicFeed(cursor, fetch, loginUserId, type);
 
         boolean hasNext = rows.size() > size;
         List<FeedItemResponse> feeds = hasNext ? new ArrayList<>(rows.subList(0, size)) : rows;

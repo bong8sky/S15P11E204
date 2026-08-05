@@ -114,28 +114,11 @@
         u.profile_image_url  AS author_profile_image_url
     </sql>
 
-    <!-- 팔로우한 유저들의 공개 게시물 최신순(post_id DESC) 커서 조회 -->
-    <select id="selectFeedByFollowing" resultMap="feedItemMap">
-        SELECT
-        <include refid="feedColumns"/>
-        FROM posts p
-        JOIN users u ON u.user_id = p.user_id
-        WHERE p.is_public = TRUE
-          AND p.user_id IN
-          <foreach collection="followingIds" item="id" open="(" separator="," close=")">
-              #{id}
-          </foreach>
-          <if test="postType != null">
-              AND p.post_type = #{postType}
-          </if>
-          <if test="cursor != null">
-              AND p.post_id &lt; #{cursor}
-          </if>
-        ORDER BY p.post_id DESC
-        LIMIT #{limit}
-    </select>
-
-    <!-- 폴백: 전체 공개 게시물 최신순 커서 조회 (본인 글 제외 — 팔로잉 피드와 동작 일치) -->
+    <!--
+      메인 피드: 전체 공개 게시물 최신순(post_id DESC) 커서 조회 (본인 글 제외).
+      팔로우 유저 글도 최신순으로 자연히 포함된다.
+      (예전 selectFeedByFollowing(팔로잉만) 방식은 글 적은 유저 팔로우 시 피드 붕괴로 폐기.)
+    -->
     <select id="selectPublicFeed" resultMap="feedItemMap">
         SELECT
         <include refid="feedColumns"/>
