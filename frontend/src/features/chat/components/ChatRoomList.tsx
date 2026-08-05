@@ -58,7 +58,7 @@ export default function ChatRoomList() {
     <div className="flex h-full flex-col">
       <div className="border-line flex flex-col gap-3 border-b p-4">
         <div className="flex items-center gap-2">
-          <h1 className="text-ink text-[17px] font-bold tracking-tight">최근 대화</h1>
+          <h1 className="text-ink text-[17px] font-bold tracking-[-0.01em]">최근 대화</h1>
           {rooms.length > 0 && (
             <span className="text-ink-subtle font-mono text-[11px] tabular-nums">
               {rooms.length}개

@@ -123,7 +123,9 @@ export default function SearchBar() {
           placeholder="프로젝트, 개발자, 기술 스택 검색..."
           aria-label="검색"
           // 브라우저 기본 지우기(X)는 숨긴다 — 우리 드롭다운 UX와 겹쳐 혼란스럽다.
-          className="border-line-strong bg-surface/75 text-ink placeholder:text-ink-subtle focus:border-brand h-11 w-full rounded-[10px] border pr-3 pl-9 text-[13.5px] outline-none md:h-[38px] md:pr-[70px] [&::-webkit-search-cancel-button]:hidden"
+          // placeholder 색은 시안이 브라우저 기본값(darkgray #a9a9a9)을 그대로 쓴다 —
+          // Tailwind preflight가 currentColor 50%로 덮으므로 명시해야 시안과 같아진다.
+          className="border-line-strong bg-surface/[.76] text-ink placeholder:text-[#a9a9a9] focus:border-brand h-11 w-full rounded-[10px] border pr-3 pl-9 text-[13.5px] outline-none md:h-[38px] md:pr-[70px] [&::-webkit-search-cancel-button]:hidden"
         />
         <kbd className="border-line text-ink/[.48] bg-surface/70 pointer-events-none absolute top-1/2 right-[7px] hidden -translate-y-1/2 rounded-md border px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums md:block">
           {IS_MAC ? '⌘ K' : 'Ctrl K'}

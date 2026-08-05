@@ -12,7 +12,7 @@ export default function LoginPage() {
           </div>
           <div className="border-line order-1 flex min-h-0 flex-col justify-center overflow-hidden px-6 pt-12 pb-9 md:order-2 md:border-l md:px-14 md:py-10">
             <div className="mx-auto w-full max-w-[392px]">
-              <h2 className="text-ink mb-2 text-[27px] font-bold tracking-tight break-keep lg:text-[31px]">
+              <h2 className="text-ink mb-2 text-[27px] font-bold tracking-[-0.02em] break-keep lg:text-[31px]">
                 hello, world에 로그인
               </h2>
               <p className="text-ink-muted mb-7 text-[14.5px] break-keep">
