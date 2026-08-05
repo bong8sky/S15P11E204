@@ -76,21 +76,17 @@ export interface SubmitPostInput {
  * 게시물 제출 — 파일 업로드부터 생성까지 한 뮤테이션.
  * 게시 확정 시에만 업로드한다 (시퀀스의 Orphan File 방지 흐름). 업로드 성공분은
  * onUploaded로 즉시 기록되므로, createPost가 실패해도 재시도에서 재업로드하지 않는다.
+ *
+ * 작성 직후 "본인 글 잠시 노출" (2026-08-05 팀 결정 — 백엔드 무변경, 프론트 낙관 처리):
+ * 서버 피드(GET /api/posts)는 본인 글을 제외하므로, 피드를 invalidate하면 방금 쓴 글이
+ * 화면에서 곧바로 사라진다. 대신 방금 만든 글을 피드 캐시 첫 페이지 맨 앞에 끼워
+ * 넣고 **피드는 일부러 invalidate하지 않는다** — 다음 자연 refetch(새로고침·재방문) 때
+ * 서버 응답으로 교체되며 조용히 사라지는 것이 의도된 동작이다.
  */
 export function useSubmitPost() {
   const queryClient = useQueryClient()
   const myUserId = useAuthStore((s) => s.userId)
   return useMutation({
-    // 게시 성공 시 피드 목록을 무효화해 새 글이 최상단에 보이게 한다.
-    // 프로필 하단 게시글 그리드(['users', myUserId, 'posts'])도 같이 무효화한다 —
-    // 예전엔 피드만 무효화해서, 글을 쓰고 내 프로필로 가면 staleTime(30초) 안에는
-    // 옛 캐시가 그대로 보여 "게시물이 프로필에 안 올라간다"로 보이는 버그가 있었다.
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['posts', 'feed'] })
-      if (myUserId !== null) {
-        void queryClient.invalidateQueries({ queryKey: ['users', myUserId, 'posts'] })
-      }
-    },
     mutationFn: async ({ base, thumbnail, images, onUploaded }: SubmitPostInput) => {
       const uploadOnce = async (target: UploadTarget) => {
         if (target.uploadedUrl) return target.uploadedUrl
@@ -102,7 +98,58 @@ export function useSubmitPost() {
       if (thumbnail) request.thumbnail_url = await uploadOnce(thumbnail)
       // Promise.all은 결과 순서를 보존한다 — 배열 순서 = display_order.
       if (images) request.image_urls = await Promise.all(images.map((i) => uploadOnce(i)))
-      return createPost(request)
+      const created = await createPost(request)
+      // 낙관적 피드 항목을 onSuccess에서 조립할 수 있게, 실제 전송한 request를 함께 돌려준다.
+      // (variables의 UploadTarget은 업로드 URL 반영을 보장하지 않는다 — 폼 상태 콜백 몫이라.)
+      return { created, request }
+    },
+    onSuccess: ({ created, request }) => {
+      // 작성자 표시는 내 프로필 캐시에서 빌린다 (useCreateComment의 낙관 댓글과 같은 방식).
+      const myProfile =
+        myUserId !== null
+          ? queryClient.getQueryData<{
+              nickname: string | null
+              profile_image_url: string | null
+            }>(['users', myUserId])
+          : undefined
+      const optimistic: FeedItem = {
+        post_id: created.post_id,
+        post_type: request.post_type,
+        author: {
+          user_id: myUserId ?? -1,
+          nickname: myProfile?.nickname ?? null,
+          profile_image_url: myProfile?.profile_image_url ?? null,
+        },
+        content: request.content,
+        // 피드 대표컷 규칙(서버 COALESCE)과 동일 — 썸네일 없으면 카드뉴스 첫 이미지.
+        thumbnail_url: request.thumbnail_url ?? request.image_urls?.[0] ?? null,
+        tech_stacks: request.tech_stacks ?? [],
+        like_count: 0,
+        comment_count: 0,
+        is_liked: false,
+        created_at: new Date().toISOString(),
+      }
+      // 전체 탭 + 해당 유형 탭의 캐시 첫 페이지 맨 앞에 끼운다 (없는 캐시는 건드리지 않음).
+      for (const key of [
+        ['posts', 'feed', 'ALL'],
+        ['posts', 'feed', request.post_type],
+      ]) {
+        queryClient.setQueryData<InfiniteData<FeedResponse>>(
+          key,
+          (old) =>
+            old && {
+              ...old,
+              pages: old.pages.map((page, index) =>
+                index === 0 ? { ...page, feeds: [optimistic, ...page.feeds] } : page,
+              ),
+            },
+        )
+      }
+      // 프로필 그리드는 서버가 본인 글을 포함하므로 기존대로 무효화가 정답이다 —
+      // 글을 쓰고 내 프로필로 가면 새 글이 실려 온다.
+      if (myUserId !== null) {
+        void queryClient.invalidateQueries({ queryKey: ['users', myUserId, 'posts'] })
+      }
     },
   })
 }
