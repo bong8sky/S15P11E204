@@ -111,7 +111,7 @@ function LoginForm() {
       )}
 
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="email" className="text-ink-muted text-[12.5px] font-medium tracking-wide">
+        <label htmlFor="email" className="text-ink-muted text-[12.5px] font-medium tracking-[0.04em]">
           이메일 주소
         </label>
         <div className="relative">
@@ -134,7 +134,7 @@ function LoginForm() {
       <div className="flex flex-col gap-1.5">
         <label
           htmlFor="password"
-          className="text-ink-muted text-[12.5px] font-medium tracking-wide"
+          className="text-ink-muted text-[12.5px] font-medium tracking-[0.04em]"
         >
           비밀번호
         </label>
@@ -172,7 +172,7 @@ function LoginForm() {
       <button
         type="submit"
         disabled={!canSubmit || isPending}
-        className="bg-brand hover:bg-brand-hover min-h-12 rounded-lg px-3 text-[15px] font-semibold tracking-wide text-white transition-colors disabled:opacity-50"
+        className="bg-brand hover:bg-brand-hover min-h-12 rounded-lg px-3 text-[15px] font-semibold tracking-[0.02em] text-white transition-colors disabled:opacity-50"
       >
         {isPending ? '로그인 중...' : '로그인'}
       </button>

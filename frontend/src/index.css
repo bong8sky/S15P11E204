@@ -8,9 +8,10 @@
  * 다크 모드 값은 시안에 있으나 테마 전환 체계와 함께 별도 작업으로 도입한다.
  */
 @theme {
+  /* 시안 tokens.css의 --font-body / --font-mono 스택 그대로 (웹폰트는 index.html에서 로드) */
   --font-sans:
-    'Pretendard', -apple-system, 'Segoe UI', 'Apple SD Gothic Neo',
-    'Malgun Gothic', system-ui, sans-serif;
+    'Pretendard Variable', Pretendard, 'Noto Sans KR', -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'SF Mono', Consolas, monospace;
 
   /* 브랜드 (시안 액센트 오렌지) */
   --color-brand: #ea700f;
@@ -46,6 +47,9 @@
     background-color: var(--color-surface-muted);
     color: var(--color-ink);
     font-family: var(--font-sans);
+    /* 시안 base.css의 본문 기준값 — 크기를 명시하지 않은 텍스트가 시안과 같은 15px로 나온다 */
+    font-size: 15px;
+    line-height: 1.55;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }

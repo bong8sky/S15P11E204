@@ -78,7 +78,7 @@ export default function NewChatModal({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal onClose={onClose} label="새 대화 시작" className="flex max-w-md flex-col">
-      <h2 className="text-ink mb-1 text-lg font-bold tracking-tight">새 대화 시작</h2>
+      <h2 className="text-ink mb-1 text-lg font-bold tracking-[-0.02em]">새 대화 시작</h2>
       <p className="text-ink-muted mb-4 text-xs leading-relaxed">
         팔로잉 중인 사람만 선택할 수 있어요. 1명을 선택하면 1:1 대화가, 2명 이상 선택하면 그룹
         채팅이 시작돼요.

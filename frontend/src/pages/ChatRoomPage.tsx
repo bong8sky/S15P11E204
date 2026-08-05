@@ -200,7 +200,7 @@ export default function ChatRoomPage() {
           />
         )}
         <div className="min-w-0">
-          <p className="text-ink truncate text-[15px] font-semibold tracking-tight">
+          <p className="text-ink truncate text-[15px] font-semibold tracking-[-0.01em]">
             {room ? roomDisplayName(room) : `채팅방 #${roomId}`}
           </p>
           {room?.room_type === 'GROUP' && (
@@ -255,7 +255,7 @@ export default function ChatRoomPage() {
                   {showDayDivider && (
                     <div className="my-2 flex items-center gap-3">
                       <div className="bg-line h-px flex-1" />
-                      <span className="text-ink-subtle text-[11.5px] font-semibold tracking-wide">
+                      <span className="text-ink-subtle text-[11.5px] font-semibold tracking-[0.04em]">
                         {dayLabel}
                       </span>
                       <div className="bg-line h-px flex-1" />
