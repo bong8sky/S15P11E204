@@ -1,5 +1,6 @@
 package com.helloworld.domain.search.service;
 
+import com.helloworld.domain.search.dto.response.PostSearchResponse;
 import com.helloworld.domain.search.dto.response.RecentSearchResponse;
 import com.helloworld.domain.search.dto.response.SearchAllResponse;
 import com.helloworld.domain.search.mapper.SearchMapper;
@@ -195,6 +196,24 @@ class SearchServiceTest {
 
         assertThat(res).isInstanceOf(CursorResponse.class);
         verify(searchMapper).searchPostsByTechStack("spring", null, 3); // size 2 → limit 3
+    }
+
+    @Test
+    @DisplayName("검색: TECH_STACK 결과의 matched_stacks(매칭 태그명)를 그대로 실어 반환한다")
+    void searchTechStackCarriesMatchedStacks() {
+        PostSearchResponse row = new PostSearchResponse();
+        row.setPostId(42L);
+        row.setMatchedStacks(List.of("React", "React Native"));
+        given(searchMapper.searchPostsByTechStack("react", null, 3)).willReturn(List.of(row));
+
+        Object res = searchService.search(ME, "react", "TECH_STACK", null, 2);
+
+        assertThat(res).isInstanceOf(CursorResponse.class);
+        @SuppressWarnings("unchecked")
+        CursorResponse<PostSearchResponse> cursor = (CursorResponse<PostSearchResponse>) res;
+        assertThat(cursor.getItems()).hasSize(1);
+        assertThat(cursor.getItems().get(0).getMatchedStacks())
+                .containsExactly("React", "React Native");
     }
 
     @Test
