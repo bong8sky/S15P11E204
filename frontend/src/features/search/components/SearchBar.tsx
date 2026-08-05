@@ -13,6 +13,9 @@ import RecentSearchList from './RecentSearchList'
  * "실행된 검색"의 단일 소스가 URL이므로 어디서 검색하든 같은 경로를 탄다.
  * 최근 검색어는 검색창 아래 오버레이로 뜬다 (2026-08-02 UX 변경, 네이버식).
  */
+// navigator.platform은 deprecated(MDN) — UA 문자열로 Mac 계열만 판별한다 (단축키 표기용, 리뷰 반영).
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.userAgent)
+
 export default function SearchBar() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -30,12 +33,23 @@ export default function SearchBar() {
   }, [urlKeyword])
 
   // 시안 헤더의 ⌘K/Ctrl K — 어디서든 검색창으로 포커스.
+  // 전역 가로채기라 두 경우엔 양보한다 (리뷰 반영 — 다른 단축키·입력과의 충돌 방지):
+  //  1) 모달이 떠 있을 때 — 검색바가 백드롭 뒤라 포커스를 뺏으면 포커스 트랩이 깨진다.
+  //  2) 다른 입력 필드에 타이핑 중일 때(채팅 입력 등) — 작성 흐름을 끊지 않는다.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault()
-        inputRef.current?.focus()
-      }
+      if (e.key.toLowerCase() !== 'k' || !(e.metaKey || e.ctrlKey)) return
+      if (document.querySelector('[role="dialog"]')) return
+      const active = document.activeElement
+      const isTypingElsewhere =
+        active instanceof HTMLElement &&
+        active !== inputRef.current &&
+        (active.tagName === 'INPUT' ||
+          active.tagName === 'TEXTAREA' ||
+          active.isContentEditable)
+      if (isTypingElsewhere) return
+      e.preventDefault()
+      inputRef.current?.focus()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -112,7 +126,7 @@ export default function SearchBar() {
           className="border-line-strong bg-surface/75 text-ink placeholder:text-ink-subtle focus:border-brand h-11 w-full rounded-[10px] border pr-3 pl-9 text-[13.5px] outline-none md:h-[38px] md:pr-[70px] [&::-webkit-search-cancel-button]:hidden"
         />
         <kbd className="border-line text-ink/[.48] bg-surface/70 pointer-events-none absolute top-1/2 right-[7px] hidden -translate-y-1/2 rounded-md border px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums md:block">
-          {/Mac/.test(navigator.platform || '') ? '⌘ K' : 'Ctrl K'}
+          {IS_MAC ? '⌘ K' : 'Ctrl K'}
         </kbd>
       </form>
 
