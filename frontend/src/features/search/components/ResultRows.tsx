@@ -64,7 +64,7 @@ export function PostRow({
       <Thumbnail url={post.thumbnail_url} />
       <span className="min-w-0 flex-1">
         <span className="text-ink line-clamp-2 text-sm leading-snug">
-          {toExcerpt(post.content) || '본문 미리보기가 없는 글입니다.'}
+          {toExcerpt(post.content_preview) || '본문 미리보기가 없는 글입니다.'}
         </span>
         <span className="text-ink-subtle mt-0.5 block text-xs">
           {post.author.nickname}
@@ -86,7 +86,7 @@ export function StackRow({
       <Thumbnail url={item.thumbnail_url} />
       <span className="min-w-0 flex-1">
         <span className="text-ink line-clamp-1 text-sm leading-snug">
-          {toExcerpt(item.content) || '본문 미리보기가 없는 글입니다.'}
+          {toExcerpt(item.content_preview) || '본문 미리보기가 없는 글입니다.'}
         </span>
         <span className="mt-1 flex flex-wrap gap-1">
           {item.matched_stacks.map((stack) => (

@@ -884,7 +884,7 @@ function searchPostsMock(keyword: string) {
     .sort((a, b) => b.post_id - a.post_id)
     .map((post) => ({
       post_id: post.post_id,
-      content: post.content,
+      content_preview: post.content,
       thumbnail_url: post.thumbnail_url ?? post.image_urls[0] ?? null,
       author: { user_id: post.author.user_id, nickname: post.author.nickname },
     }))
@@ -902,7 +902,7 @@ function searchStacksMock(keyword: string) {
     .sort((a, b) => b.post.post_id - a.post.post_id)
     .map(({ post, matched }) => ({
       post_id: post.post_id,
-      content: post.content,
+      content_preview: post.content,
       thumbnail_url: post.thumbnail_url ?? post.image_urls[0] ?? null,
       matched_stacks: matched,
     }))

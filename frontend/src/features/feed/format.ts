@@ -5,6 +5,7 @@
  * 원 소속(feed)에 둔 채 search가 import한다 — 세 번째 사용처가 생기면 팀과 위치를 합의한다.
  */
 export function toExcerpt(markdown: string): string {
+  if (!markdown) return ''
   return markdown
     .replace(/```[\s\S]*?```/g, ' ') // 코드 블록
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ') // 이미지
