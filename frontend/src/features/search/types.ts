@@ -1,27 +1,17 @@
 /**
- * 검색 API 타입 — 노션 명세(검색 실행/최근 검색/기록 저장·삭제)를 백엔드 실제 규약으로
- * 변환한 임시 계약 (백엔드 domain/search 미구현 — src/mocks/handlers.ts 목 기준).
+ * 검색 API 타입 — 실제 be-search 브랜치 백엔드 응답(2026-08-05 실측)으로 다시 맞춘 계약.
  *
- * 노션 명세와 의도적으로 다르게 정의한 지점:
- * - 래퍼·네이밍: `{success:true}` + camelCase → ApiResponse(status/message/data) + snake_case.
- *   CLAUDE.md 규칙 3 + "ERD↔API 교차 검증 보고서" 이슈 D(네이밍 컨벤션 위반) 기준.
- * - users item의 `profileId`(String) → `user_id`(number) + `nickname` — 시스템에 문자열
- *   프로필 ID 개념이 없다 (교차 검증 보고서: 검색 대상은 nickname).
- * - posts item의 `title` → `content` — POSTS 테이블에 title 컬럼이 없어 본문 발췌로 대체.
- * 백엔드가 실제로 구현할 때 팀과 합의해 이 파일·api.ts·목 핸들러를 함께 고친다.
+ * 이전엔 백엔드 domain/search가 미구현이라 노션 명세를 추측으로 옮긴 임시 계약(results
+ * 래퍼 + has_more 그룹)이었는데, 실제 응답은 그보다 훨씬 평평하다 — 래퍼가 없고
+ * has_more/next_cursor 같은 페이지네이션 메타도 일부 없다. 급하게 화면이 깨지지 않게
+ * 지금 응답에 맞춘 "임시" 정합화라, be-search가 더 발전하면(특히 ALL 탭의 상위 3건
+ * 커트라인·더보기 여부를 서버가 내려주기 시작하면) 다시 정리해야 한다.
  */
 
 export type SearchType = 'ALL' | 'POST' | 'USER' | 'TECH_STACK'
 
 /** ALL을 뺀 카테고리 탭 — 커서 페이징 대상. */
 export type SearchTabType = Exclude<SearchType, 'ALL'>
-
-/** 탭 타입 → 응답 results의 그룹 키. 훅·컴포넌트가 같은 매핑을 쓰도록 한곳에 둔다. */
-export const GROUP_KEY_BY_TYPE = {
-  USER: 'users',
-  POST: 'posts',
-  TECH_STACK: 'stacks',
-} as const satisfies Record<SearchTabType, string>
 
 export interface SearchUserItem {
   user_id: number
@@ -48,50 +38,32 @@ export interface SearchStackItem {
   matched_stacks: string[]
 }
 
-/** type=ALL 응답의 그룹 — 카테고리별 상위 3건 + '더보기' 노출 여부. */
-export interface SearchGroup<TItem> {
-  items: TItem[]
-  has_more: boolean
-}
-
-/** 특정 탭 응답의 커서 페이지. 명세상 cursor는 서버가 만든 불투명 문자열이다. */
-export interface SearchCursorPage<TItem> {
-  items: TItem[]
-  next_cursor: string | null
-  has_next: boolean
-}
-
+/**
+ * type=ALL 응답 — 래퍼·has_more 없이 카테고리별 전체 배열이 그대로 온다.
+ * "상위 3건 + 더보기"는 이제 서버가 안 잘라준다는 뜻이라, 프론트가 3건으로 잘라
+ * 보여주고 배열 길이가 3을 넘으면 더보기를 노출한다(SearchResultsAll.tsx 참고) —
+ * 서버가 실제로 몇 건까지 돌려주는지 모르니 정확한 "더 있음" 판정은 아니다.
+ */
 export interface SearchAllResponse {
-  keyword: string
-  type: 'ALL'
-  results: {
-    users: SearchGroup<SearchUserItem>
-    posts: SearchGroup<SearchPostItem>
-    stacks: SearchGroup<SearchStackItem>
-  }
+  users: SearchUserItem[]
+  posts: SearchPostItem[]
+  tech_stack_posts: SearchStackItem[]
 }
 
-/** 특정 탭 응답 — 요청한 카테고리의 그룹 하나만 담긴다 (GROUP_KEY_BY_TYPE로 꺼낸다). */
-export interface SearchTabResponse {
-  keyword: string
-  type: SearchTabType
-  results: {
-    users?: SearchCursorPage<SearchUserItem>
-    posts?: SearchCursorPage<SearchPostItem>
-    stacks?: SearchCursorPage<SearchStackItem>
-  }
+/** 카테고리 탭 응답 — 요청한 type 하나에 대한 커서 페이지. next_cursor는 더 없으면
+ * 필드 자체가 응답에서 빠진다(non_null 생략) — optional로 다룬다. */
+export interface SearchTabResponse<TItem> {
+  items: TItem[]
+  has_next: boolean
+  next_cursor?: string
 }
 
 export interface RecentSearch {
-  history_id: number
+  search_id: number
   keyword: string
   /** 검색 당시 카테고리 — 다시 누르면 그 탭으로 복원한다. */
-  type: SearchType
+  search_type: SearchType
   searched_at: string
-}
-
-export interface RecentSearchesResponse {
-  recent: RecentSearch[]
 }
 
 /** 결과 클릭 시 검색어를 기록 최상단으로 갱신하는 신호 (명세: 검색 기록 저장/갱신). */

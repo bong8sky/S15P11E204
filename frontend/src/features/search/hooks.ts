@@ -12,7 +12,6 @@ import {
   searchAll,
   searchByType,
 } from './api'
-import { GROUP_KEY_BY_TYPE } from './types'
 import type { SearchTabType } from './types'
 
 /**
@@ -29,16 +28,16 @@ export function useSearchAll(keyword: string) {
   })
 }
 
-/** 카테고리 탭 검색 — 커서 무한 스크롤. */
-export function useSearchTab(keyword: string, type: SearchTabType) {
+/**
+ * 카테고리 탭 검색 — 커서 무한 스크롤.
+ * TItem은 호출하는 쪽(SearchResultsTab)이 지금 보고 있는 탭에 맞는 아이템 타입을 넘긴다.
+ */
+export function useSearchTab<TItem>(keyword: string, type: SearchTabType) {
   return useInfiniteQuery({
     queryKey: ['search', type, keyword],
-    queryFn: ({ pageParam }) => searchByType(keyword, type, pageParam),
+    queryFn: ({ pageParam }) => searchByType<TItem>(keyword, type, pageParam),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => {
-      const group = lastPage.results[GROUP_KEY_BY_TYPE[type]]
-      return group?.has_next ? (group.next_cursor ?? undefined) : undefined
-    },
+    getNextPageParam: (lastPage) => (lastPage.has_next ? lastPage.next_cursor : undefined),
     enabled: keyword.length >= 2,
   })
 }

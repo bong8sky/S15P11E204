@@ -48,7 +48,7 @@ export default function RecentSearchList({
       </div>
       <ul className="mt-1">
         {recent.map((item) => (
-          <li key={item.history_id} className="flex items-center">
+          <li key={item.search_id} className="flex items-center">
             <button
               type="button"
               onClick={() => onSelect(item)}
@@ -59,7 +59,7 @@ export default function RecentSearchList({
             <button
               type="button"
               aria-label={`'${item.keyword}' 검색 기록 삭제`}
-              onClick={() => remove(item.history_id)}
+              onClick={() => remove(item.search_id)}
               disabled={isRemoving}
               className="text-ink-subtle hover:text-ink px-3 py-2 text-sm transition-colors disabled:opacity-50"
             >
