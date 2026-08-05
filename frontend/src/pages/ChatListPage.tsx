@@ -7,11 +7,11 @@ import ChatRoomList from '@/features/chat/components/ChatRoomList'
  */
 export default function ChatListPage() {
   return (
-    <div className="flex h-svh">
-      <aside className="border-line w-80 shrink-0 border-r">
+    <div className="bg-surface flex h-svh">
+      <aside className="border-line bg-surface w-72 shrink-0 border-r md:w-80">
         <ChatRoomList />
       </aside>
-      <main className="min-w-0 flex-1">
+      <main className="bg-surface min-w-0 flex-1">
         <Outlet />
       </main>
     </div>

@@ -8,11 +8,35 @@ import {
   useDeleteChatMessage,
 } from '@/features/chat/hooks'
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
-import { formatRelativeTime, roomDisplayName } from '@/features/chat/format'
+import { formatDayLabel, formatTimeLabel, roomDisplayName } from '@/features/chat/format'
 import { useStompConnectionStatus } from '@/socket/stompClient'
 import Modal from '@/components/Modal'
+import UserAvatar from '@/components/UserAvatar'
 
 const MAX_MESSAGE_LENGTH = 1000
+
+const ICON_PROPS = {
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeLinecap: 'round' as const,
+  strokeLinejoin: 'round' as const,
+}
+
+function GroupAvatar() {
+  return (
+    <span
+      aria-hidden
+      className="border-line bg-surface-muted text-ink-muted flex h-10 w-10 shrink-0 items-center justify-center rounded-full border"
+    >
+      <svg width="18" height="18" viewBox="0 0 24 24" strokeWidth="1.7" {...ICON_PROPS}>
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+      </svg>
+    </span>
+  )
+}
 
 /**
  * 채팅방 — 메시지 조회·전송·삭제·방 topic 실시간 구독까지 구현.
@@ -158,12 +182,33 @@ export default function ChatRoomPage() {
     setDraft('')
   }
 
+  // 메시지 목록에 날짜 구분선을 끼워 넣는다 — sent_at에서 파생만 할 뿐 API 호출은 없다.
+  let dayCursor = ''
+
   return (
-    <div className="flex h-full flex-col">
-      <div className="border-line flex items-center gap-3 border-b p-4">
-        <p className="text-ink font-semibold">
-          {room ? roomDisplayName(room) : `채팅방 #${roomId}`}
-        </p>
+    <div className="bg-surface flex h-full flex-col">
+      <div className="border-line flex items-center gap-3 border-b px-4 py-3">
+        {room?.room_type === 'GROUP' ? (
+          <GroupAvatar />
+        ) : (
+          <UserAvatar
+            user={{
+              nickname: room?.counterparts[0]?.nickname,
+              profile_image_url: room?.counterparts[0]?.profile_image_url,
+            }}
+            className="h-10 w-10"
+          />
+        )}
+        <div className="min-w-0">
+          <p className="text-ink truncate text-[15px] font-semibold tracking-tight">
+            {room ? roomDisplayName(room) : `채팅방 #${roomId}`}
+          </p>
+          {room?.room_type === 'GROUP' && (
+            <p className="text-ink-subtle font-mono text-[11px]">
+              참여자 {room.counterparts.length + 1}명
+            </p>
+          )}
+        </div>
       </div>
 
       <div className="relative flex-1 overflow-hidden">
@@ -171,7 +216,7 @@ export default function ChatRoomPage() {
           <button
             type="button"
             onClick={scrollToUnreadDivider}
-            className="bg-danger absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-full px-3 py-1 text-xs font-semibold text-white shadow-md hover:opacity-90"
+            className="bg-brand hover:bg-brand-hover absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-full px-3 py-1 text-xs font-semibold text-white shadow-md transition-colors"
           >
             새 메시지 보기 ↓
           </button>
@@ -201,8 +246,21 @@ export default function ChatRoomPage() {
                     (id) => id !== message.sender_id && (readPositions.get(id) ?? 0) < message.message_id,
                   ).length
                 : 0
+              const dayLabel = formatDayLabel(message.sent_at)
+              const showDayDivider = dayLabel !== dayCursor
+              if (showDayDivider) dayCursor = dayLabel
+
               return (
                 <Fragment key={message.message_id}>
+                  {showDayDivider && (
+                    <div className="my-2 flex items-center gap-3">
+                      <div className="bg-line h-px flex-1" />
+                      <span className="text-ink-subtle text-[11.5px] font-semibold tracking-wide">
+                        {dayLabel}
+                      </span>
+                      <div className="bg-line h-px flex-1" />
+                    </div>
+                  )}
                   {message.message_id === firstUnreadMessageId && (
                     <div ref={dividerRef} className="my-2 flex items-center gap-2">
                       <div className="bg-line h-px flex-1" />
@@ -219,8 +277,8 @@ export default function ChatRoomPage() {
                     <div
                       className={
                         isMine
-                          ? 'bg-brand max-w-[70%] rounded-2xl px-3 py-2 text-sm text-white'
-                          : 'bg-surface-muted text-ink max-w-[70%] rounded-2xl px-3 py-2 text-sm'
+                          ? 'bg-[color-mix(in_srgb,var(--color-brand)_14%,var(--color-surface))] border-[color-mix(in_srgb,var(--color-brand)_48%,transparent)] text-ink max-w-[70%] rounded-2xl rounded-br-md border px-3 py-2 text-sm'
+                          : 'bg-surface border-line text-ink max-w-[70%] rounded-2xl rounded-bl-md border px-3 py-2 text-sm shadow-sm'
                       }
                     >
                       {/* 그룹방에서만 — 1:1은 헤더에 상대가 이미 나와 있어 매 말풍선에 붙이면 중복. */}
@@ -233,14 +291,14 @@ export default function ChatRoomPage() {
                         {message.content}
                       </p>
                       <div className="mt-1 flex items-center gap-2">
-                        <p className={isMine ? 'text-[10px] text-white/70' : 'text-ink-subtle text-[10px]'}>
-                          {formatRelativeTime(message.sent_at)}
+                        <p className="text-ink-subtle font-mono text-[10.5px] tabular-nums">
+                          {formatTimeLabel(message.sent_at)}
                         </p>
                         {isMine && !message.is_deleted && (
                           <button
                             type="button"
                             onClick={() => handleDeleteMessage(message.message_id)}
-                            className="text-[10px] text-white/70 hover:underline"
+                            className="text-ink-subtle text-[10px] hover:underline"
                           >
                             삭제
                           </button>
@@ -258,7 +316,7 @@ export default function ChatRoomPage() {
             {/* 에코로 아직 확정 안 된(또는 실패한) 내 메시지 — 항상 맨 뒤(최신)에 그린다. */}
             {pendingMessages.map((pending) => (
               <div key={pending.client_message_id} className="flex flex-col items-end gap-1">
-                <div className="bg-brand max-w-[70%] rounded-2xl px-3 py-2 text-sm text-white opacity-50">
+                <div className="bg-[color-mix(in_srgb,var(--color-brand)_14%,var(--color-surface))] border-[color-mix(in_srgb,var(--color-brand)_48%,transparent)] text-ink max-w-[70%] rounded-2xl rounded-br-md border px-3 py-2 text-sm opacity-60">
                   <p>{pending.content}</p>
                 </div>
                 {pending.status === 'pending' && (
@@ -301,24 +359,29 @@ export default function ChatRoomPage() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="border-line flex items-end gap-2 border-t p-3">
+      <form onSubmit={handleSubmit} className="border-line bg-surface flex items-center gap-2 border-t px-4 py-3">
         <input
           type="text"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           maxLength={MAX_MESSAGE_LENGTH}
+          aria-label="메시지 입력"
           placeholder={
             socketStatus === 'connected' ? '메시지를 입력하세요' : '연결되면 메시지를 보낼 수 있어요'
           }
           disabled={socketStatus !== 'connected'}
-          className="border-line flex-1 rounded-lg border px-3 py-2 text-sm disabled:opacity-50"
+          className="border-line bg-surface text-ink flex-1 rounded-lg border px-3 py-2.5 text-sm disabled:opacity-50"
         />
         <button
           type="submit"
           disabled={!canSend}
-          className="bg-brand hover:bg-brand-hover rounded-lg px-4 py-2 text-sm font-semibold whitespace-nowrap text-white transition-colors disabled:opacity-50"
+          aria-label="전송"
+          className="bg-brand hover:bg-brand-hover flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-white transition-colors disabled:opacity-50"
         >
-          전송
+          <svg width="17" height="17" viewBox="0 0 24 24" strokeWidth="1.85" {...ICON_PROPS}>
+            <path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" />
+            <path d="m21.854 2.147-10.94 10.939" />
+          </svg>
         </button>
       </form>
 
