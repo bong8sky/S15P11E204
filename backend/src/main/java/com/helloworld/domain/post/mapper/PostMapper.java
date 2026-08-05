@@ -41,7 +41,8 @@ public interface PostMapper {
 
     /**
      * 메인 피드: 팔로우한 유저들의 공개 게시물을 post_id 내림차순(최신순) 커서로 조회.
-     * like_count/is_liked/image_urls는 여기서 채우지 않는다(Service가 Redis·post_medias로 보완).
+     * thumbnail_url은 이 SQL이 직접 내려주고(CARD_NEWS 등 null이면 첫 이미지 폴백),
+     * tech_stacks/like_count/is_liked는 여기서 채우지 않는다(Service가 post_tags·Redis로 보완).
      *
      * @param followingIds 팔로우한 user_id 목록 (비어 있으면 호출하지 않는다)
      * @param cursor       직전 페이지 마지막 post_id (첫 페이지는 null)
@@ -69,8 +70,16 @@ public interface PostMapper {
      */
     PostDetailResponse selectPostDetail(@Param("postId") Long postId);
 
-    /** 게시물의 기술 스택 태그명 목록(post_tags→tags). */
+    /** 게시물의 기술 스택 태그명 목록(post_tags→tags). 상세 조회 단건용. */
     List<String> selectPostTechStacks(@Param("postId") Long postId);
+
+    /**
+     * 여러 게시물의 기술 스택 태그를 배치 조회(post_tags→tags). 피드 목록용(N+1 방지).
+     * (post_id, tag_name) 행을 post_id·post_tag_id 순으로 내려주면 Service가 post별로 그룹핑한다.
+     *
+     * @param postIds 대상 post_id 목록 (비어 있으면 호출하지 않는다)
+     */
+    List<PostTagRow> selectPostTechStacksByPostIds(@Param("postIds") List<Long> postIds);
 
     /** 조회수 1 증가. */
     int increaseViewCount(@Param("postId") Long postId);

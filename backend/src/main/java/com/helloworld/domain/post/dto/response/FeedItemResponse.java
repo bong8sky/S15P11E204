@@ -12,8 +12,9 @@ import java.util.List;
  *
  * <p>매핑 출처가 셋이라 조회 후 Service가 조합한다:
  * <ul>
- *   <li>post_id/content/comment_count/created_at/author : posts+users 조인(MyBatis resultMap)</li>
- *   <li>image_urls : post_medias 배치 조회로 채움</li>
+ *   <li>post_id/post_type/content/comment_count/created_at/thumbnail_url/author : posts+users 조인(MyBatis resultMap).
+ *       thumbnail_url이 없으면(주로 CARD_NEWS) 첫 IMAGE 미디어로 COALESCE 폴백</li>
+ *   <li>tech_stacks : post_tags→tags 배치 조회로 채움</li>
  *   <li>like_count/is_liked : Redis 정본(post:like:*) 배치 조회로 채움</li>
  * </ul>
  *
@@ -25,9 +26,11 @@ import java.util.List;
 public class FeedItemResponse {
 
     private Long postId;
+    private String postType;          // PROJECT / CARD_NEWS
     private PostAuthorResponse author;
     private String content;
-    private List<String> imageUrls;
+    private String thumbnailUrl;      // posts.thumbnail_url (CARD_NEWS 등 null이면 첫 IMAGE 미디어로 폴백)
+    private List<String> techStacks;  // post_tags→tags 태그명 목록
     private Long likeCount;
     private Integer commentCount;
     private Boolean isLiked;

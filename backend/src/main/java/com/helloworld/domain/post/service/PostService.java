@@ -13,6 +13,7 @@ import com.helloworld.domain.post.dto.response.UserPostResponse;
 import com.helloworld.domain.post.entity.Post;
 import com.helloworld.domain.post.entity.PostMedia;
 import com.helloworld.domain.post.mapper.PostMapper;
+import com.helloworld.domain.post.mapper.PostTagRow;
 import com.helloworld.domain.user.service.UserService;
 import com.helloworld.global.common.CursorResponse;
 import com.helloworld.global.common.PageSize;
@@ -56,7 +57,8 @@ public class PostService {
      * 설계서 5장: 내가 팔로우한 유저들의 최신 공개 게시물을 모아 보여준다.
      * 팔로잉이 0명(신규 유저)이면 전체 공개 게시물 최신순으로 폴백한다.
      *
-     * like_count/is_liked는 Redis 정본에서, image_urls는 post_medias에서 조회 후 배치로 채운다.
+     * thumbnail_url은 조회 SQL이 직접(CARD_NEWS 등 null이면 첫 이미지 폴백),
+     * tech_stacks(post_tags)와 like_count/is_liked(Redis 정본)는 조회 후 배치로 채운다.
      *
      * @param loginUserId 로그인 사용자 id (인증 필수)
      * @param cursor      직전 페이지 마지막 post_id (첫 페이지는 null)
@@ -143,21 +145,24 @@ public class PostService {
         return CursorResponse.of(fetched, size, UserPostResponse::getPostId);
     }
 
-    /** 피드 항목에 이미지(post_medias)와 좋아요(Redis 정본)를 배치로 채운다. */
+    /**
+     * 피드 항목에 기술스택 태그(post_tags→tags)와 좋아요(Redis 정본)를 배치로 채운다.
+     * thumbnail_url은 조회 SQL이 직접 내려주므로 여기서 채우지 않는다.
+     */
     private void enrichFeed(List<FeedItemResponse> feeds, Long loginUserId) {
         if (feeds.isEmpty()) {
             return;
         }
         List<Long> postIds = feeds.stream().map(FeedItemResponse::getPostId).toList();
 
-        Map<Long, List<String>> imagesByPost = new HashMap<>();
-        for (PostMedia media : postMapper.selectPostImages(postIds)) {
-            imagesByPost.computeIfAbsent(media.getPostId(), k -> new ArrayList<>()).add(media.getMediaUrl());
+        Map<Long, List<String>> tagsByPost = new HashMap<>();
+        for (PostTagRow row : postMapper.selectPostTechStacksByPostIds(postIds)) {
+            tagsByPost.computeIfAbsent(row.getPostId(), k -> new ArrayList<>()).add(row.getTagName());
         }
         Map<Long, PostLikeStatus> likeStatuses = postLikeQueryService.getLikeStatuses(postIds, loginUserId);
 
         for (FeedItemResponse feed : feeds) {
-            feed.setImageUrls(imagesByPost.getOrDefault(feed.getPostId(), List.of()));
+            feed.setTechStacks(tagsByPost.getOrDefault(feed.getPostId(), List.of()));
             PostLikeStatus status = likeStatuses.get(feed.getPostId());
             feed.setLikeCount(status != null ? status.likeCount() : 0L);
             feed.setIsLiked(status != null && status.liked());

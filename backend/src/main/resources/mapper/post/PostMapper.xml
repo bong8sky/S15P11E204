@@ -78,7 +78,9 @@
     -->
     <resultMap id="feedItemMap" type="com.helloworld.domain.post.dto.response.FeedItemResponse">
         <id     property="postId"       column="post_id"/>
+        <result property="postType"     column="post_type"/>
         <result property="content"      column="content"/>
+        <result property="thumbnailUrl" column="thumbnail_url"/>
         <result property="commentCount" column="comment_count"/>
         <result property="createdAt"    column="created_at"/>
         <association property="author" javaType="com.helloworld.domain.post.dto.response.PostAuthorResponse">
@@ -88,10 +90,23 @@
         </association>
     </resultMap>
 
-    <!-- 공통 SELECT 컬럼 (피드 조회 2종 공유) -->
+    <!--
+      공통 SELECT 컬럼 (피드 조회 2종 공유).
+      thumbnail_url이 없으면(주로 CARD_NEWS) 첫 IMAGE 미디어를 대표컷으로 COALESCE 폴백한다
+      (display_order·media_id 순 첫 1건, 이미지도 없으면 null) — 유저 그리드(selectUserPosts)와 동일 규칙.
+    -->
     <sql id="feedColumns">
         p.post_id            AS post_id,
+        p.post_type          AS post_type,
         p.content            AS content,
+        COALESCE(p.thumbnail_url, (
+            SELECT m.media_url
+            FROM post_medias m
+            WHERE m.post_id = p.post_id
+              AND m.media_type = 'IMAGE'
+            ORDER BY m.display_order, m.media_id
+            LIMIT 1
+        ))                   AS thumbnail_url,
         p.comment_count      AS comment_count,
         p.created_at         AS created_at,
         u.user_id            AS author_user_id,
@@ -190,13 +205,29 @@
         WHERE p.post_id = #{postId}
     </select>
 
-    <!-- 게시물 기술 스택 태그명 (post_tags→tags) -->
+    <!-- 게시물 기술 스택 태그명 (post_tags→tags) — 상세 조회 단건용 -->
     <select id="selectPostTechStacks" resultType="string">
         SELECT t.tag_name
         FROM post_tags pt
         JOIN tags t ON t.tag_id = pt.tag_id
         WHERE pt.post_id = #{postId}
         ORDER BY pt.post_tag_id
+    </select>
+
+    <!--
+      여러 게시물의 기술 스택 태그 배치 조회 (피드 목록용, N+1 방지).
+      (post_id, tag_name) 행을 post_id·post_tag_id 순으로 내려주고 Service가 post별로 그룹핑한다.
+      map-underscore-to-camel-case로 post_id→postId, tag_name→tagName 매핑.
+    -->
+    <select id="selectPostTechStacksByPostIds" resultType="com.helloworld.domain.post.mapper.PostTagRow">
+        SELECT pt.post_id AS post_id, t.tag_name AS tag_name
+        FROM post_tags pt
+        JOIN tags t ON t.tag_id = pt.tag_id
+        WHERE pt.post_id IN
+        <foreach collection="postIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        ORDER BY pt.post_id, pt.post_tag_id
     </select>
 
     <!-- 조회수 1 증가 (원자적) -->
