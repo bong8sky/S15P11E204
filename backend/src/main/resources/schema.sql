@@ -285,8 +285,6 @@ CREATE TABLE dm_members (
     user_id              BIGINT      NOT NULL,
     member_role          VARCHAR(10) NOT NULL DEFAULT 'MEMBER' COMMENT 'OWNER, MEMBER',
     last_read_message_id BIGINT      NULL COMMENT '읽음 처리 / 안읽음 카운트',
-    is_accepted          BOOLEAN     NOT NULL DEFAULT TRUE COMMENT 'false=메시지 요청 대기',
-    is_muted             BOOLEAN     NOT NULL DEFAULT FALSE,
     joined_at            DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     left_at              DATETIME    NULL COMMENT '나가기 soft (NULL=참여중)',
     PRIMARY KEY (member_id),
