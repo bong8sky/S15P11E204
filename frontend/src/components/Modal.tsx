@@ -133,7 +133,7 @@ export default function Modal({
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
-        className={`hw-mrise bg-surface w-full rounded-xl shadow-xl outline-none ${bare ? '' : 'p-6'} ${className}`}
+        className={`hw-mrise bg-surface w-full rounded-[18px] shadow-xl outline-none ${bare ? '' : 'p-6'} ${className}`}
       >
         {children}
       </div>

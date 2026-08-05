@@ -5,7 +5,7 @@ import { formatRelativeTime, formatUnreadCount, roomDisplayName } from '../forma
 import { useDebounce } from '@/hooks/useDebounce'
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
 import UserAvatar from '@/components/UserAvatar'
-import NewChatModal from './NewChatModal'
+import NewGroupModal from './NewGroupModal'
 
 const ICON_PROPS = {
   fill: 'none',
@@ -14,13 +14,13 @@ const ICON_PROPS = {
   strokeLinejoin: 'round' as const,
 }
 
-function GroupAvatar({ className = 'h-12 w-12' }: { className?: string }) {
+function GroupAvatar({ className = 'h-10 w-10' }: { className?: string }) {
   return (
     <span
       aria-hidden
-      className={`${className} border-line bg-surface-muted text-ink-muted flex shrink-0 items-center justify-center rounded-full border`}
+      className={`${className} border-line bg-surface-muted text-ink/[.66] flex shrink-0 items-center justify-center rounded-full border`}
     >
-      <svg width="20" height="20" viewBox="0 0 24 24" strokeWidth="1.7" {...ICON_PROPS}>
+      <svg width="18" height="18" viewBox="0 0 24 24" strokeWidth="1.7" {...ICON_PROPS}>
         <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
         <circle cx="9" cy="7" r="4" />
         <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
@@ -31,15 +31,13 @@ function GroupAvatar({ className = 'h-12 w-12' }: { className?: string }) {
 }
 
 /**
- * 대화 목록 패널 — 좌측에 항상 떠 있고, 방을 고르면 우측(Outlet)만 바뀐다.
- * (pages/ChatListPage.tsx가 레이아웃, 이 컴포넌트가 목록 자체)
- *
+ * 대화 목록 패널 — 시안 Chat.dc.html 좌측 패널과 1:1 (수치·문구 시안 기준).
  * keyword로 참여자 이름 검색(300ms 디바운스) + 20개 단위 무한 스크롤.
  */
-export default function ChatRoomList() {
+export default function ChatRoomList({ onToast }: { onToast: (message: string) => void }) {
   const [keyword, setKeyword] = useState('')
   const debouncedKeyword = useDebounce(keyword, 300)
-  const [isNewChatModalOpen, setNewChatModalOpen] = useState(false)
+  const [isGroupModalOpen, setGroupModalOpen] = useState(false)
 
   const {
     data,
@@ -56,35 +54,36 @@ export default function ChatRoomList() {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="border-line flex flex-col gap-3 border-b p-4">
-        <div className="flex items-center gap-2">
+      {/* 시안 헤더 — 제목·건수·새 그룹 채팅 버튼 + 검색 (padding 18/18/14) */}
+      <div className="border-line border-b px-[18px] pt-[18px] pb-3.5">
+        <div className="flex items-center gap-2.5">
           <h1 className="text-ink text-[17px] font-bold tracking-[-0.01em]">최근 대화</h1>
-          {rooms.length > 0 && (
-            <span className="text-ink-subtle font-mono text-[11px] tabular-nums">
-              {rooms.length}개
-            </span>
-          )}
+          <span className="text-ink/[.56] font-mono text-[11px] whitespace-nowrap tabular-nums">
+            {rooms.length}명
+          </span>
           <button
             type="button"
-            aria-label="새 대화 시작"
-            onClick={() => setNewChatModalOpen(true)}
-            className="border-line text-ink-muted hover:bg-surface-muted hover:text-ink ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors"
+            aria-label="새 그룹 채팅"
+            onClick={() => setGroupModalOpen(true)}
+            className="border-line text-ink/[.72] hover:bg-surface hover:text-ink ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] border transition-colors"
           >
+            {/* 시안 user-plus 아이콘 */}
             <svg width="17" height="17" viewBox="0 0 24 24" strokeWidth="1.75" {...ICON_PROPS}>
-              <circle cx="12" cy="12" r="9" />
-              <line x1="12" y1="8" x2="12" y2="16" />
-              <line x1="8" y1="12" x2="16" y2="12" />
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <line x1="19" x2="19" y1="8" y2="14" />
+              <line x1="22" x2="16" y1="11" y2="11" />
             </svg>
           </button>
         </div>
-        <div className="relative">
+        <div className="relative mt-3">
           <svg
             width="15"
             height="15"
             viewBox="0 0 24 24"
             strokeWidth="1.75"
             {...ICON_PROPS}
-            className="text-ink-subtle pointer-events-none absolute top-1/2 left-3 -translate-y-1/2"
+            className="text-ink/[.52] pointer-events-none absolute top-1/2 left-3 -translate-y-1/2"
           >
             <circle cx="11" cy="11" r="8" />
             <path d="m21 21-4.3-4.3" />
@@ -95,35 +94,32 @@ export default function ChatRoomList() {
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="이름으로 대화 검색"
-            className="border-line bg-surface text-ink w-full rounded-lg border py-2 pr-3 pl-9 text-sm"
+            className="border-line-strong bg-surface text-ink focus:border-brand min-h-10 w-full rounded-[10px] border pr-3 pl-9 text-[13.5px] outline-none"
           />
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-x-hidden overflow-y-auto">
         {isPending && <p className="text-ink-muted p-4 text-sm">불러오는 중...</p>}
 
         {!isPending && rooms.length === 0 && debouncedKeyword && (
           <p className="text-ink-muted p-4 text-sm">"{debouncedKeyword}" 검색 결과가 없어요.</p>
         )}
 
+        {/* 시안 EmptyState — 링 아이콘 + 제목 19px + 본문 14px (문구 시안 그대로) */}
         {!isPending && rooms.length === 0 && !debouncedKeyword && (
-          <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
-            <svg
-              width="26"
-              height="26"
-              viewBox="0 0 24 24"
-              strokeWidth="1.5"
-              {...ICON_PROPS}
-              className="text-ink-subtle/60"
-            >
-              <path d="M8 12h.01" />
-              <path d="M12 12h.01" />
-              <path d="M16 12h.01" />
-              <path d="M21 12c0 4.418-4.03 8-9 8a9.9 9.9 0 0 1-4.2-.9L3 21l1.9-4.1A7.6 7.6 0 0 1 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8Z" />
-            </svg>
-            <p className="text-ink-muted text-sm">
-              아직 대화가 없어요. 상대방 프로필에서 "메시지 보내기"로 시작해보세요.
+          <div className="flex flex-col items-center px-5 pt-[76px] pb-10 text-center">
+            <span className="border-line bg-surface text-ink/[.5] flex h-16 w-16 items-center justify-center rounded-full border">
+              <svg width="26" height="26" viewBox="0 0 24 24" strokeWidth="1.5" {...ICON_PROPS}>
+                <path d="M8 12h.01" />
+                <path d="M12 12h.01" />
+                <path d="M16 12h.01" />
+                <path d="M21 12c0 4.418-4.03 8-9 8a9.9 9.9 0 0 1-4.2-.9L3 21l1.9-4.1A7.6 7.6 0 0 1 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8Z" />
+              </svg>
+            </span>
+            <h2 className="text-ink mt-[22px] text-[19px] font-bold">아직 대화가 없어요</h2>
+            <p className="text-ink/[.64] mt-[9px] max-w-[320px] text-sm leading-[1.7] break-keep">
+              프로필에서 '메시지 보내기'를 누르면 여기에서 대화가 시작돼요.
             </p>
           </div>
         )}
@@ -133,35 +129,39 @@ export default function ChatRoomList() {
             const partner = room.counterparts[0]
             const displayName = roomDisplayName(room)
             const isGroup = room.room_type === 'GROUP'
+            const hasUnread = room.unread_count > 0
             return (
               <NavLink
                 key={room.room_id}
                 to={`/chat/${room.room_id}`}
                 className={({ isActive }) =>
                   [
-                    'border-line flex items-center gap-3 border-b px-4 py-3 transition-colors',
+                    'border-line flex items-center gap-3 border-b px-[18px] py-[13px] transition-colors',
                     isActive
-                      ? 'bg-brand-subtle shadow-[inset_3px_0_0_var(--color-brand)]'
-                      : 'hover:bg-surface-muted',
+                      ? 'bg-[color-mix(in_srgb,var(--color-brand)_9%,#eeeff2)] shadow-[inset_3px_0_0_var(--color-brand-hover)]'
+                      : 'hover:bg-surface',
                   ].join(' ')
                 }
               >
                 {isGroup ? (
                   <GroupAvatar />
                 ) : (
-                  <UserAvatar user={{ nickname: partner?.nickname, profile_image_url: partner?.profile_image_url }} className="h-12 w-12" />
+                  <UserAvatar
+                    user={{ nickname: partner?.nickname, profile_image_url: partner?.profile_image_url }}
+                    className="h-10 w-10"
+                  />
                 )}
 
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2">
                     <p className="text-ink truncate text-sm font-semibold">{displayName}</p>
                     {isGroup && (
-                      <span className="border-line text-ink-subtle font-mono shrink-0 rounded border px-1 text-[10px]">
+                      <span className="border-line text-ink/[.58] font-mono shrink-0 rounded-[3px] border px-[5px] py-px text-[10px] tracking-[0.04em]">
                         {room.counterparts.length + 1}명
                       </span>
                     )}
                     {room.last_message && (
-                      <span className="text-ink-subtle font-mono ml-auto shrink-0 text-[10.5px] tabular-nums">
+                      <span className="text-ink/[.56] font-mono ml-auto shrink-0 text-[10.5px] tabular-nums">
                         {formatRelativeTime(room.last_message.sent_at)}
                       </span>
                     )}
@@ -169,16 +169,16 @@ export default function ChatRoomList() {
                   <div className="mt-1 flex items-center gap-2">
                     <p
                       className={[
-                        'min-w-0 flex-1 truncate text-[13px]',
-                        room.unread_count > 0 ? 'text-ink font-medium' : 'text-ink-muted',
+                        'min-w-0 flex-1 truncate text-[13px] leading-normal',
+                        hasUnread ? 'text-ink/[.92] font-semibold' : 'text-ink/[.64]',
                       ].join(' ')}
                     >
                       {room.last_message?.content ?? '아직 메시지가 없어요'}
                     </p>
-                    {room.unread_count > 0 && (
+                    {hasUnread && (
                       <span
                         aria-label={`읽지 않은 메시지 ${room.unread_count}건`}
-                        className="bg-brand font-mono shrink-0 rounded-full px-1.5 py-0.5 text-[10.5px] leading-none font-semibold text-white tabular-nums"
+                        className="bg-brand-hover font-mono shrink-0 rounded-full px-[7px] py-1 text-[10.5px] leading-none text-white tabular-nums"
                       >
                         {formatUnreadCount(room.unread_count)}
                       </span>
@@ -196,7 +196,12 @@ export default function ChatRoomList() {
         )}
       </div>
 
-      {isNewChatModalOpen && <NewChatModal onClose={() => setNewChatModalOpen(false)} />}
+      {isGroupModalOpen && (
+        <NewGroupModal
+          onClose={() => setGroupModalOpen(false)}
+          onCreated={() => onToast('대화가 시작되었어요')}
+        />
+      )}
     </div>
   )
 }
