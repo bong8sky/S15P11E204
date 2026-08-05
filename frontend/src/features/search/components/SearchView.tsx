@@ -1,5 +1,4 @@
 import { useSearchParams } from 'react-router-dom'
-import { useSaveSearchHistory } from '../hooks'
 import SearchBar from './SearchBar'
 import SearchResultsAll from './SearchResultsAll'
 import SearchResultsTab from './SearchResultsTab'
@@ -31,7 +30,6 @@ export default function SearchView() {
   // 실행된 검색어 — 이 값이 바뀔 때만 API를 부른다.
   const keyword = (searchParams.get('keyword') ?? '').trim()
   const type = parseSearchType(searchParams.get('type'))
-  const { mutate: saveHistory } = useSaveSearchHistory()
 
   /** 탭 전환 — 같은 검색어를 다른 카테고리로 다시 실행한다. */
   const switchTab = (nextType: SearchType) => {
@@ -41,12 +39,15 @@ export default function SearchView() {
     setSearchParams(params)
   }
 
-  /** 결과 클릭 → 검색어를 기록 최상단으로 (명세: 클릭이라는 유효 신호 반영). */
-  const trackClick = (clickedId: number) => {
-    if (keyword) {
-      saveHistory({ keyword, type, clicked_id: clickedId })
-    }
-  }
+  /**
+   * 결과 클릭 시그널 — 지금은 아무 것도 안 한다. 백엔드가 검색 실행(GET /api/search)
+   * 시점에 이미 최근 검색어를 자동 기록하므로(SearchController.search()의 recordSearch
+   * 부수효과), 결과를 클릭한 시점엔 더 기록할 게 없다. 예전엔 여기서 존재하지 않는
+   * POST /api/search/history를 불러 클릭마다 500이 나고 있었다 — 그 호출을 걷어냈다.
+   * onResultClick 자체는 남겨둔다 — 나중에 백엔드가 클릭 신호용 API를 추가하면
+   * SearchResultsAll/Tab·ResultRows를 안 건드리고 여기만 다시 채우면 된다.
+   */
+  const trackClick = () => {}
 
   return (
     <>
