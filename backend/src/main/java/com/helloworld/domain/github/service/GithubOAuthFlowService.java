@@ -66,11 +66,39 @@ public class GithubOAuthFlowService {
      * @param error 사용자가 승인을 거부했을 때 GitHub이 채워 보내는 값
      */
     public URI handleCallback(String code, String state, String error) {
+        // 콜백이 백엔드까지 도달했는지부터 로그로 확정한다. 실패 원인을 좁힐 때
+        // "여기까지 왔는가"가 첫 갈림길인데, 이 줄이 없으면 그걸 확인할 방법이 없다.
+        // 값 자체는 자격증명이라 남기지 않고 존재 여부만 남긴다.
+        log.info("GitHub 콜백 수신 - code={}, state={}, error={}",
+                StringUtils.hasText(code) ? "있음" : "없음",
+                StringUtils.hasText(state) ? "있음" : "없음",
+                StringUtils.hasText(error) ? error : "없음");
+
         // 1) state로 사용자 복원. 일회용이라 여기서 소비된다.
-        Optional<Long> userId = stateStore.consume(state);
+        //
+        // Redis 장애 시 여기서 예외가 나가면 사용자는 리다이렉트 대신 날것의 에러 JSON을 본다.
+        // 이 엔드포인트의 응답은 무슨 일이 있어도 302여야 하므로 감싼다.
+        Optional<Long> userId;
+        try {
+            userId = stateStore.consume(state);
+        } catch (Exception e) {
+            log.error("GitHub 콜백 - state 조회 실패(Redis 확인 필요)", e);
+            return redirect(null, "INVALID_STATE");
+        }
+
         if (userId.isEmpty()) {
-            // 만료(5분 초과), 재사용, 또는 우리가 발급하지 않은 state(CSRF 시도).
-            log.warn("GitHub 콜백 - 유효하지 않은 state");
+            // 두 경우를 구분해서 남긴다. 원인도 고칠 곳도 완전히 다르기 때문이다.
+            //  - state 파라미터 자체가 없음 → 프론트가 /api/github/authorize 를 거치지 않고
+            //    인가 URL을 직접 조립했을 때 나타난다(프론트 수정 필요).
+            //  - 있는데 못 찾음 → TTL 5분 초과(승인에 오래 걸림), 재사용, 또는 우리가
+            //    발급하지 않은 값(CSRF 시도).
+            if (!StringUtils.hasText(state)) {
+                log.warn("GitHub 콜백 - state 파라미터가 없습니다. "
+                        + "프론트가 /api/github/authorize 를 거치지 않고 인가 URL을 직접 만들었을 수 있습니다.");
+            } else {
+                log.warn("GitHub 콜백 - state를 찾을 수 없습니다. "
+                        + "만료(5분)·재사용이거나, 이 서버가 발급한 값이 아닙니다.");
+            }
             return redirect(null, "INVALID_STATE");
         }
         Long id = userId.get();
@@ -82,6 +110,7 @@ public class GithubOAuthFlowService {
         }
 
         if (!StringUtils.hasText(code)) {
+            log.warn("GitHub 콜백 - 인가 코드가 없습니다. userId={}", id);
             return redirect(id, "NO_CODE");
         }
 
@@ -90,7 +119,10 @@ public class GithubOAuthFlowService {
             githubService.connect(id, code);
             return redirect(id, null);
         } catch (BusinessException e) {
-            log.warn("GitHub 연동 실패 - userId={}, code={}", id, e.getErrorCode().getCode());
+            // 코드만 남기면 "GITHUB_SERVER_ERROR"가 토큰 교환 실패인지 GraphQL 실패인지 알 수 없다.
+            // 메시지와 스택까지 남겨야 다음 실패가 한 번에 읽힌다.
+            log.warn("GitHub 연동 실패 - userId={}, code={}, message={}",
+                    id, e.getErrorCode().getCode(), e.getMessage(), e);
             return redirect(id, e.getErrorCode().getCode());
         } catch (Exception e) {
             log.error("GitHub 연동 중 예상치 못한 오류 - userId={}", id, e);

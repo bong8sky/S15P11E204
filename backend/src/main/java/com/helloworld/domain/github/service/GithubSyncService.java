@@ -34,8 +34,12 @@ public class GithubSyncService {
      * GitHub에 요청할 구간의 시작일.
      *
      * <p>오늘까지 포함해 정확히 1년이 되도록 {@code minusYears(1).plusDays(1)} 로 잡는다.
-     * contributionsCollection은 <b>from~to가 1년을 넘으면 에러</b>라서, 여유를 두겠다고
-     * 며칠 더 당기면 요청 자체가 실패한다.
+     * "최근 1년 잔디"라는 요구사항 그대로이고, 이보다 길게 잡을 이유도 없다 —
+     * 화면이 1년치만 그리므로 더 받아 봐야 저장 용량과 응답 크기만 늘어난다.
+     *
+     * <p>(GitHub의 {@code contributionsCollection}은 from~to가 1년을 넘으면 에러지만,
+     * 클라이언트가 이 구간을 92일짜리 조각으로 나눠 요청하므로 그 제약에 걸릴 일은 없다.
+     * 자세한 이유는 {@code GithubGraphQlClient} 주석 참고.)
      */
     public static LocalDate syncFrom(LocalDate today) {
         return today.minusYears(1).plusDays(1);
