@@ -37,7 +37,7 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
     hasNextPage,
     isFetchingNextPage,
   } = usePostComments(post.post_id)
-  const comments = data?.pages.flatMap((page) => page.comments) ?? []
+  const comments = data?.pages.flatMap((page) => page.items) ?? []
   const sentinelRef = useIntersectionObserver(fetchNextPage, {
     enabled: hasNextPage && !isFetchingNextPage,
   })

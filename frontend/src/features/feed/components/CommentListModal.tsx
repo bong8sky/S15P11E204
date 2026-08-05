@@ -6,7 +6,7 @@ import { formatRelativeTime } from '../format'
 import { usePostComments } from '../hooks'
 
 /**
- * 댓글 목록 모달 — 최신순 5개씩 무한 스크롤.
+ * 댓글 목록 모달 — 작성순(오래된 것부터) 5개씩 무한 스크롤.
  * 작성·수정·삭제는 게시글 상세에서 구현한다 (여기는 빠르게 훑는 용도).
  */
 export default function CommentListModal({
@@ -25,7 +25,7 @@ export default function CommentListModal({
     hasNextPage,
     isFetchingNextPage,
   } = usePostComments(postId)
-  const comments = data?.pages.flatMap((page) => page.comments) ?? []
+  const comments = data?.pages.flatMap((page) => page.items) ?? []
   const sentinelRef = useIntersectionObserver(fetchNextPage, {
     enabled: hasNextPage && !isFetchingNextPage,
   })

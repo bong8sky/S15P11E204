@@ -274,15 +274,19 @@ export function usePostLikes(postId: number) {
   })
 }
 
-/** 댓글 목록 모달이 열려 있는 동안만 마운트되므로, 마운트 = 조회 시작이다. */
+/**
+ * 댓글 목록 모달이 열려 있는 동안만 마운트되므로, 마운트 = 조회 시작이다.
+ * 커서가 아니라 page 번호 기반 오프셋 페이징(백엔드 공통 PageResponse) — 0페이지부터 시작해서
+ * total_pages에 닿을 때까지 다음 page를 요청한다.
+ */
 export function usePostComments(postId: number) {
   return useInfiniteQuery({
     queryKey: ['posts', 'comments', postId],
     queryFn: ({ pageParam }) =>
-      getPostComments(postId, { cursor: pageParam, size: COMMENT_PAGE_SIZE }),
-    initialPageParam: undefined as number | undefined,
-    getNextPageParam: (lastPage) =>
-      lastPage.has_next ? (lastPage.next_cursor ?? undefined) : undefined,
+      getPostComments(postId, { page: pageParam, size: COMMENT_PAGE_SIZE }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, allPages) =>
+      allPages.length < lastPage.total_pages ? allPages.length : undefined,
   })
 }
 
@@ -312,8 +316,10 @@ export function usePostDetail(postId: number) {
 
 /**
  * 댓글 작성 — 낙관적 업데이트 (명세 확정 UX: 응답 전 즉시 반영, 실패 시 롤백).
- * 댓글 목록 첫 페이지에 임시 항목을 끼워 넣고, 피드·상세의 comment_count도 +1 한다.
- * 성공하면 임시 항목만 서버가 준 진짜 댓글로 교체한다 (목록 refetch 없음).
+ * 댓글이 작성순(오름차순)으로 오므로 새 댓글은 이미 불러온 마지막 페이지 끝에 붙인다
+ * (최신순이던 예전과 반대). 피드·상세의 comment_count도 +1 한다.
+ * 생성 응답은 comment_id만 오므로(전체 객체 아님), 성공하면 임시 항목의 id만 서버 값으로
+ * 바꿔치기한다 — content/author/created_at은 이미 낙관적으로 넣은 값을 그대로 신뢰한다.
  */
 export function useCreateComment(postId: number) {
   const queryClient = useQueryClient()
@@ -343,6 +349,7 @@ export function useCreateComment(postId: number) {
               profile_image_url: string | null
             }>(['users', myUserId])
           : undefined
+      const now = new Date().toISOString()
       const optimistic: PostComment = {
         // 음수 임시 id — 서버 id와 절대 겹치지 않고, React key로도 안전하다.
         comment_id: -Date.now(),
@@ -352,7 +359,11 @@ export function useCreateComment(postId: number) {
           profile_image_url: myProfile?.profile_image_url ?? null,
         },
         content,
-        created_at: new Date().toISOString(),
+        created_at: now,
+        updated_at: now,
+        is_mine: true,
+        like_count: 0,
+        is_liked: false,
       }
       queryClient.setQueryData<InfiniteData<PostCommentsResponse>>(
         ['posts', 'comments', postId],
@@ -360,8 +371,10 @@ export function useCreateComment(postId: number) {
           old && {
             ...old,
             pages: old.pages.map((page, index) =>
-              // 최신순 목록이므로 첫 페이지 맨 앞이 "방금 단 댓글" 자리다.
-              index === 0 ? { ...page, comments: [optimistic, ...page.comments] } : page,
+              // 작성순(오름차순) 목록이므로 이미 불러온 마지막 페이지 끝이 "방금 단 댓글" 자리다.
+              index === old.pages.length - 1
+                ? { ...page, items: [...page.items, optimistic] }
+                : page,
             ),
           },
       )
@@ -393,8 +406,10 @@ export function useCreateComment(postId: number) {
             ...old,
             pages: old.pages.map((page) => ({
               ...page,
-              comments: page.comments.map((comment) =>
-                comment.comment_id === context.optimisticId ? created : comment,
+              items: page.items.map((comment) =>
+                comment.comment_id === context.optimisticId
+                  ? { ...comment, comment_id: created.comment_id }
+                  : comment,
               ),
             })),
           },
