@@ -37,6 +37,7 @@ docker exec -it helloworld-mysql mysql -uroot -p helloworld
 | 005 | `dm_messages (room_id, message_id, sender_id)` 인덱스 추가 (대화 목록 성능) | ✅ 2026-08-04 |
 | 006 | `post_likes` 커서 인덱스 2개 추가 + 중복된 `idx_post_likes_user` 제거 | ✅ 2026-08-05 (실측 확인) |
 | 007 | `dm_members.is_accepted` / `is_muted` 제거 (기능 미구현 확정) | ✅ 2026-08-05 |
+| 008 | `github_accounts` / `github_stats` 테이블 추가 (잔디 · 기술스택 연동) | ⬜ 미적용 |
 
 > **이 표는 사람이 손으로 적는 메모입니다 — 실제 DB와 어긋날 수 있습니다.**
 > 2026-08-05에 전수 점검해보니 006이 이미 적용돼 있는데 표에는 "미적용"으로 남아 있었습니다.

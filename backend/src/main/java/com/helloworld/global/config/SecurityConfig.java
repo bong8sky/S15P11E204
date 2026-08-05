@@ -49,6 +49,11 @@ public class SecurityConfig {
                         // 회원가입 · 이메일 중복확인 (비로그인 허용)
                         .requestMatchers(HttpMethod.POST, "/api/users").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/users/check-email").permitAll()
+                        // GitHub OAuth 콜백. GitHub이 사용자의 브라우저를 이 주소로 보내는데,
+                        // 브라우저 top-level 이동이라 Authorization 헤더가 실리지 않는다.
+                        // 인증을 걸면 컨트롤러에 닿기도 전에 401이 나므로 열어 둔다.
+                        // 대신 누가 연동하는지는 state(Redis, 일회용)로 식별한다 — GithubOAuthStateStore 참고.
+                        .requestMatchers(HttpMethod.GET, "/api/github/callback").permitAll()
                         // 그 외 모든 요청은 인증 필요
                         .anyRequest().authenticated()
                 )
