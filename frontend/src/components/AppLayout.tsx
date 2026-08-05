@@ -116,7 +116,7 @@ export default function AppLayout() {
             aria-label="로그아웃"
             onClick={() => logout()}
             disabled={isLoggingOut}
-            className={`${TILE} text-ink/[.48] hover:text-danger disabled:opacity-50`}
+            className={`${TILE} text-ink/[.55] hover:bg-ink/5 hover:text-ink disabled:opacity-50`}
           >
             <LogOut size={24} />
             <TileLabel text={isLoggingOut ? '로그아웃 중...' : '로그아웃'} />
