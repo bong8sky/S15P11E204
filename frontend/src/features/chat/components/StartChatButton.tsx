@@ -25,7 +25,7 @@ export default function StartChatButton({ userId }: { userId: number }) {
         type="button"
         onClick={handleClick}
         disabled={isPending}
-        className="border-line hover:bg-surface-muted rounded-lg border px-3 py-2 text-sm whitespace-nowrap disabled:opacity-50"
+        className="border-brand text-brand hover:bg-brand-subtle rounded-lg border px-3 py-2 text-sm font-semibold whitespace-nowrap transition-colors disabled:opacity-50"
       >
         메시지 보내기
       </button>
