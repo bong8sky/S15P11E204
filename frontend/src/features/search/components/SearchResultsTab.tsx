@@ -2,15 +2,7 @@ import { getErrorMessage } from '@/api/errors'
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
 import { useSearchTab } from '../hooks'
 import { PostRow, StackRow, UserRow } from './ResultRows'
-import type {
-  SearchPostItem,
-  SearchStackItem,
-  SearchTabResponse,
-  SearchTabType,
-  SearchUserItem,
-} from '../types'
-
-type TabItem = SearchUserItem | SearchPostItem | SearchStackItem
+import type { SearchTabResponse, SearchTabType } from '../types'
 
 /** 카테고리 탭 — 해당 카테고리만 커서 무한 스크롤 (limit 20). */
 export default function SearchResultsTab({
@@ -31,7 +23,7 @@ export default function SearchResultsTab({
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
-  } = useSearchTab<TabItem>(keyword, type)
+  } = useSearchTab(keyword, type)
   const sentinelRef = useIntersectionObserver(fetchNextPage, {
     enabled: hasNextPage && !isFetchingNextPage,
   })
@@ -83,33 +75,34 @@ export default function SearchResultsTab({
 }
 
 /**
- * 탭 타입별로 페이지의 items를 꺼내 행 배열로 만든다.
- * 타입마다 item 모양이 달라서(유니온) 여기서 한 번만 분기·캐스팅한다 — 서버 응답
- * 자체엔 종류를 구분할 필드가 없어(SearchTabResponse 참고) type prop을 믿을 수밖에 없다.
+ * 탭 타입별로 응답 그룹을 꺼내 행 배열로 만든다.
+ * 타입마다 item 모양이 달라서(유니온) 여기서 한 번만 분기한다.
  */
 function buildRows(
-  pages: SearchTabResponse<TabItem>[],
+  pages: SearchTabResponse[],
   type: SearchTabType,
   onResultClick: (clickedId: number) => void,
 ) {
-  const items = pages.flatMap((page) => page.items)
   switch (type) {
     case 'USER':
-      return (items as SearchUserItem[])
+      return pages
+        .flatMap((page) => page.results.users?.items ?? [])
         .map((user) => (
           <li key={user.user_id}>
             <UserRow user={user} onClick={() => onResultClick(user.user_id)} />
           </li>
         ))
     case 'POST':
-      return (items as SearchPostItem[])
+      return pages
+        .flatMap((page) => page.results.posts?.items ?? [])
         .map((post) => (
           <li key={post.post_id}>
             <PostRow post={post} onClick={() => onResultClick(post.post_id)} />
           </li>
         ))
     case 'TECH_STACK':
-      return (items as SearchStackItem[])
+      return pages
+        .flatMap((page) => page.results.stacks?.items ?? [])
         .map((item) => (
           <li key={item.post_id}>
             <StackRow item={item} onClick={() => onResultClick(item.post_id)} />
