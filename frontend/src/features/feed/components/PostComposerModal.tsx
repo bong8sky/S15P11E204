@@ -288,7 +288,7 @@ export default function PostComposerModal({ onClose }: { onClose: () => void }) 
       className="max-h-[90vh] max-w-lg overflow-y-auto"
     >
       <div className="flex items-baseline justify-between">
-        <h2 className="text-ink text-lg font-bold tracking-tight">게시물 작성</h2>
+        <h2 className="text-ink text-[19px] font-bold tracking-[-0.02em]">게시물 작성</h2>
       </div>
 
       <div className="border-line mt-4 flex gap-1 rounded-lg border p-1">

@@ -49,6 +49,8 @@ public enum ErrorCode {
     /* 검색 */
     SEARCH_EMPTY_KEYWORD(HttpStatus.BAD_REQUEST, "SEARCH_EMPTY_KEYWORD", "검색어를 입력해주세요."),
     SEARCH_KEYWORD_TOO_SHORT(HttpStatus.BAD_REQUEST, "SEARCH_KEYWORD_TOO_SHORT", "두 글자 이상 입력해주세요."),
+    SEARCH_HISTORY_NOT_FOUND(HttpStatus.NOT_FOUND, "SEARCH_HISTORY_NOT_FOUND", "검색 기록을 찾을 수 없습니다."),
+    SEARCH_HISTORY_FORBIDDEN(HttpStatus.FORBIDDEN, "SEARCH_HISTORY_FORBIDDEN", "본인의 검색 기록만 삭제할 수 있습니다."),
 
     /* 파일 업로드 */
     FILE_EMPTY(HttpStatus.BAD_REQUEST, "FILE_EMPTY", "파일이 비어 있습니다."),

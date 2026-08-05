@@ -123,6 +123,7 @@ CREATE TABLE posts (
     PRIMARY KEY (post_id),
     KEY idx_posts_user (user_id),
     KEY idx_posts_created (created_at),
+    FULLTEXT KEY ft_posts_content (content) WITH PARSER ngram,
     CONSTRAINT fk_posts_user FOREIGN KEY (user_id) REFERENCES users (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -218,6 +219,7 @@ CREATE TABLE search_histories (
     search_type VARCHAR(20)  NOT NULL DEFAULT 'ALL' COMMENT 'ALL, POST, USER, TECH_STACK',
     searched_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (search_id),
+    UNIQUE KEY uk_search_histories (user_id, keyword, search_type),
     KEY idx_search_histories_user (user_id, searched_at),
     CONSTRAINT fk_search_histories_user FOREIGN KEY (user_id) REFERENCES users (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

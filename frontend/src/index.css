@@ -2,36 +2,42 @@
 
 /*
  * 디자인 토큰.
- * 시안이 나오면 이 블록의 "값"만 교체한다. 클래스명(bg-surface, text-ink ...)은 그대로 유지되므로
+ * 값은 디자인 시안(front.zip handoff의 tokens.css) 라이트 모드 기준이다.
+ * 클래스명(bg-surface, text-ink ...)은 그대로 유지되므로
  * 컴포넌트 코드를 건드리지 않고 전체 색을 갈아끼울 수 있다.
- * 색상 값은 전부 임시 자리표시자다.
+ * 다크 모드 값은 시안에 있으나 테마 전환 체계와 함께 별도 작업으로 도입한다.
  */
 @theme {
+  /* 시안 tokens.css의 --font-body / --font-mono 스택 그대로 (웹폰트는 index.html에서 로드) */
   --font-sans:
-    'Pretendard', -apple-system, 'Segoe UI', 'Apple SD Gothic Neo',
-    'Malgun Gothic', system-ui, sans-serif;
+    'Pretendard Variable', Pretendard, 'Noto Sans KR', -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'SF Mono', Consolas, monospace;
 
-  /* 브랜드 */
-  --color-brand: #4f46e5;
-  --color-brand-hover: #4338ca;
-  --color-brand-subtle: #eef2ff;
+  /* 브랜드 (시안 액센트 오렌지) */
+  --color-brand: #ea700f;
+  --color-brand-hover: #d26208;
+  --color-brand-subtle: #fdf1e3;
+  /* 시안 accent-700 — 레일·탭바의 활성 아이콘 색 (AppShell 수치) */
+  --color-brand-strong: #ad5107;
+  /* 시안 accent-800 — 연오렌지(brand-subtle) 배경 위의 글자색 (그룹 만들기 버튼·선택 칩) */
+  --color-brand-deep: #8a4106;
 
   /* 표면 */
   --color-surface: #ffffff;
-  --color-surface-muted: #f7f8fa;
+  --color-surface-muted: #f6f6f8;
 
   /* 선 */
-  --color-line: #e4e7ec;
-  --color-line-strong: #d0d5dd;
+  --color-line: #d9dade;
+  --color-line-strong: #a5a9b3;
 
   /* 글자 */
-  --color-ink: #101828;
-  --color-ink-muted: #667085;
-  --color-ink-subtle: #98a2b3;
+  --color-ink: #15161a;
+  --color-ink-muted: #585d67;
+  --color-ink-subtle: #767b87;
 
   /* 상태 */
-  --color-danger: #d92d20;
-  --color-success: #12805c;
+  --color-danger: #c2452a;
+  --color-success: #3d8b4f;
 }
 
 @layer base {
@@ -43,6 +49,9 @@
     background-color: var(--color-surface-muted);
     color: var(--color-ink);
     font-family: var(--font-sans);
+    /* 시안 base.css의 본문 기준값 — 크기를 명시하지 않은 텍스트가 시안과 같은 15px로 나온다 */
+    font-size: 15px;
+    line-height: 1.55;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -52,6 +61,29 @@
     outline: 2px solid var(--color-brand);
     outline-offset: 2px;
   }
+}
+
+/* 모달 등장 모션 — 시안 키프레임(hw-mfade/hw-mrise) 그대로. 감속 모션 설정이면 끈다. */
+@keyframes hw-mfade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes hw-mrise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+.hw-mfade { animation: hw-mfade 0.15s ease both; }
+.hw-mrise { animation: hw-mrise 0.2s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+
+/* 좋아요 목록 타일 등장 — 시안 hw-cell (중심에서 퍼지는 스태거, delay는 컴포넌트가 계산) */
+@keyframes hw-cell {
+  from { opacity: 0; transform: scale(0.86); }
+  to { opacity: 1; transform: none; }
+}
+.hw-cell { animation: hw-cell 0.46s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hw-mfade, .hw-mrise, .hw-cell { animation: none; }
 }
 
 /* 다크 모드는 시안 확정 후 추가한다. @theme 값을 미디어쿼리로 재정의하는 방식. */

@@ -82,18 +82,20 @@ export interface FollowListResponse {
 
 /**
  * GET /api/users/{user_id}/posts 목록의 항목 하나 (프로필 하단 3열 그리드).
- * 이 API는 아직 명세 문서가 따로 없어 — 팔로우 목록과 같은 페이징 형태(content/
- * next_cursor/has_next)로 임시 계약을 맞췄다. 백엔드 구현 시 팀과 확정할 것.
+ * 백엔드 실구현(UserPostController, develop 0b2372a) 기준 — 커서(post_id) 페이징,
+ * size 기본 15. thumbnail_url은 카드뉴스면 첫 이미지로 폴백돼 내려온다.
  */
 export interface ProfilePost {
   post_id: number
-  thumbnail_url: string | null
+  /** 썸네일도 이미지도 없는 글은 키가 생략된다(non_null) — 그리드가 빈 칸 플레이스홀더를 그린다. */
+  thumbnail_url?: string | null
   post_type: 'PROJECT' | 'CARD_NEWS'
 }
 
+/** 백엔드 공통 CursorResponse<T> — 배열 키는 items. 마지막 페이지면 next_cursor 키가 생략된다(non_null). */
 export interface ProfilePostListResponse {
-  content: ProfilePost[]
-  next_cursor: number | null
+  items: ProfilePost[]
+  next_cursor?: number | null
   has_next: boolean
 }
 

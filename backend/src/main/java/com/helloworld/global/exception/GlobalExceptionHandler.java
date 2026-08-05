@@ -7,6 +7,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 
@@ -33,6 +34,16 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleValidation(MethodArgumentNotValidException e) {
         FieldError fieldError = e.getBindingResult().getFieldError();
         String message = fieldError != null ? fieldError.getDefaultMessage() : "잘못된 요청입니다.";
+        return ResponseEntity
+                .status(ErrorCode.COMMON_INVALID_PARAM.getStatus())
+                .body(ApiResponse.fail(ErrorCode.COMMON_INVALID_PARAM.getCode(), message));
+    }
+
+    /* 쿼리/경로 파라미터 타입 변환 실패(예: ?cursor=abc, ?limit=abc, /{searchId}에 숫자 아님 등 Long 자리에 숫자 아님) → 400 */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiResponse<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
+        log.warn("파라미터 타입 불일치: {}={}", e.getName(), e.getValue());
+        String message = "요청 파라미터 '" + e.getName() + "'의 형식이 올바르지 않습니다.";
         return ResponseEntity
                 .status(ErrorCode.COMMON_INVALID_PARAM.getStatus())
                 .body(ApiResponse.fail(ErrorCode.COMMON_INVALID_PARAM.getCode(), message));

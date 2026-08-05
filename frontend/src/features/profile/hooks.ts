@@ -169,10 +169,18 @@ export function useFollowerList(userId: number | undefined) {
   })
 }
 
+/** 프로필 그리드 페이지 크기 — 백엔드 기본값(15)과 동일. 3열 그리드라 딱 5줄씩 늘어난다. */
+const USER_POSTS_PAGE_SIZE = 15
+
+/** 프로필 게시글 그리드 — 커서(post_id) 무한 스크롤. */
 export function useUserPosts(userId: number | undefined) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: ['users', userId, 'posts'],
-    queryFn: () => getUserPosts(userId!),
+    queryFn: ({ pageParam }) =>
+      getUserPosts(userId!, { cursor: pageParam, size: USER_POSTS_PAGE_SIZE }),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (lastPage) =>
+      lastPage.has_next ? (lastPage.next_cursor ?? undefined) : undefined,
     enabled: userId !== undefined,
   })
 }

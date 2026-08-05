@@ -1,0 +1,335 @@
+package com.helloworld.domain.post.service;
+
+import com.helloworld.domain.follow.service.FollowService;
+import com.helloworld.domain.like.service.PostLikeQueryService;
+import com.helloworld.domain.like.service.PostLikeQueryService.PostLikeStatus;
+import com.helloworld.domain.post.dto.response.FeedItemResponse;
+import com.helloworld.domain.post.dto.response.FeedListResponse;
+import com.helloworld.domain.post.dto.response.PostAuthorResponse;
+import com.helloworld.domain.post.dto.response.PostDetailResponse;
+import com.helloworld.domain.post.dto.response.UserPostResponse;
+import com.helloworld.domain.post.entity.PostMedia;
+import com.helloworld.domain.post.mapper.PostMapper;
+import com.helloworld.domain.post.mapper.PostTagRow;
+import com.helloworld.domain.user.service.UserService;
+import com.helloworld.global.common.CursorResponse;
+import com.helloworld.global.exception.BusinessException;
+import com.helloworld.global.exception.ErrorCode;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+/**
+ * PostService 메인 피드 조회 단위 테스트.
+ * Mapper·FollowService·PostLikeQueryService는 목으로 대체하고 조합 로직만 검증한다.
+ */
+@ExtendWith(MockitoExtension.class)
+class PostServiceTest {
+
+    private static final Long ME = 1L;
+
+    @Mock
+    private PostMapper postMapper;
+
+    @Mock
+    private FollowService followService;
+
+    @Mock
+    private PostLikeQueryService postLikeQueryService;
+
+    @Mock
+    private UserService userService;
+
+    @InjectMocks
+    private PostService postService;
+
+    @Test
+    @DisplayName("피드: 전체 공개글 최신순으로 조회하고 좋아요·태그를 채운다 (팔로잉 무관)")
+    void feedReturnsPublicRecency() {
+        given(postMapper.selectPublicFeed(isNull(), eq(11), eq(ME), isNull()))
+                .willReturn(new ArrayList<>(List.of(feedItem(50L), feedItem(49L))));
+        given(postMapper.selectPostTechStacksByPostIds(List.of(50L, 49L)))
+                .willReturn(List.of(tagRow(50L, "Spring"), tagRow(50L, "Redis")));
+        given(postLikeQueryService.getLikeStatuses(List.of(50L, 49L), ME))
+                .willReturn(Map.of(50L, new PostLikeStatus(true, 7L)));
+
+        FeedListResponse res = postService.getFeed(ME, null, null, 10);
+
+        assertThat(res.getFeeds()).hasSize(2);
+
+        FeedItemResponse first = res.getFeeds().get(0);
+        assertThat(first.getPostId()).isEqualTo(50L);
+        assertThat(first.getThumbnailUrl()).isEqualTo("thumb-50.jpg"); // 조회 SQL이 내려준 값
+        assertThat(first.getTechStacks()).containsExactly("Spring", "Redis");
+        assertThat(first.getLikeCount()).isEqualTo(7L);
+        assertThat(first.getIsLiked()).isTrue();
+
+        // 좋아요/태그 없는 글은 0 / false / 빈 배열
+        FeedItemResponse second = res.getFeeds().get(1);
+        assertThat(second.getLikeCount()).isEqualTo(0L);
+        assertThat(second.getIsLiked()).isFalse();
+        assertThat(second.getTechStacks()).isEmpty();
+
+        assertThat(res.getPageInfo().getHasNext()).isFalse();
+        assertThat(res.getPageInfo().getNextCursor()).isNull();
+    }
+
+    @Test
+    @DisplayName("피드: 팔로우 목록을 조회하지 않는다 (팔로우해도 피드가 붕괴하지 않음)")
+    void feedDoesNotDependOnFollowing() {
+        given(postMapper.selectPublicFeed(isNull(), eq(11), eq(ME), isNull()))
+                .willReturn(new ArrayList<>(List.of(feedItem(9L))));
+        given(postMapper.selectPostTechStacksByPostIds(List.of(9L))).willReturn(List.of());
+        given(postLikeQueryService.getLikeStatuses(List.of(9L), ME)).willReturn(Map.of());
+
+        FeedListResponse res = postService.getFeed(ME, null, null, 10);
+
+        assertThat(res.getFeeds()).hasSize(1);
+        verify(followService, never()).getFollowingUserIds(anyLong()); // 피드는 팔로우 목록에 의존하지 않는다
+    }
+
+    @Test
+    @DisplayName("size+1개가 오면 has_next=true, 마지막 1개를 잘라내고 next_cursor를 채운다")
+    void hasNextTrimsAndSetsCursor() {
+        // size=2 인데 3개 반환 → 다음 페이지 있음
+        given(postMapper.selectPublicFeed(isNull(), eq(3), eq(ME), isNull()))
+                .willReturn(new ArrayList<>(List.of(feedItem(30L), feedItem(29L), feedItem(28L))));
+        given(postMapper.selectPostTechStacksByPostIds(List.of(30L, 29L))).willReturn(List.of());
+        given(postLikeQueryService.getLikeStatuses(List.of(30L, 29L), ME)).willReturn(Map.of());
+
+        FeedListResponse res = postService.getFeed(ME, null, null, 2);
+
+        assertThat(res.getFeeds()).extracting(FeedItemResponse::getPostId).containsExactly(30L, 29L);
+        assertThat(res.getPageInfo().getHasNext()).isTrue();
+        assertThat(res.getPageInfo().getNextCursor()).isEqualTo(29L);
+    }
+
+    @Test
+    @DisplayName("피드: post_type이 오면 해당 유형만 매퍼로 필터한다")
+    void feedFiltersByPostType() {
+        given(postMapper.selectPublicFeed(isNull(), eq(11), eq(ME), eq("PROJECT")))
+                .willReturn(new ArrayList<>(List.of(feedItem(7L))));
+        given(postMapper.selectPostTechStacksByPostIds(List.of(7L))).willReturn(List.of());
+        given(postLikeQueryService.getLikeStatuses(List.of(7L), ME)).willReturn(Map.of());
+
+        postService.getFeed(ME, null, "PROJECT", 10);
+
+        verify(postMapper).selectPublicFeed(isNull(), eq(11), eq(ME), eq("PROJECT")); // 유형이 SQL로 전달됨
+    }
+
+    @Test
+    @DisplayName("피드: 알 수 없는 post_type이면 COMMON_INVALID_PARAM, 조회는 하지 않는다")
+    void feedRejectsInvalidPostType() {
+        assertThatThrownBy(() -> postService.getFeed(ME, null, "WRONG", 10))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.COMMON_INVALID_PARAM);
+
+        verify(postMapper, never()).selectPublicFeed(any(), anyInt(), any(), any()); // 검증이 먼저라 조회 안 함
+    }
+
+    @Test
+    @DisplayName("상세: 공개 글이면 파생값을 채우고 조회수를 1 증가시킨다")
+    void detailSuccess() {
+        given(postMapper.selectPostDetail(100L)).willReturn(detail(100L, 5L, true, 10));
+        given(postMapper.selectPostTechStacks(100L)).willReturn(List.of("Spring", "Redis"));
+        given(postMapper.selectPostImages(List.of(100L))).willReturn(List.of(image(100L, "u1.png")));
+        given(postLikeQueryService.getLikeStatuses(List.of(100L), ME))
+                .willReturn(Map.of(100L, new PostLikeStatus(true, 9L)));
+        given(followService.isFollowing(ME, 5L)).willReturn(true);
+
+        PostDetailResponse r = postService.getPostDetail(ME, 100L);
+
+        assertThat(r.getTechStacks()).containsExactly("Spring", "Redis");
+        assertThat(r.getImageUrls()).containsExactly("u1.png");
+        assertThat(r.getLikeCount()).isEqualTo(9L);
+        assertThat(r.getIsLiked()).isTrue();
+        assertThat(r.getViewCount()).isEqualTo(11); // 10 + 1
+        assertThat(r.getAuthor().getIsFollowing()).isTrue();
+        verify(postMapper).increaseViewCount(100L);
+    }
+
+    @Test
+    @DisplayName("상세: 없는 게시물이면 POST_NOT_FOUND, 조회수도 안 올린다")
+    void detailNotFound() {
+        given(postMapper.selectPostDetail(100L)).willReturn(null);
+
+        assertThatThrownBy(() -> postService.getPostDetail(ME, 100L))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.POST_NOT_FOUND);
+
+        verify(postMapper, never()).increaseViewCount(100L);
+    }
+
+    @Test
+    @DisplayName("상세: 비공개 글을 작성자가 아닌 사람이 보면 POST_FORBIDDEN")
+    void detailPrivateForbidden() {
+        given(postMapper.selectPostDetail(100L)).willReturn(detail(100L, 5L, false, 10)); // 작성자 5, 조회자 ME(1)
+
+        assertThatThrownBy(() -> postService.getPostDetail(ME, 100L))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.POST_FORBIDDEN);
+
+        verify(postMapper, never()).increaseViewCount(100L);
+    }
+
+    @Test
+    @DisplayName("상세: 비공개 글이라도 작성자 본인은 열람 가능")
+    void detailPrivateOwnerAllowed() {
+        given(postMapper.selectPostDetail(100L)).willReturn(detail(100L, ME, false, 10)); // 작성자 == ME
+        given(postMapper.selectPostTechStacks(100L)).willReturn(List.of());
+        given(postMapper.selectPostImages(List.of(100L))).willReturn(List.of());
+        given(postLikeQueryService.getLikeStatuses(List.of(100L), ME)).willReturn(Map.of());
+        given(followService.isFollowing(ME, ME)).willReturn(false);
+
+        PostDetailResponse r = postService.getPostDetail(ME, 100L);
+
+        assertThat(r.getViewCount()).isEqualTo(11);
+        verify(postMapper).increaseViewCount(100L);
+    }
+
+    private static final Long TARGET = 9L;
+
+    @Test
+    @DisplayName("유저 그리드: 타인 프로필은 공개글만(onlyPublic=true)으로 조회한다")
+    void userPostsOthersPublicOnly() {
+        given(postMapper.selectUserPosts(TARGET, true, null, 16))
+                .willReturn(new ArrayList<>(List.of(userPost(30L), userPost(29L))));
+
+        CursorResponse<UserPostResponse> res = postService.getUserPosts(ME, TARGET, null, 15);
+
+        assertThat(res.getItems()).hasSize(2);
+        assertThat(res.isHasNext()).isFalse();
+        assertThat(res.getNextCursor()).isNull();
+        verify(userService).ensureExists(TARGET);
+    }
+
+    @Test
+    @DisplayName("유저 그리드: 본인 프로필은 비공개 포함(onlyPublic=false)으로 조회한다")
+    void userPostsOwnerIncludesPrivate() {
+        given(postMapper.selectUserPosts(ME, false, null, 16))
+                .willReturn(new ArrayList<>(List.of(userPost(5L))));
+
+        CursorResponse<UserPostResponse> res = postService.getUserPosts(ME, ME, null, 15);
+
+        assertThat(res.getItems()).hasSize(1);
+        verify(postMapper).selectUserPosts(ME, false, null, 16);
+    }
+
+    @Test
+    @DisplayName("유저 그리드: size+1개가 오면 has_next=true, 마지막을 잘라 next_cursor를 채운다")
+    void userPostsHasNext() {
+        given(postMapper.selectUserPosts(TARGET, true, null, 3))
+                .willReturn(new ArrayList<>(List.of(userPost(30L), userPost(29L), userPost(28L))));
+
+        CursorResponse<UserPostResponse> res = postService.getUserPosts(ME, TARGET, null, 2);
+
+        assertThat(res.getItems()).extracting(UserPostResponse::getPostId).containsExactly(30L, 29L);
+        assertThat(res.isHasNext()).isTrue();
+        assertThat(res.getNextCursor()).isEqualTo(29L);
+    }
+
+    @Test
+    @DisplayName("유저 그리드: 없는 유저면 USER_NOT_FOUND, 조회는 하지 않는다")
+    void userPostsUserNotFound() {
+        willThrow(new BusinessException(ErrorCode.USER_NOT_FOUND))
+                .given(userService).ensureExists(TARGET);
+
+        assertThatThrownBy(() -> postService.getUserPosts(ME, TARGET, null, 15))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.USER_NOT_FOUND);
+
+        verify(postMapper, never()).selectUserPosts(any(), anyBoolean(), any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("유저 그리드: cursor를 매퍼로 그대로 전달하고 다음 페이지 커서를 잇는다")
+    void userPostsForwardsCursor() {
+        given(postMapper.selectUserPosts(TARGET, true, 100L, 3))
+                .willReturn(new ArrayList<>(List.of(userPost(99L), userPost(98L), userPost(97L))));
+
+        CursorResponse<UserPostResponse> res = postService.getUserPosts(ME, TARGET, 100L, 2);
+
+        assertThat(res.getItems()).extracting(UserPostResponse::getPostId).containsExactly(99L, 98L);
+        assertThat(res.getNextCursor()).isEqualTo(98L);
+        verify(postMapper).selectUserPosts(TARGET, true, 100L, 3);
+    }
+
+    @Test
+    @DisplayName("유저 그리드: 결과가 비면 items 빈 배열·has_next=false·next_cursor=null")
+    void userPostsEmpty() {
+        given(postMapper.selectUserPosts(TARGET, true, null, 16))
+                .willReturn(new ArrayList<>());
+
+        CursorResponse<UserPostResponse> res = postService.getUserPosts(ME, TARGET, null, 15);
+
+        assertThat(res.getItems()).isEmpty();
+        assertThat(res.isHasNext()).isFalse();
+        assertThat(res.getNextCursor()).isNull();
+    }
+
+    /* ===================== 픽스처 ===================== */
+
+    private UserPostResponse userPost(long postId) {
+        UserPostResponse item = new UserPostResponse();
+        item.setPostId(postId);
+        return item;
+    }
+
+    private PostDetailResponse detail(long postId, long authorId, boolean isPublic, int viewCount) {
+        PostAuthorResponse author = new PostAuthorResponse();
+        author.setUserId(authorId);
+        PostDetailResponse d = new PostDetailResponse();
+        d.setPostId(postId);
+        d.setAuthor(author);
+        d.setIsPublic(isPublic);
+        d.setViewCount(viewCount);
+        return d;
+    }
+
+    private FeedItemResponse feedItem(long postId) {
+        FeedItemResponse item = new FeedItemResponse();
+        item.setPostId(postId);
+        item.setContent("content-" + postId);
+        item.setThumbnailUrl("thumb-" + postId + ".jpg"); // 조회 SQL이 채우는 값 모사
+        item.setCommentCount(0);
+        return item;
+    }
+
+    private PostTagRow tagRow(long postId, String tagName) {
+        PostTagRow row = new PostTagRow();
+        row.setPostId(postId);
+        row.setTagName(tagName);
+        return row;
+    }
+
+    private PostMedia image(long postId, String url) {
+        PostMedia media = new PostMedia();
+        media.setPostId(postId);
+        media.setMediaUrl(url);
+        return media;
+    }
+}
