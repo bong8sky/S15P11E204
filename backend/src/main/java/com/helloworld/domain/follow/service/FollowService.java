@@ -13,6 +13,7 @@ import com.helloworld.domain.follow.mapper.FollowMapper;
 import com.helloworld.domain.follow.repository.FollowRedisRepository;
 import com.helloworld.domain.follow.repository.FollowRedisRepository.ScoredMember;
 import com.helloworld.domain.follow.repository.FollowRedisRepository.ToggleResult;
+import com.helloworld.domain.notification.service.NotificationService;
 import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +43,12 @@ public class FollowService {
     private final FollowMapper followMapper;
     private final FollowEventPublisher followEventPublisher;
 
+    /**
+     * 팔로우 알림 생성용. 알림은 부가 기능이라 이 서비스의 메서드는 예외를 던지지 않는다 —
+     * 알림 저장이 실패해도 팔로우 자체는 성공으로 끝난다.
+     */
+    private final NotificationService notificationService;
+
     /** 팔로우 (followerId = 로그인 사용자, followingId = 대상) */
     public FollowToggleResponse follow(long followerId, long followingId) {
         if (followerId == followingId) {
@@ -60,6 +67,9 @@ public class FollowService {
         // 실제 상태 변화(신규 팔로우)일 때만 RDB 반영 이벤트 발행 (멱등 재요청은 불필요한 발행/DB no-op 방지)
         if (result.changed()) {
             followEventPublisher.publish(new FollowEvent(FollowEventType.FOLLOW, followerId, followingId, occurredAt));
+            // 알림도 상태가 실제로 바뀔 때만 만든다. 이미 팔로우 중인데 버튼을 다시 눌러도
+            // 알림이 새로 뜨지 않는다. (생성 실패는 알림 쪽에서 삼키므로 팔로우가 깨지지 않는다)
+            notificationService.notifyFollow(followingId, followerId);
         }
         return FollowToggleResponse.of(true, result.followerCount());
     }

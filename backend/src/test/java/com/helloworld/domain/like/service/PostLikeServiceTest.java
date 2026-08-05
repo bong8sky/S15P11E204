@@ -7,6 +7,7 @@ import com.helloworld.domain.like.mapper.PostLikeMapper;
 import com.helloworld.domain.like.messaging.PostLikeEvent;
 import com.helloworld.domain.like.messaging.PostLikeEventPublisher;
 import com.helloworld.domain.post.entity.Post;
+import com.helloworld.domain.notification.service.NotificationService;
 import com.helloworld.domain.post.service.PostService;
 import com.helloworld.domain.user.service.UserService;
 import com.helloworld.global.common.CursorResponse;
@@ -67,6 +68,12 @@ class PostLikeServiceTest {
     private PostLikeRdbSyncer rdbSyncer;
     @Mock
     private PostLikeMapper postLikeMapper;
+    /**
+     * 알림은 부가 기능이라 좋아요 동작 자체에는 영향이 없다(생성 실패도 그쪽에서 삼킨다).
+     * 여기서는 "좋아요를 누를 때만 알림을 만든다"를 확인하는 데 쓴다.
+     */
+    @Mock
+    private NotificationService notificationService;
 
     private PostLikeService postLikeService;
 
@@ -74,7 +81,7 @@ class PostLikeServiceTest {
     void setUp() {
         postLikeService = new PostLikeService(
                 redisTemplate, toggleLikeScript, postService, userService,
-                eventPublisher, rdbSyncer, postLikeMapper);
+                eventPublisher, rdbSyncer, postLikeMapper, notificationService);
     }
 
     /**
@@ -259,10 +266,50 @@ class PostLikeServiceTest {
         verifyNoInteractions(postLikeMapper);
     }
 
+    /**
+     * 알림 연동 — 좋아요를 "누를 때만" 게시물 작성자에게 알림을 만든다.
+     *
+     * 취소에도 알림을 만들면 목록이 "좋아요를 눌렀다/취소했다"로 시끄러워진다.
+     * 자기 글에 자기가 누른 경우를 걸러내는 책임은 알림 서비스에 있으므로 여기서는 확인하지 않는다.
+     */
+    @Nested
+    class 알림연동 {
+
+        private static final Long AUTHOR_ID = 777L;
+
+        @Test
+        void toggleLike_whenLiking_notifiesPostAuthor() {
+            givenPostBy(AUTHOR_ID);
+            givenRedisToggle(1L, 1L);
+            given(eventPublisher.publish(any())).willReturn(true);
+
+            postLikeService.toggleLike(POST_ID, USER_ID);
+
+            verify(notificationService).notifyPostLike(AUTHOR_ID, USER_ID, POST_ID);
+        }
+
+        @Test
+        void toggleLike_whenUnliking_doesNotNotify() {
+            givenPostBy(AUTHOR_ID);
+            givenRedisToggle(0L, 0L);   // 0 = 취소
+            given(eventPublisher.publish(any())).willReturn(true);
+
+            postLikeService.toggleLike(POST_ID, USER_ID);
+
+            verifyNoInteractions(notificationService);
+        }
+    }
+
     // ---------- 테스트 데이터 헬퍼 ----------
 
     private void givenPost() {
         given(postService.getPostOrThrow(POST_ID)).willReturn(new Post());
+    }
+
+    /** 작성자가 있는 게시물. 알림 대상(recipient)이 작성자인지 확인할 때 쓴다 */
+    private void givenPostBy(Long authorId) {
+        given(postService.getPostOrThrow(POST_ID))
+                .willReturn(Post.builder().userId(authorId).build());
     }
 
     private void givenRedisToggle(long liked, long count) {

@@ -6,6 +6,7 @@ import com.helloworld.domain.like.dto.response.PostLikerResponse;
 import com.helloworld.domain.like.mapper.PostLikeMapper;
 import com.helloworld.domain.like.messaging.PostLikeEvent;
 import com.helloworld.domain.like.messaging.PostLikeEventPublisher;
+import com.helloworld.domain.notification.service.NotificationService;
 import com.helloworld.domain.post.service.PostService;
 import com.helloworld.domain.user.service.UserService;
 import com.helloworld.global.common.CursorResponse;
@@ -47,6 +48,9 @@ public class PostLikeService {
     private final PostLikeRdbSyncer rdbSyncer;
     private final PostLikeMapper postLikeMapper;
 
+    /** 좋아요 알림 생성용. 알림 실패가 좋아요를 깨뜨리지 않도록 그쪽에서 예외를 삼킨다 */
+    private final NotificationService notificationService;
+
     /**
      * 좋아요 토글 (있으면 취소, 없으면 등록). Redis Lua 스크립트로 원자적 처리.
      *
@@ -55,7 +59,8 @@ public class PostLikeService {
      */
     public LikeToggleResponse toggleLike(Long postId, Long userId) {
         // 존재하지 않는 게시물이면 POST_NOT_FOUND.
-        postService.getPostOrThrow(postId);
+        // 작성자 id는 알림 대상(recipient)으로 쓴다 — 어차피 조회하는 값이라 추가 쿼리가 없다.
+        Long authorId = postService.getPostOrThrow(postId).getUserId();
 
         String usersKey = LIKE_USERS_KEY_PREFIX + postId;
         String countKey = LIKE_COUNT_KEY_PREFIX + postId;
@@ -76,6 +81,13 @@ public class PostLikeService {
         boolean published = eventPublisher.publish(event);
         if (!published) {
             syncFallback(event);
+        }
+
+        // 좋아요를 "누른" 경우에만 알림을 만든다. 취소는 알릴 것이 없다.
+        // 같은 사람이 취소하고 다시 눌러도 알림 쪽에서 중복을 걸러 한 줄만 남는다.
+        // (자기 글에 자기가 누른 경우도 알림 쪽에서 걸러진다)
+        if (liked) {
+            notificationService.notifyPostLike(authorId, userId, postId);
         }
 
         return LikeToggleResponse.of(liked, likeCount);
