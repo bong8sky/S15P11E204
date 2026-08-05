@@ -25,7 +25,7 @@ export default function FeedList() {
     hasNextPage,
     isFetchingNextPage,
   } = useFeed(postType)
-  const posts = data?.pages.flatMap((page) => page.posts) ?? []
+  const posts = data?.pages.flatMap((page) => page.feeds) ?? []
   const sentinelRef = useIntersectionObserver(fetchNextPage, {
     enabled: hasNextPage && !isFetchingNextPage,
   })

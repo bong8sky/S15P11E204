@@ -5,7 +5,24 @@ import type { RecentSearch } from '../types'
 /**
  * 최근 검색어 — SearchBar 포커스 시 드롭다운 오버레이 안에 보인다.
  * 저장은 서버가 검색 실행 시 자동으로 하므로(명세) 여기는 조회·삭제만 한다.
+ *
+ * 백엔드는 (keyword, search_type) 조합마다 별도 행으로 저장한다(탭별 복원 목적).
+ * 그대로 보여주면 같은 키워드를 여러 탭에서 검색했을 때 목록에 중복으로 뜬다 —
+ * 여기서 keyword로 묶어 가장 최근 것 하나만 화면에 보여준다. 삭제도 그 키워드의
+ * 행 전부를 지워야 목록에서 완전히 사라진다(하나만 지우면 나머지 타입 행이 남아
+ * 다시 나타난 것처럼 보인다).
  */
+function dedupeByKeyword(recent: RecentSearch[]) {
+  const groups = new Map<string, RecentSearch[]>()
+  for (const item of recent) {
+    const group = groups.get(item.keyword)
+    if (group) group.push(item)
+    else groups.set(item.keyword, [item])
+  }
+  // recent는 이미 서버가 최신순으로 내려주므로, 그룹의 첫 항목이 그 키워드의 최신 항목이다.
+  return [...groups.values()].map((group) => ({ latest: group[0], allIds: group.map((g) => g.search_id) }))
+}
+
 export default function RecentSearchList({
   onSelect,
 }: {
@@ -31,6 +48,8 @@ export default function RecentSearchList({
     )
   }
 
+  const items = dedupeByKeyword(recent)
+
   return (
     <section>
       <div className="flex items-center justify-between px-3">
@@ -47,19 +66,19 @@ export default function RecentSearchList({
         </button>
       </div>
       <ul className="mt-1">
-        {recent.map((item) => (
-          <li key={item.history_id} className="flex items-center">
+        {items.map(({ latest, allIds }) => (
+          <li key={latest.keyword} className="flex items-center">
             <button
               type="button"
-              onClick={() => onSelect(item)}
+              onClick={() => onSelect(latest)}
               className="text-ink hover:bg-surface-muted min-w-0 flex-1 truncate rounded-lg px-3 py-2 text-left text-sm transition-colors"
             >
-              {item.keyword}
+              {latest.keyword}
             </button>
             <button
               type="button"
-              aria-label={`'${item.keyword}' 검색 기록 삭제`}
-              onClick={() => remove(item.history_id)}
+              aria-label={`'${latest.keyword}' 검색 기록 삭제`}
+              onClick={() => allIds.forEach((id) => remove(id))}
               disabled={isRemoving}
               className="text-ink-subtle hover:text-ink px-3 py-2 text-sm transition-colors disabled:opacity-50"
             >

@@ -30,9 +30,11 @@ export async function createPost(request: PostCreateRequest) {
   return data.data
 }
 
-// ── 아래는 백엔드 미구현 — msw 목(src/mocks/handlers.ts) 대상 임시 계약 ──
-
-/** 피드 목록 — post_id 내림차순 커서 페이지네이션. post_type을 주면 해당 타입만. */
+/**
+ * 피드 목록 — 팔로잉 기반, post_id 내림차순 커서 페이지네이션 (백엔드 feature/be-post-read 실구현).
+ * post_type 필터는 목에만 있고 **실서버는 무시한다** — 카테고리 탭에 필요해 백엔드와 협의 대상
+ * (experiment/fe-post-read 연동 실험에서 확인된 계약 공백).
+ */
 export async function getPosts(params: {
   cursor?: number
   size: number
@@ -43,6 +45,8 @@ export async function getPosts(params: {
   })
   return data.data
 }
+
+// ── GitHub 연동·AI 분석·댓글·AI 요약은 백엔드 미구현 — msw 목(src/mocks/handlers.ts) 대상 임시 계약 ──
 
 /** 연동된 GitHub 계정의 저장소 목록. */
 export async function getGithubRepos() {
@@ -75,7 +79,7 @@ export async function getLikedPosts(
   return data.data
 }
 
-/** 게시글 상세 — 피드 카드 필드 + 전문·링크·AI 요약. */
+/** 게시글 상세 — 전문·링크·AI 요약 + 조회수 증가 (백엔드 feature/be-post-read 실구현). */
 export async function getPostDetail(postId: number) {
   const { data } = await apiClient.get<ApiResponse<PostDetailResponse>>(
     `/api/posts/${postId}`,

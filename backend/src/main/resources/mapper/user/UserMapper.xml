@@ -32,6 +32,12 @@
           AND social_id = #{socialId}
     </select>
 
+    <select id="existsById" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM users WHERE user_id = #{userId}
+        )
+    </select>
+
     <select id="existsByEmail" resultType="boolean">
         SELECT EXISTS (
             SELECT 1 FROM users WHERE email = #{email}

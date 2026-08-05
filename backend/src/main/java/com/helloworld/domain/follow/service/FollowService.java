@@ -107,6 +107,29 @@ public class FollowService {
         }
     }
 
+    /**
+     * 메인 피드 조회용: 로그인 유저가 팔로우하는 모든 user_id.
+     * 콜드 캐시(Redis 유실 등)면 follows에서 warm 복구한 뒤 읽는다. 정본은 Redis(user:following).
+     */
+    @Transactional(readOnly = true)
+    public List<Long> getFollowingUserIds(long userId) {
+        ensureFollowingWarm(userId);
+        return followRedis.followingIds(userId);
+    }
+
+    /**
+     * 게시물 상세 등: viewer가 target을 팔로우 중인지 단건 판단. 콜드 캐시면 warm 후 읽는다.
+     * 자기 자신은 팔로우 대상이 아니므로 항상 false.
+     */
+    @Transactional(readOnly = true)
+    public boolean isFollowing(long viewerId, long targetId) {
+        if (viewerId == targetId) {
+            return false;
+        }
+        ensureFollowingWarm(viewerId);
+        return followRedis.isFollowing(viewerId, targetId);
+    }
+
     @Transactional(readOnly = true)
     public FollowCountResponse followingCount(long userId) {
         ensureUserExists(userId);

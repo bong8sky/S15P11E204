@@ -39,7 +39,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.fail(ErrorCode.COMMON_INVALID_PARAM.getCode(), message));
     }
 
-    /* 쿼리/경로 파라미터 타입 변환 실패(예: ?limit=abc, /{searchId}에 숫자 아님) → 400 */
+    /* 쿼리/경로 파라미터 타입 변환 실패(예: ?cursor=abc, ?limit=abc, /{searchId}에 숫자 아님 등 Long 자리에 숫자 아님) → 400 */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiResponse<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
         log.warn("파라미터 타입 불일치: {}={}", e.getName(), e.getValue());
