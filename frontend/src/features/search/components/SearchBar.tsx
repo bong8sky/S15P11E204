@@ -137,7 +137,7 @@ export default function SearchBar({
             className="border-line bg-surface absolute inset-x-0 top-full z-20 mt-2 rounded-xl border p-2 shadow-lg"
           >
             <RecentSearchList
-              onSelect={(recent) => goSearch(recent.keyword, recent.type)}
+              onSelect={(recent) => goSearch(recent.keyword, recent.search_type)}
             />
           </div>
         )}
