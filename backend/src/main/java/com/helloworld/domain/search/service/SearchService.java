@@ -11,6 +11,7 @@ import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -81,21 +82,32 @@ public class SearchService {
     @Async
     @Transactional
     public void recordSearch(Long userId, String rawKeyword, String rawType) {
-        if (rawKeyword == null || rawKeyword.isBlank()) {
+        String keyword = normalizeKeywordOrNull(rawKeyword); // 정상 경로에선 이미 검증됨. 방어적으로 한 번 더.
+        if (keyword == null) {
             return;
-        }
-        String keyword = rawKeyword.trim();
-        if (keyword.length() < MIN_KEYWORD_LENGTH) {
-            return; // 정상 경로에선 이미 검증됨. 방어적으로 한 번 더.
         }
         try {
             String type = SearchType.from(rawType).name();
-            searchMapper.upsertHistory(userId, keyword, type);
-            searchMapper.pruneHistory(userId, MAX_STORED_HISTORY);
-        } catch (Exception e) {
-            // 자동저장은 부가 기능 — 실패해도 검색 자체엔 영향 주지 않는다.
+            // INSERT ... ON DUPLICATE KEY UPDATE: 신규면 1, 갱신이면 2 반환.
+            int inserted = searchMapper.upsertHistory(userId, keyword, type);
+            if (inserted == 1) {
+                // 새 행이 늘어난 경우에만 정리(갱신은 개수 불변이라 prune 불필요)
+                searchMapper.pruneHistory(userId, MAX_STORED_HISTORY);
+            }
+        } catch (DataAccessException e) {
+            // 자동저장은 부가 기능 — DB 오류로 실패해도 검색 자체엔 영향 없다(로그만).
+            // 그 외 예외(프로그래밍 오류)는 삼키지 않고 비동기 핸들러로 전파돼 드러나게 둔다.
             log.warn("검색어 자동저장 실패: userId={}, keyword={}", userId, keyword, e);
         }
+    }
+
+    /** 검색 가능한 키워드면 trim한 값, 아니면 null(널·빈값·최소 길이 미만). */
+    private String normalizeKeywordOrNull(String keyword) {
+        if (keyword == null) {
+            return null;
+        }
+        String trimmed = keyword.trim();
+        return trimmed.length() < MIN_KEYWORD_LENGTH ? null : trimmed;
     }
 
     /* 범주별 조회 — 이스케이프·정제를 한곳에 모아 ALL·단일 범주가 공유한다. */

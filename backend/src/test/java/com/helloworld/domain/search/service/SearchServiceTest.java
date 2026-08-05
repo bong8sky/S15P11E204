@@ -8,6 +8,7 @@ import com.helloworld.global.common.CursorResponse;
 import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
 import org.junit.jupiter.api.DisplayName;
+import org.springframework.dao.RecoverableDataAccessException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -17,6 +18,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -207,12 +209,45 @@ class SearchServiceTest {
     /* ===================== 검색어 자동저장 ===================== */
 
     @Test
-    @DisplayName("자동저장: 유효 검색어면 UPSERT 후 최대 10개로 정리한다")
+    @DisplayName("자동저장: 신규 검색어(반환 1)면 UPSERT 후 최대 10개로 정리한다")
     void recordSearchUpsertsAndPrunes() {
+        given(searchMapper.upsertHistory(ME, "spring", "POST")).willReturn(1); // 신규 INSERT
+
         searchService.recordSearch(ME, "spring", "POST");
 
         verify(searchMapper).upsertHistory(ME, "spring", "POST");
         verify(searchMapper).pruneHistory(ME, 10);
+    }
+
+    @Test
+    @DisplayName("자동저장: 기존 검색어 갱신(반환 2)이면 prune하지 않는다")
+    void recordSearchSkipsPruneOnUpdate() {
+        given(searchMapper.upsertHistory(ME, "spring", "POST")).willReturn(2); // 기존 행 갱신
+
+        searchService.recordSearch(ME, "spring", "POST");
+
+        verify(searchMapper, never()).pruneHistory(anyLong(), anyInt());
+    }
+
+    @Test
+    @DisplayName("자동저장: rawType 소문자도 표준(대문자)으로 저장한다")
+    void recordSearchNormalizesType() {
+        given(searchMapper.upsertHistory(ME, "spring", "POST")).willReturn(1);
+
+        searchService.recordSearch(ME, "spring", "post");
+
+        verify(searchMapper).upsertHistory(ME, "spring", "POST");
+    }
+
+    @Test
+    @DisplayName("자동저장: DB 오류(DataAccessException)는 삼켜 검색에 영향 없다")
+    void recordSearchSwallowsDbError() {
+        given(searchMapper.upsertHistory(ME, "spring", "POST"))
+                .willThrow(new RecoverableDataAccessException("db down"));
+
+        assertThatCode(() -> searchService.recordSearch(ME, "spring", "POST"))
+                .doesNotThrowAnyException();
+        verify(searchMapper, never()).pruneHistory(anyLong(), anyInt());
     }
 
     @Test
