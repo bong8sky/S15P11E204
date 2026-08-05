@@ -1845,13 +1845,25 @@ export const handlers = [
     })
   }),
 
-  // ── 프로필 하단 게시글 그리드 ──
-  http.get('/api/users/:userId/posts', ({ params }) => {
+  // ── 프로필 하단 게시글 그리드 — 실서버(CursorResponse) 모양: items + 커서(post_id) 페이징 ──
+  http.get('/api/users/:userId/posts', ({ params, request }) => {
     const userId = Number(params.userId)
+    const url = new URL(request.url)
+    const cursor = Number(url.searchParams.get('cursor')) || null
+    const sizeParam = Number(url.searchParams.get('size'))
+    const size = sizeParam > 0 ? Math.min(sizeParam, 50) : 15
+    const filtered = mockPostsFor(userId).filter(
+      (post) => cursor === null || post.post_id < cursor,
+    )
+    const items = filtered.slice(0, size)
     return HttpResponse.json({
       status: 'SUCCESS',
       message: '요청이 처리되었습니다.',
-      data: { content: mockPostsFor(userId), next_cursor: null, has_next: false },
+      data: {
+        items,
+        next_cursor: items.length > 0 ? items[items.length - 1].post_id : null,
+        has_next: filtered.length > size,
+      },
     })
   }),
 
