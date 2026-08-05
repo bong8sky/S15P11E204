@@ -1,5 +1,4 @@
 import { useSearchParams } from 'react-router-dom'
-import SearchBar from './SearchBar'
 import SearchResultsAll from './SearchResultsAll'
 import SearchResultsTab from './SearchResultsTab'
 import type { SearchType } from '../types'
@@ -51,8 +50,9 @@ export default function SearchView() {
 
   return (
     <>
-      <SearchBar autoFocus showClose />
-      <div className="mx-auto max-w-xl px-4 pb-6">
+      {/* 검색 입력은 AppLayout 스티키 헤더의 공통 검색바가 담당한다 (시안 이식, 2026-08-05).
+          URL 검색어가 바뀌면 헤더 바에도 프리필된다 — 여기는 결과만 그린다. */}
+      <div className="mx-auto max-w-xl px-4 pt-6 pb-6">
         {keyword.length < 2 ? (
           // 검색 전(빈 keyword) 또는 URL을 직접 고쳐 1자로 진입한 경우.
           <p className="text-ink-subtle py-16 text-center text-sm">

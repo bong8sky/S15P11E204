@@ -22,9 +22,10 @@ export default function UserAvatar({
     )
   }
   return (
+    // 이니셜 폴백 — 시안 Avatar와 동일하게 중립색(뉴트럴 배경 + 헤어라인 테두리). 주황 틴트 금지.
     <span
       aria-hidden
-      className={`${className} bg-brand-subtle text-brand flex shrink-0 items-center justify-center rounded-full text-sm font-semibold`}
+      className={`${className} border-line bg-surface-muted text-ink flex shrink-0 items-center justify-center rounded-full border text-sm font-semibold`}
     >
       {user.nickname?.charAt(0) ?? '?'}
     </span>
