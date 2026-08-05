@@ -11,6 +11,7 @@ import {
   analyzeProject,
   createComment,
   createPost,
+  deleteComment,
   generateAiSummary,
   getGithubRepos,
   getLikedPosts,
@@ -415,6 +416,66 @@ export function useCreateComment(postId: number) {
             })),
           },
       )
+    },
+  })
+}
+
+/**
+ * 댓글 삭제 — 낙관적 제거. 서버가 소프트 삭제 후 목록 조회 쿼리에서 아예 제외하므로
+ * (WHERE is_deleted = FALSE), 프론트도 "삭제됨" 표시가 아니라 목록에서 바로 뺀다.
+ * 피드·상세의 comment_count도 -1. 실패하면 셋 다 롤백.
+ */
+export function useDeleteComment(postId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: deleteComment,
+    onMutate: async (commentId) => {
+      await queryClient.cancelQueries({ queryKey: ['posts', 'comments', postId] })
+      await queryClient.cancelQueries({ queryKey: ['posts', 'feed'] })
+      await queryClient.cancelQueries({ queryKey: ['posts', 'detail', postId] })
+      const previousComments = queryClient.getQueryData<InfiniteData<PostCommentsResponse>>([
+        'posts',
+        'comments',
+        postId,
+      ])
+      const previousFeed = queryClient.getQueriesData<InfiniteData<FeedResponse>>({
+        queryKey: ['posts', 'feed'],
+      })
+      const previousDetail = queryClient.getQueryData<PostDetailResponse>([
+        'posts',
+        'detail',
+        postId,
+      ])
+      queryClient.setQueryData<InfiniteData<PostCommentsResponse>>(
+        ['posts', 'comments', postId],
+        (old) =>
+          old && {
+            ...old,
+            pages: old.pages.map((page) => ({
+              ...page,
+              items: page.items.filter((comment) => comment.comment_id !== commentId),
+            })),
+          },
+      )
+      queryClient.setQueriesData<InfiniteData<FeedResponse>>(
+        { queryKey: ['posts', 'feed'] },
+        (old) =>
+          patchFeedPost(old, postId, (post) => ({
+            comment_count: Math.max(post.comment_count - 1, 0),
+          })),
+      )
+      queryClient.setQueryData<PostDetailResponse>(
+        ['posts', 'detail', postId],
+        (old) => old && { ...old, comment_count: Math.max(old.comment_count - 1, 0) },
+      )
+      return { previousComments, previousFeed, previousDetail }
+    },
+    onError: (_error, _commentId, context) => {
+      if (!context) return
+      queryClient.setQueryData(['posts', 'comments', postId], context.previousComments)
+      for (const [queryKey, data] of context.previousFeed)
+        queryClient.setQueryData(queryKey, data)
+      queryClient.setQueryData(['posts', 'detail', postId], context.previousDetail)
     },
   })
 }

@@ -143,3 +143,8 @@ export async function getPostComments(
   )
   return data.data
 }
+
+/** 댓글 삭제 — 본인 댓글만(서버가 재검증). 성공 응답의 data는 null. */
+export async function deleteComment(commentId: number) {
+  await apiClient.delete<ApiResponse<null>>(`/api/comments/${commentId}`)
+}

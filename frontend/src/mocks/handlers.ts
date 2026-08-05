@@ -1642,6 +1642,44 @@ export const handlers = [
     })
   }),
 
+  // ── 댓글 삭제 — 실서버처럼 소프트 삭제 후 목록에서 완전히 제외한다(플레이스홀더로 안 바꿈) ──
+  http.delete('/api/comments/:commentId', ({ params, request }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    const commentId = Number(params.commentId)
+    for (const [postId, comments] of commentsCache.entries()) {
+      const index = comments.findIndex((c) => c.comment_id === commentId)
+      if (index === -1) continue
+      if (comments[index].author.user_id !== viewerId) {
+        return HttpResponse.json(
+          {
+            status: 'ERROR',
+            code: 'COMMENT_FORBIDDEN',
+            message: '본인이 작성한 댓글만 삭제할 수 있습니다.',
+          },
+          { status: 403 },
+        )
+      }
+      comments.splice(index, 1)
+      commentLikedBy.delete(commentId)
+      const post = mockPosts.find((p) => p.post_id === postId)
+      if (post) {
+        post.comment_count = Math.max(post.comment_count - 1, 0)
+        if (createdPosts.includes(post)) saveCreatedPosts()
+      }
+      return HttpResponse.json({ status: 'SUCCESS', message: '댓글이 삭제되었습니다.', data: null })
+    }
+    return HttpResponse.json(
+      { status: 'ERROR', code: 'COMMENT_NOT_FOUND', message: '댓글을 찾을 수 없습니다.' },
+      { status: 404 },
+    )
+  }),
+
   // ── AI 요약 생성 — 생성 후 저장까지 한다 (다음 상세 조회부터는 ai_summary가 채워져 옴) ──
   http.post('/api/posts/:postId/ai-summary', async ({ params }) => {
     await delay(1200) // AI 생성 시간 흉내 — 버튼 로딩 상태 확인용
