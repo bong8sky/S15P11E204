@@ -38,11 +38,11 @@ export default function SearchResultsAll({
     )
   }
 
-  const { users, posts, stacks } = data.results
-  const isEmpty =
-    users.items.length === 0 &&
-    posts.items.length === 0 &&
-    stacks.items.length === 0
+  // 서버가 상위 N건으로 안 잘라주고 전체를 다 준다(types.ts의 SearchAllResponse 주석
+  // 참고) — 여기서 3건으로 잘라 보여주고, 실제로 더 있으면(길이 > 3) 더보기를 노출한다.
+  const MAX_PREVIEW = 3
+  const { users, posts, tech_stack_posts: stacks } = data
+  const isEmpty = users.length === 0 && posts.length === 0 && stacks.length === 0
   if (isEmpty) {
     return (
       <p className="text-ink-subtle py-16 text-center text-sm">
@@ -53,31 +53,39 @@ export default function SearchResultsAll({
 
   return (
     <div className="mt-2 flex flex-col gap-4">
-      {users.items.length > 0 && (
-        <Section title="사용자" hasMore={users.has_more} onMore={() => onMore('USER')}>
-          {users.items.map((user) => (
+      {users.length > 0 && (
+        <Section
+          title="사용자"
+          hasMore={users.length > MAX_PREVIEW}
+          onMore={() => onMore('USER')}
+        >
+          {users.slice(0, MAX_PREVIEW).map((user) => (
             <li key={user.user_id}>
               <UserRow user={user} onClick={() => onResultClick(user.user_id)} />
             </li>
           ))}
         </Section>
       )}
-      {posts.items.length > 0 && (
-        <Section title="게시물" hasMore={posts.has_more} onMore={() => onMore('POST')}>
-          {posts.items.map((post) => (
+      {posts.length > 0 && (
+        <Section
+          title="게시물"
+          hasMore={posts.length > MAX_PREVIEW}
+          onMore={() => onMore('POST')}
+        >
+          {posts.slice(0, MAX_PREVIEW).map((post) => (
             <li key={post.post_id}>
               <PostRow post={post} onClick={() => onResultClick(post.post_id)} />
             </li>
           ))}
         </Section>
       )}
-      {stacks.items.length > 0 && (
+      {stacks.length > 0 && (
         <Section
           title="기술스택"
-          hasMore={stacks.has_more}
+          hasMore={stacks.length > MAX_PREVIEW}
           onMore={() => onMore('TECH_STACK')}
         >
-          {stacks.items.map((item) => (
+          {stacks.slice(0, MAX_PREVIEW).map((item) => (
             <li key={item.post_id}>
               <StackRow item={item} onClick={() => onResultClick(item.post_id)} />
             </li>

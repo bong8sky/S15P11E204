@@ -5,8 +5,9 @@ import type { SearchPostItem, SearchStackItem, SearchUserItem } from '../types'
 
 /**
  * 검색 결과 행 3종 — ALL 그룹 뷰와 카테고리 탭 뷰가 같이 쓴다.
- * onClick은 "결과 클릭 → 검색어 기록 갱신" 신호(useSaveSearchHistory)를 쏘는 자리다.
- * preventDefault 없이 Link 이동과 나란히 실행된다 — 기록 실패가 이동을 막으면 안 된다.
+ * onClick은 지금은 no-op다(SearchView.tsx의 trackClick 참고 — 백엔드가 검색 실행
+ * 시점에 이미 자동 기록해서 클릭 시점엔 더 할 일이 없다). preventDefault 없이 Link
+ * 이동과 나란히 실행되는 자리라, 나중에 클릭 신호가 다시 필요해져도 이동을 막지 않는다.
  */
 
 const ROW_CLASS =
