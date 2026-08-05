@@ -40,23 +40,16 @@ public interface PostMapper {
     int insertPostTags(@Param("postId") Long postId, @Param("tagIds") List<Long> tagIds);
 
     /**
-     * 메인 피드: 팔로우한 유저들의 공개 게시물을 post_id 내림차순(최신순) 커서로 조회.
+     * 메인 피드: 전체 공개 게시물을 post_id 내림차순(최신순) 커서로 조회한다(본인 글 제외).
+     * 팔로우 유저 글도 최신순으로 자연히 포함된다. (예전 "팔로잉만" 방식은 글 적은 유저 팔로우 시
+     * 피드가 붕괴해 폐기 — Service.getFeed 참고. 인기순은 게시물 좋아요 부활 후 전환.)
      * thumbnail_url은 이 SQL이 직접 내려주고(CARD_NEWS 등 null이면 첫 이미지 폴백),
      * tech_stacks/like_count/is_liked는 여기서 채우지 않는다(Service가 post_tags·Redis로 보완).
      *
-     * @param followingIds 팔로우한 user_id 목록 (비어 있으면 호출하지 않는다)
-     * @param cursor       직전 페이지 마지막 post_id (첫 페이지는 null)
-     * @param limit        가져올 개수 (has_next 판단 위해 보통 size+1)
-     * @param postType     유형 필터 (PROJECT/CARD_NEWS, null이면 전체)
-     */
-    List<FeedItemResponse> selectFeedByFollowing(@Param("followingIds") List<Long> followingIds,
-                                                 @Param("cursor") Long cursor,
-                                                 @Param("limit") int limit,
-                                                 @Param("postType") String postType);
-
-    /**
-     * 신규 유저(팔로잉 0명) 폴백: 전체 공개 게시물 최신순 커서 조회. (인기순은 게시물 좋아요 부활 후 전환)
-     * 본인 글은 제외한다 — 팔로잉 피드가 자연히 자기 글을 빼는 것과 동작을 일치시킨다.
+     * @param cursor   직전 페이지 마지막 post_id (첫 페이지는 null)
+     * @param limit    가져올 개수 (has_next 판단 위해 보통 size+1)
+     * @param viewerId 로그인 사용자 id (본인 글 제외용)
+     * @param postType 유형 필터 (PROJECT/CARD_NEWS, null이면 전체)
      */
     List<FeedItemResponse> selectPublicFeed(@Param("cursor") Long cursor,
                                             @Param("limit") int limit,
