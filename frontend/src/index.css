@@ -68,8 +68,16 @@
 }
 .hw-mfade { animation: hw-mfade 0.15s ease both; }
 .hw-mrise { animation: hw-mrise 0.2s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+
+/* 좋아요 목록 타일 등장 — 시안 hw-cell (중심에서 퍼지는 스태거, delay는 컴포넌트가 계산) */
+@keyframes hw-cell {
+  from { opacity: 0; transform: scale(0.86); }
+  to { opacity: 1; transform: none; }
+}
+.hw-cell { animation: hw-cell 0.46s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+
 @media (prefers-reduced-motion: reduce) {
-  .hw-mfade, .hw-mrise { animation: none; }
+  .hw-mfade, .hw-mrise, .hw-cell { animation: none; }
 }
 
 /* 다크 모드는 시안 확정 후 추가한다. @theme 값을 미디어쿼리로 재정의하는 방식. */
