@@ -1,10 +1,22 @@
 package com.helloworld.domain.post.service;
 
+import com.helloworld.domain.follow.service.FollowService;
+import com.helloworld.domain.like.service.PostLikeQueryService;
+import com.helloworld.domain.like.service.PostLikeQueryService.PostLikeStatus;
 import com.helloworld.domain.post.dto.request.PostCreateRequest;
+import com.helloworld.domain.post.dto.response.FeedItemResponse;
+import com.helloworld.domain.post.dto.response.FeedListResponse;
+import com.helloworld.domain.post.dto.response.PageInfoResponse;
 import com.helloworld.domain.post.dto.response.PostCreateResponse;
+import com.helloworld.domain.post.dto.response.PostDetailResponse;
+import com.helloworld.domain.post.dto.response.UserPostResponse;
 import com.helloworld.domain.post.entity.Post;
 import com.helloworld.domain.post.entity.PostMedia;
 import com.helloworld.domain.post.mapper.PostMapper;
+import com.helloworld.domain.post.mapper.PostTagRow;
+import com.helloworld.domain.user.service.UserService;
+import com.helloworld.global.common.CursorResponse;
+import com.helloworld.global.common.PageSize;
 import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -14,7 +26,9 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 게시물 비즈니스 로직 (서비스 계층).
@@ -34,6 +48,143 @@ import java.util.List;
 public class PostService {
 
     private final PostMapper postMapper;
+    private final FollowService followService;              // 팔로잉 user_id 목록 (Redis 정본, 피드 기준)
+    private final PostLikeQueryService postLikeQueryService; // 좋아요 배치 읽기 (Redis 정본)
+    private final UserService userService;                  // 대상 유저 존재 확인 (그리드 조회 시 USER_NOT_FOUND)
+
+    /**
+     * 메인 피드 조회 (팔로잉 기반 Pull, post_id 내림차순 커서).
+     * 설계서 5장: 내가 팔로우한 유저들의 최신 공개 게시물을 모아 보여준다.
+     * 팔로잉이 0명(신규 유저)이면 전체 공개 게시물 최신순으로 폴백한다.
+     *
+     * thumbnail_url은 조회 SQL이 직접(CARD_NEWS 등 null이면 첫 이미지 폴백),
+     * tech_stacks(post_tags)와 like_count/is_liked(Redis 정본)는 조회 후 배치로 채운다.
+     *
+     * @param loginUserId 로그인 사용자 id (인증 필수)
+     * @param cursor      직전 페이지 마지막 post_id (첫 페이지는 null)
+     * @param postType    유형 필터 (PROJECT/CARD_NEWS, 널·빈값이면 전체). 그 외 값이면 400.
+     * @param size        페이지 크기 ([1, PageSize.MAX]로 보정됨)
+     */
+    @Transactional(readOnly = true)
+    public FeedListResponse getFeed(Long loginUserId, Long cursor, String postType, int size) {
+        String type = validatePostTypeOrNull(postType); // null이면 전체, 값이 있으면 해당 유형만(탭 필터)
+        size = PageSize.clamp(size); // 과대/음수 요청 방어 (컨트롤러와 무관하게 서비스가 보장)
+        List<Long> followingIds = followService.getFollowingUserIds(loginUserId);
+
+        int fetch = size + 1; // has_next 판단용으로 1개 더 가져온다
+        List<FeedItemResponse> rows = followingIds.isEmpty()
+                ? postMapper.selectPublicFeed(cursor, fetch, loginUserId, type)
+                : postMapper.selectFeedByFollowing(followingIds, cursor, fetch, type);
+
+        boolean hasNext = rows.size() > size;
+        List<FeedItemResponse> feeds = hasNext ? new ArrayList<>(rows.subList(0, size)) : rows;
+
+        enrichFeed(feeds, loginUserId);
+
+        Long nextCursor = hasNext ? feeds.get(feeds.size() - 1).getPostId() : null;
+        return FeedListResponse.of(feeds, PageInfoResponse.of(nextCursor, hasNext));
+    }
+
+    /**
+     * 게시물 상세 조회. 조회 시 view_count를 1 증가시킨다(그래서 readOnly 아님).
+     * 비공개 글은 작성자 본인만 열람 가능하며, 아니면 POST_FORBIDDEN.
+     *
+     * like_count/is_liked는 Redis 정본, image_urls는 post_medias, tech_stacks는 post_tags,
+     * author.is_following은 팔로우 정본에서 각각 조회해 채운다.
+     *
+     * @param loginUserId 로그인 사용자 id (인증 필수)
+     * @param postId      대상 게시물 id
+     */
+    @Transactional
+    public PostDetailResponse getPostDetail(Long loginUserId, Long postId) {
+        PostDetailResponse detail = postMapper.selectPostDetail(postId);
+        if (detail == null) {
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+        }
+
+        // 비공개 글은 작성자만 열람 가능
+        boolean mine = detail.getAuthor().getUserId().equals(loginUserId);
+        if (Boolean.FALSE.equals(detail.getIsPublic()) && !mine) {
+            throw new BusinessException(ErrorCode.POST_FORBIDDEN);
+        }
+
+        // 조회수 증가(원자적) 후 반영된 값을 응답에 노출
+        postMapper.increaseViewCount(postId);
+        detail.setViewCount(detail.getViewCount() + 1);
+
+        // DB/Redis에서 오는 파생 값들을 채운다
+        detail.setTechStacks(postMapper.selectPostTechStacks(postId));
+        detail.setImageUrls(postMapper.selectPostImages(List.of(postId)).stream()
+                .map(PostMedia::getMediaUrl)
+                .toList());
+
+        PostLikeStatus like = postLikeQueryService.getLikeStatuses(List.of(postId), loginUserId).get(postId);
+        detail.setLikeCount(like != null ? like.likeCount() : 0L);
+        detail.setIsLiked(like != null && like.liked());
+
+        detail.getAuthor().setIsFollowing(
+                followService.isFollowing(loginUserId, detail.getAuthor().getUserId()));
+
+        return detail;
+    }
+
+    /**
+     * 유저 프로필 그리드 조회 (특정 유저 글의 썸네일만, post_id 내림차순 커서).
+     * 본인 프로필이면 비공개 글까지, 타인 프로필이면 공개 글만 보인다.
+     *
+     * @param viewerId     로그인 사용자 id (인증 필수, 본인/타인 판별용)
+     * @param targetUserId 그리드 주인 user_id (path)
+     * @param cursor       직전 페이지 마지막 post_id (첫 페이지는 null)
+     * @param size         페이지 크기 ([1, PageSize.MAX]로 보정됨)
+     */
+    @Transactional(readOnly = true)
+    public CursorResponse<UserPostResponse> getUserPosts(Long viewerId, Long targetUserId, Long cursor, int size) {
+        size = PageSize.clamp(size); // 과대/음수 요청 방어 (컨트롤러와 무관하게 서비스가 보장)
+        userService.ensureExists(targetUserId); // 없는 유저면 USER_NOT_FOUND (엔티티 로딩 없이 존재만 확인)
+
+        boolean onlyPublic = !targetUserId.equals(viewerId); // 본인이면 비공개 포함
+        List<UserPostResponse> fetched = postMapper.selectUserPosts(targetUserId, onlyPublic, cursor, size + 1);
+        return CursorResponse.of(fetched, size, UserPostResponse::getPostId);
+    }
+
+    /**
+     * 피드 유형 필터 값을 검증한다. 널·빈값이면 전체(null 반환), PROJECT/CARD_NEWS면 그 값,
+     * 그 외 값이면 COMMON_INVALID_PARAM(400). 게시물 생성과 같은 유형 상수를 참조해 표기를 일치시킨다.
+     */
+    private String validatePostTypeOrNull(String postType) {
+        if (postType == null || postType.isBlank()) {
+            return null;
+        }
+        String type = postType.trim();
+        if (!PostCreateRequest.TYPE_PROJECT.equals(type) && !PostCreateRequest.TYPE_CARD_NEWS.equals(type)) {
+            throw new BusinessException(ErrorCode.COMMON_INVALID_PARAM);
+        }
+        return type;
+    }
+
+    /**
+     * 피드 항목에 기술스택 태그(post_tags→tags)와 좋아요(Redis 정본)를 배치로 채운다.
+     * thumbnail_url은 조회 SQL이 직접 내려주므로 여기서 채우지 않는다.
+     */
+    private void enrichFeed(List<FeedItemResponse> feeds, Long loginUserId) {
+        if (feeds.isEmpty()) {
+            return;
+        }
+        List<Long> postIds = feeds.stream().map(FeedItemResponse::getPostId).toList();
+
+        Map<Long, List<String>> tagsByPost = new HashMap<>();
+        for (PostTagRow row : postMapper.selectPostTechStacksByPostIds(postIds)) {
+            tagsByPost.computeIfAbsent(row.getPostId(), k -> new ArrayList<>()).add(row.getTagName());
+        }
+        Map<Long, PostLikeStatus> likeStatuses = postLikeQueryService.getLikeStatuses(postIds, loginUserId);
+
+        for (FeedItemResponse feed : feeds) {
+            feed.setTechStacks(tagsByPost.getOrDefault(feed.getPostId(), List.of()));
+            PostLikeStatus status = likeStatuses.get(feed.getPostId());
+            feed.setLikeCount(status != null ? status.likeCount() : 0L);
+            feed.setIsLiked(status != null && status.liked());
+        }
+    }
 
     /**
      * 게시물 생성 (본문 + 이미지 + 기술스택 태그를 한 트랜잭션에 저장).
