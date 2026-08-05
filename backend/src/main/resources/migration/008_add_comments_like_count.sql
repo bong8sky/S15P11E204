@@ -1,5 +1,5 @@
 -- =====================================================================
--- 005. comments.like_count 추가 (댓글 좋아요 수 캐시)
+-- 008. comments.like_count 추가 (댓글 좋아요 수 캐시)
 --
 -- 배경: 댓글 좋아요의 정본은 Redis(comment:like:count:{id})이고, comment_likes 테이블은
 --       SQS Worker가 비동기로 채우는 백업이다. 댓글 목록에서 좋아요 수를 매번 COUNT 하지 않도록

@@ -26,8 +26,6 @@ public class DmMember {
     private Long userId;
     private String memberRole;          // OWNER, MEMBER
     private Long lastReadMessageId;     // 읽음 처리 / 안읽음 카운트 기준
-    private Boolean isAccepted;         // false=메시지 요청 대기 (인스타 '메시지 요청')
-    private Boolean isMuted;
     private LocalDateTime joinedAt;
     private LocalDateTime leftAt;       // NULL=참여중
 }

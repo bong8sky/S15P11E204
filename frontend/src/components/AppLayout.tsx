@@ -2,15 +2,18 @@ import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useLogout } from '@/features/auth/hooks'
 import { useStompConnectionStatus } from '@/socket/stompClient'
+import { useBadgeStore } from '@/stores/useBadgeStore'
+import { formatUnreadCount } from '@/features/chat/format'
 import PostComposerModal from '@/features/feed/components/PostComposerModal'
 
 /**
  * 로그인 후 화면들의 공통 셸 — 좌측 사이드바 + 본문.
  *
- * 사이드바는 모든 화면에 존재하므로 DM·알림 뱃지가 여기 붙는다(명세: "사이드바 뱃지 동기화").
- * 뱃지 값은 전역 WebSocket 개인 큐 push로 갱신되므로 stores/useBadgeStore에서 읽게 될 자리.
- *
- * 지금은 라우팅이 실제로 도는지 확인하기 위한 뼈대다. 디자인 시안 확정 후 채운다.
+ * 사이드바는 모든 화면에 존재하므로 DM 뱃지가 여기 붙는다(명세: "사이드바 뱃지 동기화").
+ * 값은 stores/useBadgeStore에서 읽는다 — 로그인·연결 시점 REST 스냅샷으로 seed되고,
+ * 개인 큐 push로 실시간 증가, 읽음 확인·재연결 때 재동기화된다(main.tsx의 등록 코드와
+ * features/chat/hooks.ts의 handleChatRoomUpdateEvent·resyncDmBadge 참고).
+ * 알림 뱃지는 알림 백엔드 자체가 없어 아직 자리만 비어있다.
  */
 
 // 검색은 사이드바 메뉴가 아니라 홈 상단 검색 바(features/search/SearchBar)로 진입한다.
@@ -27,6 +30,7 @@ export default function AppLayout() {
   // 로그아웃은 사이드바에 둔다 (계정 설정 화면은 만들지 않기로 확정)
   const { mutate: logout, isPending: isLoggingOut } = useLogout()
   const socketStatus = useStompConnectionStatus()
+  const dmUnreadCount = useBadgeStore((state) => state.dmUnreadCount)
 
   return (
     <div className="min-h-svh md:flex">
@@ -50,7 +54,7 @@ export default function AppLayout() {
                 end={end}
                 className={({ isActive }) =>
                   [
-                    'rounded-lg px-3 py-2 text-sm whitespace-nowrap transition-colors',
+                    'flex items-center gap-2 rounded-lg px-3 py-2 text-sm whitespace-nowrap transition-colors',
                     isActive
                       ? 'bg-brand-subtle text-brand font-semibold'
                       : 'text-ink-muted hover:bg-surface-muted hover:text-ink',
@@ -58,6 +62,11 @@ export default function AppLayout() {
                 }
               >
                 {label}
+                {to === '/chat' && dmUnreadCount > 0 && (
+                  <span className="bg-brand rounded-full px-1.5 py-0.5 text-xs font-semibold text-white">
+                    {formatUnreadCount(dmUnreadCount)}
+                  </span>
+                )}
               </NavLink>
             ))}
           </nav>

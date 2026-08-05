@@ -71,4 +71,23 @@
         </foreach>
     </insert>
 
+    <!-- 게시물 단건 조회 -->
+    <select id="selectById" resultType="com.helloworld.domain.post.entity.Post">
+        SELECT
+            post_id, user_id, post_type, content, thumbnail_url,
+            github_url, project_link, ai_summary,
+            view_count, like_count, comment_count, is_public,
+            created_at, updated_at
+        FROM posts
+        WHERE post_id = #{postId}
+    </select>
+
+    <!--
+      like_count 갱신 쿼리를 두지 않는다(팔로우와 같은 구조).
+      좋아요 반영이 부모 posts 행을 UPDATE하면 post_likes의 FK 검사가 잡는 S 락과
+      맞물려 데드락이 났고(동시 10건에서 8건 유실), +1/-1은 SQS 중복 전달에 멱등하지도 않았다.
+      카운트는 정본인 Redis에서 세고, 목록 조회는 실제 post_likes 행 수로 계산한다.
+      자세한 배경은 PostLikeRdbSyncer 자바독 참고.
+    -->
+
 </mapper>

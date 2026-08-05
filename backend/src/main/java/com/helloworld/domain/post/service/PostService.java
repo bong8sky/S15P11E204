@@ -5,10 +5,13 @@ import com.helloworld.domain.post.dto.response.PostCreateResponse;
 import com.helloworld.domain.post.entity.Post;
 import com.helloworld.domain.post.entity.PostMedia;
 import com.helloworld.domain.post.mapper.PostMapper;
+import com.helloworld.global.exception.BusinessException;
+import com.helloworld.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -67,19 +70,48 @@ public class PostService {
         return PostCreateResponse.of(postId);
     }
 
-    /** image_urls를 순번과 함께 post_medias(IMAGE)로 저장 */
+    /**
+     * 게시물 단건 조회 (없으면 예외).
+     * 다른 도메인(좋아요 등)이 "게시물이 실제로 존재하는지"를 확인할 때 이걸 쓴다.
+     * (Controller가 아니라 Service끼리 호출하므로 계층 규약 위반 아님)
+     */
+    @Transactional(readOnly = true)
+    public Post getPostOrThrow(Long postId) {
+        return postMapper.selectById(postId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.POST_NOT_FOUND));
+    }
+
+    /**
+     * image_urls를 순번과 함께 post_medias(IMAGE)로 저장.
+     *
+     * <p>빈 문자열을 걸러내는 이유: 그대로 넣으면 media_url이 빈 값인 행이 생겨
+     * 목록에서 깨진 이미지로 보인다. 걸러낸 뒤 순번을 다시 매겨 display_order에
+     * 구멍이 생기지 않게 한다(0,1,2...). 기술스택 저장도 같은 방식으로 빈 값을 건너뛴다.
+     *
+     * <p><b>걸러내는 판정은 요청 검증과 같은 {@code StringUtils.hasText}다</b>
+     * ({@code PostCreateRequest.isCardNewsImageValid}). 같은 술어를 쓰기 때문에
+     * "카드뉴스 검증은 통과했는데 저장할 이미지가 없다"가 나올 수 없다.
+     * 한쪽 판정만 바꾸면 그 대응이 깨지므로 두 곳을 함께 고쳐야 한다.
+     */
     private void saveImages(Long postId, List<String> imageUrls) {
         if (CollectionUtils.isEmpty(imageUrls)) {
             return;
         }
         List<PostMedia> medias = new ArrayList<>();
-        for (int i = 0; i < imageUrls.size(); i++) {
+        int order = 0;
+        for (String url : imageUrls) {
+            if (!StringUtils.hasText(url)) {
+                continue;
+            }
             medias.add(PostMedia.builder()
                     .postId(postId)
                     .mediaType("IMAGE")
-                    .mediaUrl(imageUrls.get(i))
-                    .displayOrder(i)
+                    .mediaUrl(url.trim())
+                    .displayOrder(order++)
                     .build());
+        }
+        if (medias.isEmpty()) {
+            return;
         }
         postMapper.insertPostMedias(medias);
     }

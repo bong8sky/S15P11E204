@@ -18,4 +18,7 @@ public class ChatRoomCounterpart {
     private Long userId;
     private String nickname;
     private String profileImageUrl;
+
+    /** 이 사람이 어디까지 읽었는지 (읽음 표시용). 아직 안 읽었으면 null */
+    private Long lastReadMessageId;
 }

@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 게시물 DB 접근 (MyBatis). SQL은 resources/mapper/post/PostMapper.xml 에 작성.
@@ -19,6 +20,9 @@ public interface PostMapper {
 
     /** 게시물 등록. 성공 시 post.postId 채워짐 */
     int insertPost(Post post);
+
+    /** 게시물 단건 조회 (좋아요 토글 시 존재 확인 + 작성자 id 확인용) */
+    Optional<Post> selectById(@Param("postId") Long postId);
 
     /** 미디어(이미지 등) 목록 일괄 등록 */
     int insertPostMedias(@Param("medias") List<PostMedia> medias);

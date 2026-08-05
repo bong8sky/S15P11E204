@@ -157,7 +157,12 @@ CREATE TABLE post_likes (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (like_id),
     UNIQUE KEY uk_post_likes (post_id, user_id),
-    KEY idx_post_likes_user (user_id),
+    -- 커서 페이지네이션용 복합 인덱스 (005). 목록 조회 두 개가
+    -- "WHERE post_id/user_id = ? AND like_id < ? ORDER BY like_id DESC" 형태라
+    -- 두 번째 컬럼이 like_id여야 정렬까지 인덱스로 받는다(filesort 제거).
+    -- idx_post_likes_user_cursor 의 선두가 user_id라 fk_post_likes_user 의 인덱스 요건도 만족한다.
+    KEY idx_post_likes_post_cursor (post_id, like_id),
+    KEY idx_post_likes_user_cursor (user_id, like_id),
     CONSTRAINT fk_post_likes_post FOREIGN KEY (post_id) REFERENCES posts (post_id),
     CONSTRAINT fk_post_likes_user FOREIGN KEY (user_id) REFERENCES users (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -279,8 +284,6 @@ CREATE TABLE dm_members (
     user_id              BIGINT      NOT NULL,
     member_role          VARCHAR(10) NOT NULL DEFAULT 'MEMBER' COMMENT 'OWNER, MEMBER',
     last_read_message_id BIGINT      NULL COMMENT '읽음 처리 / 안읽음 카운트',
-    is_accepted          BOOLEAN     NOT NULL DEFAULT TRUE COMMENT 'false=메시지 요청 대기',
-    is_muted             BOOLEAN     NOT NULL DEFAULT FALSE,
     joined_at            DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     left_at              DATETIME    NULL COMMENT '나가기 soft (NULL=참여중)',
     PRIMARY KEY (member_id),
