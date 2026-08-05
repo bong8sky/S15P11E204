@@ -37,7 +37,9 @@ docker exec -it helloworld-mysql mysql -uroot -p helloworld
 | 005 | `dm_messages (room_id, message_id, sender_id)` 인덱스 추가 (대화 목록 성능) | ✅ 2026-08-04 |
 | 006 | `post_likes` 커서 인덱스 2개 추가 + 중복된 `idx_post_likes_user` 제거 | ✅ 2026-08-05 (실측 확인) |
 | 007 | `dm_members.is_accepted` / `is_muted` 제거 (기능 미구현 확정) | ✅ 2026-08-05 |
-| 008 | `github_accounts` / `github_stats` 테이블 추가 (잔디 · 기술스택 연동) | ⬜ 미적용 |
+| 008 | `posts.content` ngram FULLTEXT 인덱스 추가 (검색 파트 — **없으면 통합검색 기본(ALL)이 500**) | ✅ 2026-08-05 (실측 확인) |
+| 009 | `search_histories (user_id, keyword, search_type)` UNIQUE 추가 (검색어 자동저장 UPSERT 원자성) | ✅ 2026-08-05 (실측 확인) |
+| 010 | `github_accounts` / `github_stats` 테이블 추가 (잔디 · 기술스택 연동) | ⬜ 미적용 |
 
 > **이 표는 사람이 손으로 적는 메모입니다 — 실제 DB와 어긋날 수 있습니다.**
 > 2026-08-05에 전수 점검해보니 006이 이미 적용돼 있는데 표에는 "미적용"으로 남아 있었습니다.
@@ -56,6 +58,14 @@ docker exec -it helloworld-mysql mysql -uroot -p helloworld
 > 2026-08-04에 두 브랜치가 동시에 `005`를 써서 충돌했습니다
 > (채팅 인덱스 / `post_likes` 인덱스). 아직 적용되지 않은 `post_likes` 쪽을 `006`으로 바꿔 정리했습니다.
 > 이미 운영에 적용된 번호는 바꿀 수 없으니(적용 기록이 어긋납니다), **미적용 쪽을 양보**하면 됩니다.
+>
+> 2026-08-05에 같은 일이 또 있었습니다. GitHub 연동 브랜치가 `007`로 시작해
+> `008`까지 밀렸다가 최종 `010`이 됐는데, **번호를 정한 시점에는 비어 있던 자리**를
+> 브랜치가 열려 있는 동안 develop이 세 번(007·008·009) 가져갔기 때문입니다.
+>
+> 교훈은 "처음에 잘 고르기"가 아니라 **번호는 머지 직전에 확정한다**는 쪽입니다.
+> 브랜치가 오래 열려 있을수록 어긋날 확률이 올라가므로, MR을 올리기 직전에
+> `git fetch` 후 이 디렉터리를 다시 확인하고 필요하면 그때 파일명을 바꾸세요.
 
 > **시드 데이터 수정 규칙**: 이미 실행된 파일을 고치면 환경마다 상태가 어긋납니다.
 > 태그를 바꿀 때는 `002`를 수정하지 말고 `003_*.sql`을 새로 만들어 INSERT/UPDATE/DELETE 하세요.
