@@ -21,13 +21,13 @@ import {
   toggleLike,
 } from './api'
 import type {
+  FeedItem,
   FeedResponse,
   LikedPostsResponse,
   PostComment,
   PostCommentsResponse,
   PostCreateRequest,
   PostDetailResponse,
-  PostSummary,
   PostType,
 } from './types'
 
@@ -47,8 +47,11 @@ export function useFeed(postType?: PostType) {
     queryFn: ({ pageParam }) =>
       getPosts({ cursor: pageParam, size: FEED_PAGE_SIZE, post_type: postType }),
     initialPageParam: undefined as number | undefined,
+    // 피드만 페이징 정보가 page_info로 중첩돼 온다 (다른 목록은 최상위 next_cursor/has_next).
     getNextPageParam: (lastPage) =>
-      lastPage.has_next ? (lastPage.next_cursor ?? undefined) : undefined,
+      lastPage.page_info.has_next
+        ? (lastPage.page_info.next_cursor ?? undefined)
+        : undefined,
   })
 }
 
@@ -108,14 +111,14 @@ export function useSubmitPost() {
 function patchFeedPost(
   data: InfiniteData<FeedResponse> | undefined,
   postId: number,
-  patch: (post: PostSummary) => Partial<PostSummary>,
+  patch: (post: FeedItem) => Partial<FeedItem>,
 ) {
   if (!data) return data
   return {
     ...data,
     pages: data.pages.map((page) => ({
       ...page,
-      posts: page.posts.map((post) =>
+      feeds: page.feeds.map((post) =>
         post.post_id === postId ? { ...post, ...patch(post) } : post,
       ),
     })),
@@ -354,8 +357,8 @@ export function useCreateComment(postId: number) {
 }
 
 /**
- * AI 요약 생성. 성공하면 상세 캐시의 ai_summary를 채운다 — 이후 버튼은 접기/펼치기만
- * 하고 다시 부르지 않는다 (usePostDetail의 데이터가 곧 버튼 상태).
+ * AI 요약 생성. 성공하면 상세 캐시의 summary(서버 키 기준)를 채운다 — 이후 버튼은
+ * 접기/펼치기만 하고 다시 부르지 않는다 (usePostDetail의 데이터가 곧 버튼 상태).
  */
 export function useGenerateAiSummary(postId: number) {
   const queryClient = useQueryClient()
@@ -364,7 +367,7 @@ export function useGenerateAiSummary(postId: number) {
     onSuccess: ({ summary }) => {
       queryClient.setQueryData<PostDetailResponse>(
         ['posts', 'detail', postId],
-        (old) => old && { ...old, ai_summary: summary },
+        (old) => old && { ...old, summary },
       )
     },
   })

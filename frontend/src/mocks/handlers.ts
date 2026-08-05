@@ -406,6 +406,9 @@ function extrasOf(postId: number): PostExtras {
   }
 }
 
+// 상세 조회수 — 실서버처럼 조회할 때마다 1씩 오른다. 세션 내 메모리로 충분해 저장은 안 한다.
+const viewCounts = new Map<number, number>()
+
 /** AI 요약 목 생성 — 본문 첫 문장과 기술 스택으로 그럴듯한 마크다운 요약을 만든다. */
 function mockSummaryOf(post: PostSummary): string {
   const firstLine =
@@ -1340,6 +1343,10 @@ export const handlers = [
   }),
 
   // ── 피드 목록 — post_id 내림차순, cursor(마지막 post_id)보다 작은 것부터 size개 ──
+  // 응답은 실서버(FeedListResponse, BE e012b8a) 모양: feeds 배열 + page_info 중첩.
+  // 피드는 image_urls 대신 대표컷 1장(thumbnail_url, 카드뉴스는 첫 이미지 폴백)만 준다.
+  // post_type 필터만은 실서버에 없어도 유지한다 — 카테고리 탭 개발용이고, 백엔드에
+  // 필터 추가를 요청해 둔 상태(feed/api.ts getPosts 주석).
   http.get('/api/posts', async ({ request }) => {
     await delay(400)
     const url = new URL(request.url)
@@ -1354,16 +1361,28 @@ export const handlers = [
       .filter((post) => cursor === null || post.post_id < cursor)
 
     // 작성자는 저장된 스냅샷이 아니라 조회 시점의 최신 프로필로 채운다(실서버의 JOIN 대용).
-    const posts = filtered
-      .slice(0, size)
-      .map((post) => ({ ...post, author: resolveAuthor(post.author) }))
+    const feeds = filtered.slice(0, size).map((post) => ({
+      post_id: post.post_id,
+      post_type: post.post_type,
+      author: resolveAuthor(post.author),
+      content: post.content,
+      // 실서버 COALESCE 폴백과 동일: 썸네일이 없으면(주로 카드뉴스) 첫 이미지가 대표컷.
+      thumbnail_url: post.thumbnail_url ?? post.image_urls[0] ?? null,
+      tech_stacks: post.tech_stacks,
+      like_count: post.like_count,
+      comment_count: post.comment_count,
+      is_liked: post.is_liked,
+      created_at: post.created_at,
+    }))
     return HttpResponse.json({
       status: 'SUCCESS',
       message: '피드 조회 성공',
       data: {
-        posts,
-        next_cursor: posts.length > 0 ? posts[posts.length - 1].post_id : null,
-        has_next: filtered.length > size,
+        feeds,
+        page_info: {
+          next_cursor: feeds.length > 0 ? feeds[feeds.length - 1].post_id : null,
+          has_next: filtered.length > size,
+        },
       },
     })
   }),
@@ -1503,7 +1522,7 @@ export const handlers = [
     })
   }),
 
-  // ── 게시글 상세 — 피드 카드 필드 + 상세 전용 컬럼(extrasOf) ──
+  // ── 게시글 상세 — 실서버(PostDetailResponse) 모양: 평평한 필드 + summary(=ai_summary) ──
   http.get('/api/posts/:postId', async ({ params }) => {
     await delay(350)
     const post = mockPosts.find((p) => p.post_id === Number(params.postId))
@@ -1513,13 +1532,29 @@ export const handlers = [
         { status: 404 },
       )
     }
+    const extras = extrasOf(post.post_id)
+    const viewCount = (viewCounts.get(post.post_id) ?? 0) + 1
+    viewCounts.set(post.post_id, viewCount)
     return HttpResponse.json({
       status: 'SUCCESS',
       message: '게시물 조회 성공',
       data: {
-        ...post,
-        author: resolveAuthor(post.author),
-        ...extrasOf(post.post_id),
+        post_id: post.post_id,
+        post_type: post.post_type,
+        // 실서버는 상세에서 is_following을 항상 채운다 — 목은 팔로우 정본이 없어 false 고정.
+        author: { ...resolveAuthor(post.author), is_following: false },
+        thumbnail_url: post.thumbnail_url,
+        content: post.content,
+        github_url: extras.github_url,
+        deploy_url: extras.deploy_url,
+        summary: extras.ai_summary,
+        tech_stacks: post.tech_stacks,
+        image_urls: post.image_urls,
+        like_count: post.like_count,
+        comment_count: post.comment_count,
+        view_count: viewCount,
+        is_liked: post.is_liked,
+        created_at: post.created_at,
       },
     })
   }),

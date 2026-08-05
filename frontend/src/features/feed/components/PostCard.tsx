@@ -1,25 +1,21 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import UserAvatar from '@/components/UserAvatar'
-import { formatRelativeTime, toExcerpt } from '../format'
+import { displayNickname, formatRelativeTime, toExcerpt } from '../format'
 import { useToggleLike } from '../hooks'
 import CommentListModal from './CommentListModal'
 import LikeListModal from './LikeListModal'
-import type { PostSummary } from '../types'
+import type { FeedItem } from '../types'
 
 const MAX_VISIBLE_TAGS = 4
 
-export default function PostCard({ post }: { post: PostSummary }) {
+export default function PostCard({ post }: { post: FeedItem }) {
   const [isLikesOpen, setLikesOpen] = useState(false)
   const [isCommentsOpen, setCommentsOpen] = useState(false)
   const { mutate: toggleLike, isPending: isToggling } = useToggleLike()
-  // PROJECT는 썸네일, CARD_NEWS는 첫 장을 커버로 쓴다.
-  const cover =
-    post.post_type === 'PROJECT'
-      ? post.thumbnail_url
-      : (post.image_urls[0] ?? null)
-  const hiddenImageCount =
-    post.post_type === 'CARD_NEWS' ? post.image_urls.length - 1 : 0
+  // 커버는 서버가 내려준 대표컷 1장 — 프로젝트는 썸네일, 카드뉴스는 첫 장 폴백(서버 COALESCE).
+  // 피드 응답엔 나머지 이미지가 안 오므로 "+N장" 오버레이는 상세(캐러셀)에서만 안다.
+  const cover = post.thumbnail_url ?? null
   const visibleTags = post.tech_stacks.slice(0, MAX_VISIBLE_TAGS)
   const hiddenTagCount = post.tech_stacks.length - visibleTags.length
   // 코드 블록·이미지만으로 이뤄진 글은 마크다운 기호를 걷어내면 빈 문자열이 된다.
@@ -36,7 +32,7 @@ export default function PostCard({ post }: { post: PostSummary }) {
           <UserAvatar user={post.author} />
           <div className="min-w-0 flex-1">
             <p className="text-ink truncate text-sm font-semibold">
-              {post.author.nickname}
+              {displayNickname(post.author)}
             </p>
             <p className="text-ink-subtle text-xs">
               <time dateTime={post.created_at}>
@@ -65,11 +61,6 @@ export default function PostCard({ post }: { post: PostSummary }) {
               loading="lazy"
               className="bg-surface-muted aspect-video w-full object-cover"
             />
-            {hiddenImageCount > 0 && (
-              <span className="absolute right-2 bottom-2 rounded-full bg-black/60 px-2 py-0.5 text-xs text-white">
-                +{hiddenImageCount}
-              </span>
-            )}
           </div>
         )}
 

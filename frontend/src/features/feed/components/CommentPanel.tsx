@@ -196,7 +196,7 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
 
 /**
  * AI 요약 — 프로토타입의 4상태 버튼.
- * ai_summary 있음 → '요약 펼치기/접기' 토글 (생성 API 호출 없음)
+ * summary(서버 posts.ai_summary) 있음 → '요약 펼치기/접기' 토글 (생성 API 호출 없음)
  * 없음 → 'AI 요약' 클릭 시 생성 → 성공하면 상세 캐시에 저장돼 곧바로 '있음' 상태가 된다.
  */
 function AiSummarySection({ post }: { post: PostDetailResponse }) {
@@ -207,7 +207,7 @@ function AiSummarySection({ post }: { post: PostDetailResponse }) {
     isError: isGenerateError,
     error: generateError,
   } = useGenerateAiSummary(post.post_id)
-  const summary = post.ai_summary
+  const summary = post.summary
 
   return (
     <div className="mt-3">
