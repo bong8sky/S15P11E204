@@ -2,7 +2,6 @@ import { apiClient } from '@/api/client'
 import type { ApiResponse } from '@/api/types'
 import type {
   RecentSearch,
-  SaveSearchHistoryRequest,
   SearchAllResponse,
   SearchTabResponse,
   SearchTabType,
@@ -40,11 +39,6 @@ export async function getRecentSearches(): Promise<RecentSearch[]> {
     { params: { limit: 10 } },
   )
   return data.data
-}
-
-/** 결과 클릭 신호 — 검색어를 기록 최상단으로. 실패해도 화면 흐름에는 영향 없는 부가 기능. */
-export async function saveSearchHistory(request: SaveSearchHistoryRequest) {
-  await apiClient.post('/api/search/history', request)
 }
 
 /** 실제 백엔드 라우트는 /recent다(SearchController.java 확인) — /history는 존재한 적 없다. */

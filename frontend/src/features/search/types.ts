@@ -65,10 +65,3 @@ export interface RecentSearch {
   search_type: SearchType
   searched_at: string
 }
-
-/** 결과 클릭 시 검색어를 기록 최상단으로 갱신하는 신호 (명세: 검색 기록 저장/갱신). */
-export interface SaveSearchHistoryRequest {
-  keyword: string
-  type: SearchType
-  clicked_id?: number
-}
