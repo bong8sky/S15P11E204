@@ -5,7 +5,7 @@ import { formatRelativeTime, formatUnreadCount, roomDisplayName } from '../forma
 import { useDebounce } from '@/hooks/useDebounce'
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
 import UserAvatar from '@/components/UserAvatar'
-import CreateGroupChatModal from './CreateGroupChatModal'
+import NewChatModal from './NewChatModal'
 
 const ICON_PROPS = {
   fill: 'none',
@@ -39,7 +39,7 @@ function GroupAvatar({ className = 'h-12 w-12' }: { className?: string }) {
 export default function ChatRoomList() {
   const [keyword, setKeyword] = useState('')
   const debouncedKeyword = useDebounce(keyword, 300)
-  const [isGroupModalOpen, setGroupModalOpen] = useState(false)
+  const [isNewChatModalOpen, setNewChatModalOpen] = useState(false)
 
   const {
     data,
@@ -66,15 +66,14 @@ export default function ChatRoomList() {
           )}
           <button
             type="button"
-            aria-label="새 그룹 채팅"
-            onClick={() => setGroupModalOpen(true)}
+            aria-label="새 대화 시작"
+            onClick={() => setNewChatModalOpen(true)}
             className="border-line text-ink-muted hover:bg-surface-muted hover:text-ink ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors"
           >
             <svg width="17" height="17" viewBox="0 0 24 24" strokeWidth="1.75" {...ICON_PROPS}>
-              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-              <circle cx="9" cy="7" r="4" />
-              <line x1="19" x2="19" y1="8" y2="14" />
-              <line x1="22" x2="16" y1="11" y2="11" />
+              <circle cx="12" cy="12" r="9" />
+              <line x1="12" y1="8" x2="12" y2="16" />
+              <line x1="8" y1="12" x2="16" y2="12" />
             </svg>
           </button>
         </div>
@@ -197,9 +196,7 @@ export default function ChatRoomList() {
         )}
       </div>
 
-      {isGroupModalOpen && (
-        <CreateGroupChatModal onClose={() => setGroupModalOpen(false)} />
-      )}
+      {isNewChatModalOpen && <NewChatModal onClose={() => setNewChatModalOpen(false)} />}
     </div>
   )
 }

@@ -1150,7 +1150,7 @@ export const handlers = [
       }),
     )
 
-    // 그룹방(CreateGroupChatModal로 생성) — 메시지 이력을 지어내지 않으므로
+    // 그룹방(NewChatModal로 생성) — 메시지 이력을 지어내지 않으므로
     // last_message는 항상 null, unread_count는 항상 0(방금 만들었을 때뿐이라 자연스럽다).
     const myGroupEntries = [...mockGroupRooms.entries()].filter(([, members]) =>
       members.includes(viewerId),
