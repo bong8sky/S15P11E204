@@ -22,7 +22,7 @@ export interface SearchUserItem {
 export interface SearchPostItem {
   post_id: number
   /** Markdown 원문 — 화면에서는 toExcerpt로 발췌해 보여준다. */
-  content: string
+  content_preview: string
   thumbnail_url: string | null
   author: {
     user_id: number
@@ -33,7 +33,7 @@ export interface SearchPostItem {
 /** 기술스택 매칭 게시물 — matched_stacks에는 검색어와 매칭된 태그만 담긴다. */
 export interface SearchStackItem {
   post_id: number
-  content: string
+  content_preview: string
   thumbnail_url: string | null
   matched_stacks: string[]
 }
