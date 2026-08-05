@@ -7,8 +7,6 @@ import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
 import { useFollowingList } from '@/features/profile/hooks'
 import { useCreateChatRoom } from '../hooks'
 
-const MIN_MEMBERS = 2
-
 const ICON_PROPS = {
   fill: 'none',
   stroke: 'currentColor',
@@ -17,15 +15,19 @@ const ICON_PROPS = {
 }
 
 /**
- * "새 그룹 만들기" — 유저 검색 API가 아직 없어서(features/search 미구현), 이미 실제로
- * 동작하는 팔로잉 목록에서 2명 이상 골라 그룹방을 만드는 것으로 대신한다. 아무나 검색해서
- * 초대하는 게 아니라 "내가 팔로우하는 사람 중에서만" 고를 수 있다는 한계가 있다 — 진짜
- * 사용자 검색 API가 나오면 그때 범위를 넓힌다.
+ * "새 대화 시작" — 1명을 고르면 1:1 대화, 2명 이상 고르면 그룹 채팅이 시작된다.
+ * 백엔드 POST /api/chat/rooms가 target_user_ids 원소 수로 DIRECT/GROUP을 가르므로
+ * (features/chat/types.ts CreateChatRoomRequest 주석), 프론트도 같은 요청 하나로 두 경우를
+ * 다 처리한다 — 인원수에 따라 별도 엔드포인트를 부르지 않는다.
+ *
+ * 유저 검색 API가 아직 없어서(features/search 미구현), 이미 실제로 동작하는 팔로잉
+ * 목록에서 고르는 것으로 대신한다. 아무나 검색해서 시작하는 게 아니라 "내가 팔로우하는
+ * 사람 중에서만" 고를 수 있다는 한계가 있다 — 진짜 사용자 검색 API가 나오면 그때 범위를 넓힌다.
  *
  * 검색창은 서버 API가 아니라, 이미 불러온(무한 스크롤로 로드된) 팔로잉 페이지들을
  * 클라이언트에서 닉네임으로 필터링한다 — 아직 안 불러온 뒤쪽 페이지는 검색에 안 잡힌다.
  */
-export default function CreateGroupChatModal({ onClose }: { onClose: () => void }) {
+export default function NewChatModal({ onClose }: { onClose: () => void }) {
   const myUserId = useAuthStore((state) => state.userId)
   const navigate = useNavigate()
 
@@ -64,21 +66,26 @@ export default function CreateGroupChatModal({ onClose }: { onClose: () => void 
         onClose()
         navigate(`/chat/${room.room_id}`)
       },
-      onError: () => setErrorMessage('그룹방을 만들지 못했습니다.'),
+      onError: () =>
+        setErrorMessage(
+          selected.size === 1 ? '대화를 시작하지 못했습니다.' : '그룹방을 만들지 못했습니다.',
+        ),
     })
   }
 
   const selectedUsers = allUsers.filter((user) => selected.has(user.user_id))
+  const createLabel = selected.size >= 2 ? '그룹 만들기' : '대화 시작하기'
 
   return (
-    <Modal onClose={onClose} label="새 그룹 만들기" className="flex max-w-md flex-col">
-      <h2 className="text-ink mb-1 text-lg font-bold tracking-tight">새 그룹 채팅</h2>
+    <Modal onClose={onClose} label="새 대화 시작" className="flex max-w-md flex-col">
+      <h2 className="text-ink mb-1 text-lg font-bold tracking-tight">새 대화 시작</h2>
       <p className="text-ink-muted mb-4 text-xs leading-relaxed">
-        팔로잉 중인 사람만 초대할 수 있어요. {MIN_MEMBERS}명 이상 선택하면 만들 수 있습니다.
+        팔로잉 중인 사람만 선택할 수 있어요. 1명을 선택하면 1:1 대화가, 2명 이상 선택하면 그룹
+        채팅이 시작돼요.
       </p>
 
       <div className="mb-3 flex items-baseline gap-2">
-        <span className="text-ink text-[13px] font-semibold">초대할 사람</span>
+        <span className="text-ink text-[13px] font-semibold">대화 상대</span>
         <span className="text-ink-subtle font-mono text-[11px] tabular-nums">
           {selected.size}명 선택됨
         </span>
@@ -198,10 +205,10 @@ export default function CreateGroupChatModal({ onClose }: { onClose: () => void 
         <button
           type="button"
           onClick={handleCreate}
-          disabled={selected.size < MIN_MEMBERS || isCreating}
+          disabled={selected.size === 0 || isCreating}
           className="bg-brand hover:bg-brand-hover rounded-lg px-4 py-2 text-sm font-semibold text-white transition-colors disabled:opacity-50"
         >
-          그룹 만들기
+          {createLabel}
         </button>
       </div>
     </Modal>
