@@ -316,6 +316,9 @@ interface SeedComment {
 /** comment_count만큼 결정적으로 생성해 캐시한다 — 페이지네이션이 요청 간에 흔들리지 않게. */
 const commentsCache = new Map<number, SeedComment[]>()
 
+/** 댓글 좋아요 — comment_id -> 좋아요 누른 viewer_id 집합. like_count는 이 집합의 크기다. */
+const commentLikedBy = new Map<number, Set<number>>()
+
 function commentsOf(post: PostSummary): SeedComment[] {
   const cached = commentsCache.get(post.post_id)
   if (cached) return cached
@@ -1518,13 +1521,16 @@ export const handlers = [
     const sizeParam = Number(url.searchParams.get('size'))
     const size = sizeParam > 0 ? Math.min(sizeParam, 50) : 5
     const all = [...commentsOf(post)].sort((a, b) => a.comment_id - b.comment_id)
-    const items = all.slice(page * size, page * size + size).map((comment) => ({
-      ...comment,
-      updated_at: comment.created_at,
-      is_mine: comment.author.user_id === viewerId,
-      like_count: 0,
-      is_liked: false,
-    }))
+    const items = all.slice(page * size, page * size + size).map((comment) => {
+      const likedBy = commentLikedBy.get(comment.comment_id)
+      return {
+        ...comment,
+        updated_at: comment.created_at,
+        is_mine: comment.author.user_id === viewerId,
+        like_count: likedBy?.size ?? 0,
+        is_liked: viewerId !== null && (likedBy?.has(viewerId) ?? false),
+      }
+    })
     return HttpResponse.json({
       status: 'SUCCESS',
       message: '댓글 조회 성공',
@@ -1612,6 +1618,28 @@ export const handlers = [
       { status: 'SUCCESS', message: '댓글이 등록되었습니다.', data: { comment_id: created.comment_id } },
       { status: 201 },
     )
+  }),
+
+  // ── 댓글 좋아요 토글 ──
+  http.post('/api/comments/:commentId/like', ({ params, request }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    const commentId = Number(params.commentId)
+    const likedBy = commentLikedBy.get(commentId) ?? new Set<number>()
+    const isLiked = likedBy.has(viewerId)
+    if (isLiked) likedBy.delete(viewerId)
+    else likedBy.add(viewerId)
+    commentLikedBy.set(commentId, likedBy)
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: isLiked ? '댓글 좋아요를 취소했습니다.' : '댓글에 좋아요를 눌렀습니다.',
+      data: { is_liked: !isLiked, like_count: likedBy.size },
+    })
   }),
 
   // ── AI 요약 생성 — 생성 후 저장까지 한다 (다음 상세 조회부터는 ai_summary가 채워져 옴) ──

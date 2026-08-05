@@ -18,6 +18,7 @@ import {
   getPostDetail,
   getPostLikes,
   getPosts,
+  toggleCommentLike,
   toggleLike,
 } from './api'
 import type {
@@ -413,6 +414,55 @@ export function useCreateComment(postId: number) {
               ),
             })),
           },
+      )
+    },
+  })
+}
+
+/**
+ * 댓글 좋아요 토글 — 낙관적 업데이트, 실패 시 롤백 (게시물 좋아요와 같은 패턴).
+ * 좋아요한 댓글 목록 같은 별도 화면이 없어 patchFeedPost류의 다중 캐시 동기화는 필요 없다 —
+ * 이 게시물의 댓글 캐시(['posts','comments',postId]) 하나만 고치면 된다.
+ */
+export function useToggleCommentLike(postId: number) {
+  const queryClient = useQueryClient()
+  const queryKey = ['posts', 'comments', postId]
+
+  const patchComment = (
+    old: InfiniteData<PostCommentsResponse> | undefined,
+    commentId: number,
+    patch: (comment: PostComment) => Partial<PostComment>,
+  ) =>
+    old && {
+      ...old,
+      pages: old.pages.map((page) => ({
+        ...page,
+        items: page.items.map((comment) =>
+          comment.comment_id === commentId ? { ...comment, ...patch(comment) } : comment,
+        ),
+      })),
+    }
+
+  return useMutation({
+    mutationFn: toggleCommentLike,
+    onMutate: async (commentId) => {
+      await queryClient.cancelQueries({ queryKey })
+      const previous = queryClient.getQueryData<InfiniteData<PostCommentsResponse>>(queryKey)
+      queryClient.setQueryData<InfiniteData<PostCommentsResponse>>(queryKey, (old) =>
+        patchComment(old, commentId, (comment) => ({
+          is_liked: !comment.is_liked,
+          like_count: comment.like_count + (comment.is_liked ? -1 : 1),
+        })),
+      )
+      return { previous }
+    },
+    onError: (_error, _commentId, context) => {
+      if (context?.previous) queryClient.setQueryData(queryKey, context.previous)
+    },
+    // 성공하면 서버가 계산한 최종 값으로 맞춘다 (다른 사용자의 좋아요와 경합 대비).
+    onSuccess: (data, commentId) => {
+      queryClient.setQueryData<InfiniteData<PostCommentsResponse>>(queryKey, (old) =>
+        patchComment(old, commentId, () => data),
       )
     },
   })

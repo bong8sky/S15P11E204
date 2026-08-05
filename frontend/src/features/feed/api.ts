@@ -112,6 +112,14 @@ export async function toggleLike(postId: number) {
   return data.data
 }
 
+/** 댓글 좋아요 토글 — 게시물 좋아요와 응답 모양이 같다({is_liked, like_count}). */
+export async function toggleCommentLike(commentId: number) {
+  const { data } = await apiClient.post<ApiResponse<ToggleLikeResponse>>(
+    `/api/comments/${commentId}/like`,
+  )
+  return data.data
+}
+
 /** 좋아요 누른 사용자 목록 — 커서 페이지네이션. */
 export async function getPostLikes(
   postId: number,

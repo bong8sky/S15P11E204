@@ -8,6 +8,7 @@ import {
   useCreateComment,
   useGenerateAiSummary,
   usePostComments,
+  useToggleCommentLike,
   useToggleLike,
 } from '../hooks'
 import LikeListModal from './LikeListModal'
@@ -27,6 +28,9 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const { mutate: toggleLike, isPending: isToggling } = useToggleLike()
   const { mutate: submitComment } = useCreateComment(post.post_id)
+  const { mutate: toggleCommentLike, isPending: isTogglingComment } = useToggleCommentLike(
+    post.post_id,
+  )
 
   const {
     data,
@@ -128,6 +132,26 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
                   <p className="text-ink mt-0.5 text-sm leading-relaxed break-words">
                     {comment.content}
                   </p>
+                  <div className="mt-1 flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => toggleCommentLike(comment.comment_id)}
+                      disabled={isTogglingComment}
+                      aria-pressed={comment.is_liked}
+                      aria-label={comment.is_liked ? '댓글 좋아요 취소' : '댓글 좋아요'}
+                      className={[
+                        'rounded p-0.5 text-xs transition-colors',
+                        comment.is_liked ? 'text-danger' : 'text-ink-subtle hover:text-danger',
+                      ].join(' ')}
+                    >
+                      {comment.is_liked ? '♥' : '♡'}
+                    </button>
+                    {comment.like_count > 0 && (
+                      <span className="text-ink-subtle text-[11px] tabular-nums">
+                        {comment.like_count}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </li>
             ))}
