@@ -35,7 +35,21 @@ docker exec -it helloworld-mysql mysql -uroot -p helloworld
 | 003 | `users.exp_point` / `level` 컬럼 제거 (미사용) | ✅ 2026-07-31 |
 | 004 | `dm_messages.client_message_id` 추가 + UNIQUE (중복 전송 방지) | ✅ 2026-08-03 |
 | 005 | `dm_messages (room_id, message_id, sender_id)` 인덱스 추가 (대화 목록 성능) | ✅ 2026-08-04 |
-| 006 | `post_likes` 커서 인덱스 2개 추가 + 중복된 `idx_post_likes_user` 제거 | ⬜ 미적용 |
+| 006 | `post_likes` 커서 인덱스 2개 추가 + 중복된 `idx_post_likes_user` 제거 | ✅ 2026-08-05 (실측 확인) |
+| 007 | `dm_members.is_accepted` / `is_muted` 제거 (기능 미구현 확정) | ✅ 2026-08-05 |
+
+> **이 표는 사람이 손으로 적는 메모입니다 — 실제 DB와 어긋날 수 있습니다.**
+> 2026-08-05에 전수 점검해보니 006이 이미 적용돼 있는데 표에는 "미적용"으로 남아 있었습니다.
+> 표를 근거로 판단하지 말고 **DB에 직접 물어보세요.**
+>
+> ```sql
+> -- 컬럼 추가/삭제 확인
+> SELECT COLUMN_NAME FROM information_schema.COLUMNS
+>  WHERE TABLE_SCHEMA='helloworld' AND TABLE_NAME='dm_members';
+> -- 인덱스 확인
+> SELECT DISTINCT INDEX_NAME FROM information_schema.STATISTICS
+>  WHERE TABLE_SCHEMA='helloworld' AND TABLE_NAME='post_likes';
+> ```
 
 > ⚠️ **번호를 정하기 전에 `git fetch` 후 `origin/develop`의 이 디렉터리를 확인하세요.**
 > 2026-08-04에 두 브랜치가 동시에 `005`를 써서 충돌했습니다

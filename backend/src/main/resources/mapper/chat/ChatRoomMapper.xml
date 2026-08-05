@@ -35,8 +35,8 @@
 
     <!--
       참여자 일괄 등록. 개설자(ownerId)는 OWNER, 나머지는 MEMBER 역할.
-      is_accepted는 컬럼 기본값(TRUE)을 그대로 사용한다.
-      (메시지 요청 기능은 팔로우 도메인 연계가 필요해 후속 과제)
+      메시지 요청(is_accepted)·알림 끄기(is_muted) 컬럼은 기능을 만들지 않기로 확정되어
+      migration/007에서 제거했다 — "모르는 사람도 대화할 수 있다", "mute 미구현"이 팀 결론이다.
     -->
     <insert id="insertMembers">
         INSERT INTO dm_members (
