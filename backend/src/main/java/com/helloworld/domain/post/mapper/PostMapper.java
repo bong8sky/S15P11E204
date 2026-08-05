@@ -47,10 +47,12 @@ public interface PostMapper {
      * @param followingIds 팔로우한 user_id 목록 (비어 있으면 호출하지 않는다)
      * @param cursor       직전 페이지 마지막 post_id (첫 페이지는 null)
      * @param limit        가져올 개수 (has_next 판단 위해 보통 size+1)
+     * @param postType     유형 필터 (PROJECT/CARD_NEWS, null이면 전체)
      */
     List<FeedItemResponse> selectFeedByFollowing(@Param("followingIds") List<Long> followingIds,
                                                  @Param("cursor") Long cursor,
-                                                 @Param("limit") int limit);
+                                                 @Param("limit") int limit,
+                                                 @Param("postType") String postType);
 
     /**
      * 신규 유저(팔로잉 0명) 폴백: 전체 공개 게시물 최신순 커서 조회. (인기순은 게시물 좋아요 부활 후 전환)
@@ -58,7 +60,8 @@ public interface PostMapper {
      */
     List<FeedItemResponse> selectPublicFeed(@Param("cursor") Long cursor,
                                             @Param("limit") int limit,
-                                            @Param("viewerId") Long viewerId);
+                                            @Param("viewerId") Long viewerId,
+                                            @Param("postType") String postType);
 
     /** 여러 게시물의 이미지(post_medias, IMAGE)를 post_id·display_order 순으로 배치 조회. */
     List<PostMedia> selectPostImages(@Param("postIds") List<Long> postIds);

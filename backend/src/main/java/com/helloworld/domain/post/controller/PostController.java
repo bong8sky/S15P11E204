@@ -60,10 +60,11 @@ public class PostController {
     }
 
     /**
-     * 메인 피드 조회 (GET /api/posts?cursor={lastPostId}&size=10)
+     * 메인 피드 조회 (GET /api/posts?cursor={lastPostId}&post_type={PROJECT|CARD_NEWS}&size=10)
      *
      * 팔로우한 유저들의 최신 공개 게시물을 커서(post_id 내림차순) 무한 스크롤로 내려준다.
      * 팔로잉이 없으면 전체 공개 게시물 최신순으로 폴백한다.
+     * post_type을 주면 해당 유형만(프론트 탭: 전체/프로젝트/카드뉴스), 없으면 전체를 내려준다.
      *
      * [학습 포인트] 오프셋이 아니라 커서 페이징인 이유
      *  - 무한 스크롤 중 새 글이 추가돼도 페이지가 밀리지 않는다(중복·누락 방지).
@@ -73,9 +74,10 @@ public class PostController {
     public ResponseEntity<ApiResponse<FeedListResponse>> getFeed(
             @LoginUserId Long userId,
             @RequestParam(required = false) Long cursor,
+            @RequestParam(value = "post_type", required = false) String postType,
             @RequestParam(defaultValue = "10") int size) {
-        // size 보정은 서비스가 PageSize로 일괄 처리한다(컨트롤러 중복 제거)
-        FeedListResponse data = postService.getFeed(userId, cursor, size);
+        // size 보정·post_type 검증은 서비스가 일괄 처리한다(컨트롤러 중복 제거)
+        FeedListResponse data = postService.getFeed(userId, cursor, postType, size);
         return ResponseEntity.ok(ApiResponse.success(data));
     }
 

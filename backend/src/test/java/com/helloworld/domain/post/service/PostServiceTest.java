@@ -31,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
@@ -66,14 +67,14 @@ class PostServiceTest {
     @DisplayName("팔로잉이 있으면 팔로잉 기반 조회로 피드를 만들고 좋아요·태그를 채운다")
     void followingFeed() {
         given(followService.getFollowingUserIds(ME)).willReturn(List.of(2L, 3L));
-        given(postMapper.selectFeedByFollowing(eq(List.of(2L, 3L)), isNull(), eq(11)))
+        given(postMapper.selectFeedByFollowing(eq(List.of(2L, 3L)), isNull(), eq(11), isNull()))
                 .willReturn(new ArrayList<>(List.of(feedItem(50L), feedItem(49L))));
         given(postMapper.selectPostTechStacksByPostIds(List.of(50L, 49L)))
                 .willReturn(List.of(tagRow(50L, "Spring"), tagRow(50L, "Redis")));
         given(postLikeQueryService.getLikeStatuses(List.of(50L, 49L), ME))
                 .willReturn(Map.of(50L, new PostLikeStatus(true, 7L)));
 
-        FeedListResponse res = postService.getFeed(ME, null, 10);
+        FeedListResponse res = postService.getFeed(ME, null, null, 10);
 
         assertThat(res.getFeeds()).hasSize(2);
 
@@ -98,15 +99,15 @@ class PostServiceTest {
     @DisplayName("팔로잉이 0명이면 전체 공개 피드로 폴백한다")
     void fallbackFeedForNewUser() {
         given(followService.getFollowingUserIds(ME)).willReturn(List.of());
-        given(postMapper.selectPublicFeed(isNull(), eq(11), eq(ME)))
+        given(postMapper.selectPublicFeed(isNull(), eq(11), eq(ME), isNull()))
                 .willReturn(new ArrayList<>(List.of(feedItem(9L))));
         given(postMapper.selectPostTechStacksByPostIds(List.of(9L))).willReturn(List.of());
         given(postLikeQueryService.getLikeStatuses(List.of(9L), ME)).willReturn(Map.of());
 
-        FeedListResponse res = postService.getFeed(ME, null, 10);
+        FeedListResponse res = postService.getFeed(ME, null, null, 10);
 
         assertThat(res.getFeeds()).hasSize(1);
-        verify(postMapper, never()).selectFeedByFollowing(any(), any(), anyInt());
+        verify(postMapper, never()).selectFeedByFollowing(any(), any(), anyInt(), any());
     }
 
     @Test
@@ -114,16 +115,41 @@ class PostServiceTest {
     void hasNextTrimsAndSetsCursor() {
         given(followService.getFollowingUserIds(ME)).willReturn(List.of(2L));
         // size=2 인데 3개 반환 → 다음 페이지 있음
-        given(postMapper.selectFeedByFollowing(eq(List.of(2L)), isNull(), eq(3)))
+        given(postMapper.selectFeedByFollowing(eq(List.of(2L)), isNull(), eq(3), isNull()))
                 .willReturn(new ArrayList<>(List.of(feedItem(30L), feedItem(29L), feedItem(28L))));
         given(postMapper.selectPostTechStacksByPostIds(List.of(30L, 29L))).willReturn(List.of());
         given(postLikeQueryService.getLikeStatuses(List.of(30L, 29L), ME)).willReturn(Map.of());
 
-        FeedListResponse res = postService.getFeed(ME, null, 2);
+        FeedListResponse res = postService.getFeed(ME, null, null, 2);
 
         assertThat(res.getFeeds()).extracting(FeedItemResponse::getPostId).containsExactly(30L, 29L);
         assertThat(res.getPageInfo().getHasNext()).isTrue();
         assertThat(res.getPageInfo().getNextCursor()).isEqualTo(29L);
+    }
+
+    @Test
+    @DisplayName("피드: post_type이 오면 해당 유형만 매퍼로 필터한다")
+    void feedFiltersByPostType() {
+        given(followService.getFollowingUserIds(ME)).willReturn(List.of());
+        given(postMapper.selectPublicFeed(isNull(), eq(11), eq(ME), eq("PROJECT")))
+                .willReturn(new ArrayList<>(List.of(feedItem(7L))));
+        given(postMapper.selectPostTechStacksByPostIds(List.of(7L))).willReturn(List.of());
+        given(postLikeQueryService.getLikeStatuses(List.of(7L), ME)).willReturn(Map.of());
+
+        postService.getFeed(ME, null, "PROJECT", 10);
+
+        verify(postMapper).selectPublicFeed(isNull(), eq(11), eq(ME), eq("PROJECT")); // 유형이 SQL로 전달됨
+    }
+
+    @Test
+    @DisplayName("피드: 알 수 없는 post_type이면 COMMON_INVALID_PARAM, 조회는 하지 않는다")
+    void feedRejectsInvalidPostType() {
+        assertThatThrownBy(() -> postService.getFeed(ME, null, "WRONG", 10))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.COMMON_INVALID_PARAM);
+
+        verify(followService, never()).getFollowingUserIds(anyLong()); // 검증이 먼저라 조회 자체를 안 탄다
     }
 
     @Test

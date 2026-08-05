@@ -125,6 +125,9 @@
           <foreach collection="followingIds" item="id" open="(" separator="," close=")">
               #{id}
           </foreach>
+          <if test="postType != null">
+              AND p.post_type = #{postType}
+          </if>
           <if test="cursor != null">
               AND p.post_id &lt; #{cursor}
           </if>
@@ -140,6 +143,9 @@
         JOIN users u ON u.user_id = p.user_id
         WHERE p.is_public = TRUE
           AND p.user_id != #{viewerId}
+          <if test="postType != null">
+              AND p.post_type = #{postType}
+          </if>
           <if test="cursor != null">
               AND p.post_id &lt; #{cursor}
           </if>

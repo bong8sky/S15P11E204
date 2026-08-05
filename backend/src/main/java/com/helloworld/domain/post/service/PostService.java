@@ -62,17 +62,19 @@ public class PostService {
      *
      * @param loginUserId 로그인 사용자 id (인증 필수)
      * @param cursor      직전 페이지 마지막 post_id (첫 페이지는 null)
+     * @param postType    유형 필터 (PROJECT/CARD_NEWS, 널·빈값이면 전체). 그 외 값이면 400.
      * @param size        페이지 크기 ([1, PageSize.MAX]로 보정됨)
      */
     @Transactional(readOnly = true)
-    public FeedListResponse getFeed(Long loginUserId, Long cursor, int size) {
+    public FeedListResponse getFeed(Long loginUserId, Long cursor, String postType, int size) {
+        String type = validatePostTypeOrNull(postType); // null이면 전체, 값이 있으면 해당 유형만(탭 필터)
         size = PageSize.clamp(size); // 과대/음수 요청 방어 (컨트롤러와 무관하게 서비스가 보장)
         List<Long> followingIds = followService.getFollowingUserIds(loginUserId);
 
         int fetch = size + 1; // has_next 판단용으로 1개 더 가져온다
         List<FeedItemResponse> rows = followingIds.isEmpty()
-                ? postMapper.selectPublicFeed(cursor, fetch, loginUserId)
-                : postMapper.selectFeedByFollowing(followingIds, cursor, fetch);
+                ? postMapper.selectPublicFeed(cursor, fetch, loginUserId, type)
+                : postMapper.selectFeedByFollowing(followingIds, cursor, fetch, type);
 
         boolean hasNext = rows.size() > size;
         List<FeedItemResponse> feeds = hasNext ? new ArrayList<>(rows.subList(0, size)) : rows;
@@ -143,6 +145,21 @@ public class PostService {
         boolean onlyPublic = !targetUserId.equals(viewerId); // 본인이면 비공개 포함
         List<UserPostResponse> fetched = postMapper.selectUserPosts(targetUserId, onlyPublic, cursor, size + 1);
         return CursorResponse.of(fetched, size, UserPostResponse::getPostId);
+    }
+
+    /**
+     * 피드 유형 필터 값을 검증한다. 널·빈값이면 전체(null 반환), PROJECT/CARD_NEWS면 그 값,
+     * 그 외 값이면 COMMON_INVALID_PARAM(400). 게시물 생성과 같은 유형 상수를 참조해 표기를 일치시킨다.
+     */
+    private String validatePostTypeOrNull(String postType) {
+        if (postType == null || postType.isBlank()) {
+            return null;
+        }
+        String type = postType.trim();
+        if (!PostCreateRequest.TYPE_PROJECT.equals(type) && !PostCreateRequest.TYPE_CARD_NEWS.equals(type)) {
+            throw new BusinessException(ErrorCode.COMMON_INVALID_PARAM);
+        }
+        return type;
     }
 
     /**
