@@ -26,7 +26,7 @@ import { BrandMark, Home, Bell, Send, Heart, User, SquarePlus, LogOut } from './
 const NAV = [
   { to: '/', label: '홈', short: '홈', end: true, Icon: Home },
   { to: '/notifications', label: '알림', short: '알림', end: false, Icon: Bell },
-  { to: '/chat', label: '채팅', short: '채팅', end: false, Icon: Send },
+  { to: '/chat', label: '대화', short: '대화', end: false, Icon: Send },
   { to: '/likes', label: '좋아요 목록', short: '좋아요', end: false, Icon: Heart },
   { to: '/users/me', label: '프로필', short: '프로필', end: false, Icon: User },
 ]

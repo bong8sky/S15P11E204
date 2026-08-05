@@ -19,6 +19,8 @@
   --color-brand-subtle: #fdf1e3;
   /* 시안 accent-700 — 레일·탭바의 활성 아이콘 색 (AppShell 수치) */
   --color-brand-strong: #ad5107;
+  /* 시안 accent-800 — 연오렌지(brand-subtle) 배경 위의 글자색 (그룹 만들기 버튼·선택 칩) */
+  --color-brand-deep: #8a4106;
 
   /* 표면 */
   --color-surface: #ffffff;

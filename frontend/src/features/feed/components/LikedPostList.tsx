@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getErrorMessage } from '@/api/errors'
 import Modal from '@/components/Modal'
+import Toast from '@/components/Toast'
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
+import { useToast } from '@/hooks/useToast'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { splitContent, toExcerpt } from '../format'
 import { useLikedPosts, useToggleLike } from '../hooks'
@@ -26,7 +28,7 @@ export default function LikedPostList() {
   const myUserId = useAuthStore((s) => s.userId)
   const [tab, setTab] = useState<PostType | undefined>(undefined)
   const [unlikeTarget, setUnlikeTarget] = useState<LikedPostItem | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
+  const { toast, showToast } = useToast()
   const { mutate: toggleLike } = useToggleLike()
   const {
     data,
@@ -44,18 +46,11 @@ export default function LikedPostList() {
     enabled: hasNextPage && !isFetchingNextPage,
   })
 
-  // 토스트는 시안 노출 시간(2600ms) 뒤 자동으로 사라진다.
-  useEffect(() => {
-    if (toast === null) return
-    const timer = setTimeout(() => setToast(null), 2600)
-    return () => clearTimeout(timer)
-  }, [toast])
-
   const confirmUnlike = () => {
     if (!unlikeTarget) return
     toggleLike(unlikeTarget.post_id) // 낙관 제거 — 실패 시 useToggleLike가 되돌린다
     setUnlikeTarget(null)
-    setToast('좋아요를 취소했어요.')
+    showToast('좋아요를 취소했어요.')
   }
 
   const TABS: { value: PostType | undefined; label: string }[] = [
@@ -203,16 +198,8 @@ export default function LikedPostList() {
         </Modal>
       )}
 
-      {/* 취소 토스트 — 시안 노출 2600ms. 승격은 두 번째 사용처가 생길 때(CLAUDE.md 배치 규칙). */}
-      {toast && (
-        <p
-          role="status"
-          aria-live="polite"
-          className="bg-ink text-surface fixed bottom-[86px] left-1/2 z-[80] -translate-x-1/2 rounded-[10px] px-4 py-2.5 text-[13.5px] font-semibold shadow-lg md:bottom-6"
-        >
-          {toast}
-        </p>
-      )}
+      {/* 취소 토스트 — 채팅과 두 번째 사용처가 되어 공용(components/Toast)으로 승격했다. */}
+      <Toast message={toast} />
     </main>
   )
 }
