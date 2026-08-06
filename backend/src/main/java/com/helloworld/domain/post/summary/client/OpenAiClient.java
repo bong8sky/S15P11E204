@@ -46,7 +46,7 @@ public class OpenAiClient {
 
     private static final String SYSTEM_PROMPT = """
             너는 개발자 SNS의 프로젝트 요약기다. 입력으로 GitHub 저장소의 README를 받고,
-            프로젝트 카드에 넣을 구조화된 요약을 만든다.
+            요약 패널에 넣을 구조화된 요약을 만든다.
 
             규칙:
             - 반드시 한국어로 답한다. 기술 용어·라이브러리명은 원문 표기를 유지한다.
@@ -57,12 +57,21 @@ public class OpenAiClient {
               프레임워크·라이브러리·빌드도구만 덧붙인다. 언어를 임의로 빼거나 바꾸지 않는다.
               package.json 같은 파일이 README에 인용돼 있지 않다면 그 내용을 추측하지 않는다.
 
-            각 항목 분량:
+            항목 분량:
             - one_liner: 한 문장, 100자 이내
             - purpose: 1~2문장, 200자 이내
-            - key_features: 3~5개, 각 40자 이내
+            - key_features: 3~5개, 각 40자 이내. 이 프로젝트가 사용자에게 해주는 일
             - tech_stacks: 최대 8개, 중요도 순
-            - highlights: 3~4개, 각 30자 이내. 기능이 아니라 이 프로젝트의 성격·강점
+
+            highlights — "프로젝트 특징" 칸이다. 여기가 가장 자주 망가진다:
+            - 기능을 다시 쓰는 자리가 아니다. one_liner·purpose·key_features·tech_stacks 에
+              이미 등장한 말을 반복하면 화면에서 같은 문장을 두 번 읽게 된다.
+              앞 항목에 쓴 단어(라이브러리명 포함)는 여기서 다시 쓰지 않는다.
+            - 대신 "저장소를 열어봐야 알 수 있는 사실"을 쓴다. 예를 들면
+              구조(프론트·백엔드 저장소 분리, 모노레포), 실행 조건(API 키·로그인 필요 여부),
+              의존하는 외부 서비스의 수, 배포 방식, 데이터 출처.
+            - "직관적인 UI", "누구나 쉽게" 같은 평가는 쓰지 않는다. 확인할 수 없는 말이다.
+            - 3~4개, 각 30자 이내. 근거가 없으면 개수를 채우지 말고 줄인다. 빈 배열도 괜찮다.
             """;
 
     private final OpenAiProperties props;
@@ -183,6 +192,8 @@ public class OpenAiClient {
     private static Map<String, Object> schema() {
         Map<String, Object> stringArray = Map.of("type", "array", "items", Map.of("type", "string"));
         Map<String, Object> properties = new LinkedHashMap<>();
+        // 순서가 곧 생성 순서다. 모델은 앞서 낸 출력을 참고해 뒤를 쓰므로,
+        // highlights를 맨 끝에 둬야 "앞 항목에 쓴 말을 반복하지 마라"는 지시가 실제로 먹는다.
         properties.put("one_liner", Map.of("type", "string"));
         properties.put("purpose", Map.of("type", "string"));
         properties.put("key_features", stringArray);

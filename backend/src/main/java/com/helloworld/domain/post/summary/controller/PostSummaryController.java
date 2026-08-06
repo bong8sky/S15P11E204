@@ -1,8 +1,8 @@
 package com.helloworld.domain.post.summary.controller;
 
-import com.helloworld.domain.post.summary.dto.request.RepoSummaryPreviewRequest;
+import com.helloworld.domain.post.summary.dto.request.AnalyzeProjectRequest;
+import com.helloworld.domain.post.summary.dto.response.AnalyzeProjectResponse;
 import com.helloworld.domain.post.summary.dto.response.GithubRepoResponse;
-import com.helloworld.domain.post.summary.entity.RepoSummary;
 import com.helloworld.domain.post.summary.service.PostSummaryService;
 import com.helloworld.global.common.ApiResponse;
 import com.helloworld.global.security.LoginUserId;
@@ -18,17 +18,15 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * 게시물 작성 폼의 프로젝트 요약 미리보기.
+ * 게시물 작성 폼의 GitHub 저장소 선택 API.
  *
- * <p>작성자가 저장소를 고르면 프론트가 이 API를 부르고, 돌아온 요약을 폼 아래에 바로 보여준다.
- * <b>그 값을 프론트가 들고 있을 필요는 없다</b> — 서버가 같은 요약을 캐시에 넣어두고,
- * 게시물을 저장할 때 직접 꺼내 쓴다({@code RepoSummaryCache}).
+ * <pre>
+ *  저장소 선택 버튼  →  GET  /api/github/repos    목록
+ *  저장소 하나 클릭  →  POST /api/posts/analyze   README·태그·AI 요약
+ * </pre>
  *
- * <p>사용자가 고칠 수 없는 값을 프론트가 받아뒀다가 되돌려보내는 건 의미 없는 왕복이고,
- * 그 과정에서 조작 가능성만 생긴다. 서버가 들고 있으면 둘 다 사라진다.
- *
- * <p><b>왜 게시물 저장 시 다시 만들지 않나</b> — 같은 저장소로 LLM을 두 번 부르면 비용이
- * 두 배가 되고, 두 번의 결과가 달라서 <b>사용자가 본 요약과 저장된 요약이 어긋난다.</b>
+ * <p>두 경로 모두 <b>프론트가 이미 쓰고 있던 규약</b>을 그대로 따른다.
+ * 백엔드에 구현이 없어 msw 목으로 돌던 것을 실제 응답으로 바꾼 것이다.
  */
 @Slf4j
 @RestController
@@ -36,32 +34,6 @@ import java.util.List;
 public class PostSummaryController {
 
     private final PostSummaryService postSummaryService;
-
-    /**
-     * 저장소 URL로 요약을 만들어 돌려준다. <b>저장하지 않는다.</b>
-     *
-     * <p>URL 규약(CLAUDE.md)은 동사를 피하지만, 이건 자원을 만드는 게 아니라
-     * "미리 계산해 보여주는" 동작이라 이름에 목적이 드러나는 편이 낫다.
-     *
-     * <p>요약을 만들지 못해도 <b>오류가 아니다.</b> README가 없는 저장소는 흔하고,
-     * 그때는 화면이 요약 영역을 접기만 하면 된다. 그래서 200 + {@code data: null} 로 응답한다.
-     * 404를 주면 프론트가 오류 처리 분기를 만들어야 하는데, 오류가 아닌 것을 오류로 다루게 된다.
-     *
-     * <p><b>응답이 5~15초 걸린다.</b> GitHub 왕복 2회 + LLM 호출이라 그렇다.
-     * 프론트는 반드시 로딩 표시를 두어야 하고, 중복 클릭을 막아야 한다.
-     */
-    @PostMapping("/api/posts/ai-summary/preview")
-    public ResponseEntity<ApiResponse<RepoSummary>> preview(
-            @LoginUserId Long userId,
-            @Valid @RequestBody RepoSummaryPreviewRequest request) {
-
-        RepoSummary summary = postSummaryService.summarize(userId, request.getGithubUrl()).orElse(null);
-
-        log.info("프로젝트 요약 미리보기 - userId={}, url={}, 결과={}",
-                userId, request.getGithubUrl(), summary == null ? "없음" : "생성");
-
-        return ResponseEntity.ok(ApiResponse.success(summary));
-    }
 
     /**
      * 작성 폼의 저장소 선택 목록.
@@ -81,5 +53,34 @@ public class PostSummaryController {
 
         return ResponseEntity.ok(ApiResponse.success(
                 GithubRepoResponse.ListResponse.builder().repos(repos).build()));
+    }
+
+    /**
+     * 저장소 분석 — 기술스택 + AI 요약을 한 번에 돌려준다.
+     *
+     * <p>프론트는 {@code tech_stacks} 로 태그 입력칸을 채우고, {@code summary} 로
+     * 수정 가능한 요약 폼을 그린다.
+     *
+     * <p><b>README 원문은 돌려주지 않는다.</b> 요약 패널이 프로젝트 설명을 이미 담고 있어서,
+     * 본문까지 자동으로 채우면 한 화면에서 같은 이야기를 두 번 읽게 된다.
+     * 본문은 작성자 몫으로 비워 둔다.
+     *
+     * <p><b>응답이 5~15초 걸린다.</b> GitHub 왕복 2회 + LLM 호출이라 그렇다.
+     * 프론트는 로딩 표시를 두어야 하고, 저장소를 연달아 바꿀 때 이전 요청을 취소해야 한다 —
+     * <b>호출 한 번마다 과금된다.</b>
+     *
+     * <p>분석에 실패해도 <b>오류가 아니다.</b> README가 없는 저장소는 흔하고, 그때는
+     * 요약만 빠진 채 200으로 응답한다. 404를 주면 프론트가 정상 상태를 오류로 다루게 된다.
+     *
+     * <p>생성된 요약은 서버가 캐시에 보관했다가 게시물 저장 시 직접 꺼내 쓴다.
+     * 프론트가 들고 있다가 되돌려보낼 필요가 없다.
+     */
+    @PostMapping("/api/posts/analyze")
+    public ResponseEntity<ApiResponse<AnalyzeProjectResponse>> analyze(
+            @LoginUserId Long userId,
+            @Valid @RequestBody AnalyzeProjectRequest request) {
+
+        return ResponseEntity.ok(ApiResponse.success(
+                postSummaryService.analyze(userId, request.getGithubUrl())));
     }
 }

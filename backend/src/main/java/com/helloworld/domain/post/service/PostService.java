@@ -220,7 +220,7 @@ public class PostService {
                 .thumbnailUrl(request.getThumbnailUrl())
                 .githubUrl(request.getGithubUrl())
                 .projectLink(request.getDeployUrl())
-                .aiSummary(cachedSummaryJson(userId, request.getGithubUrl()))
+                .aiSummary(summaryJson(userId, request))
                 .build();
         // [학습 포인트] INSERT 후 자동 생성된 PK(post_id) 회수
         //  - MyBatis의 useGeneratedKeys 설정(XML 참고)이 DB의 AUTO_INCREMENT 값을
@@ -305,21 +305,19 @@ public class PostService {
     }
 
     /**
-     * 작성 폼에서 저장소를 골랐을 때 만들어둔 요약을 꺼내 JSON으로 돌려준다.
+     * 저장할 요약을 확정해 JSON 문자열로 돌려준다.
      *
-     * <p>요청 본문으로 받지 않는 이유: 사용자가 고칠 수 없는 값을 프론트가 받아뒀다가
-     * 되돌려보내는 건 의미 없는 왕복이고, 그 사이에 조작될 수 있다. 서버가 들고 있으면
-     * 둘 다 사라진다.
+     * <p>사용자가 작성 폼에서 고친 요약이 요청에 실려 온다. 그대로 쓰되 출처 정보
+     * (생성 시각·모델·수정 여부)는 서버가 채운다 — 판단은
+     * {@link com.helloworld.domain.post.summary.service.PostSummaryService#resolveForSave} 가 한다.
      *
-     * <p>여기서 <b>다시 만들지 않는다.</b> 만들면 게시물 작성이 5~15초 멈추고 비용도
-     * 한 번 더 든다. 미리보기를 거치지 않았거나 캐시가 만료됐으면 요약 없이 저장한다 —
+     * <p>여기서 <b>요약을 다시 만들지 않는다.</b> 만들면 게시물 작성이 5~15초 멈추고
+     * 비용도 한 번 더 든다. 분석을 거치지 않았으면 요약 없이 저장한다 —
      * 요약은 게시물의 부가 정보다.
      */
-    private String cachedSummaryJson(Long userId, String githubUrl) {
-        if (!StringUtils.hasText(githubUrl)) {
-            return null;   // GitHub 주소가 없는 게시물(카드뉴스 등)
-        }
-        return postSummaryService.findCached(userId, githubUrl)
+    private String summaryJson(Long userId, PostCreateRequest request) {
+        return postSummaryService
+                .resolveForSave(userId, request.getGithubUrl(), request.getSummary())
                 .map(repoSummaryCodec::encode)
                 .orElse(null);
     }
