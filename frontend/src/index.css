@@ -82,8 +82,24 @@
 }
 .hw-cell { animation: hw-cell 0.46s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
 
+/*
+ * 작성 모달 탭 전환(프로젝트 ↔ 카드뉴스) — 새 패널이 옆에서 밀려들어오며 나타난다.
+ * 모달 셸이 고정 높이라 헤더·푸터는 이 애니메이션 동안 제자리에 그대로 있는다
+ * (높이가 auto면 패널 내용에 따라 모달이 커졌다 작아지며 헤더가 위아래로 튄다).
+ */
+@keyframes hw-swap-right {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes hw-swap-left {
+  from { opacity: 0; transform: translateX(-16px); }
+  to { opacity: 1; transform: none; }
+}
+.hw-swap-right { animation: hw-swap-right 0.24s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+.hw-swap-left { animation: hw-swap-left 0.24s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+
 @media (prefers-reduced-motion: reduce) {
-  .hw-mfade, .hw-mrise, .hw-cell { animation: none; }
+  .hw-mfade, .hw-mrise, .hw-cell, .hw-swap-right, .hw-swap-left { animation: none; }
 }
 
 /* 다크 모드는 시안 확정 후 추가한다. @theme 값을 미디어쿼리로 재정의하는 방식. */
