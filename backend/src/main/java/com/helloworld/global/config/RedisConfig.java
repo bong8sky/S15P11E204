@@ -32,7 +32,7 @@ public class RedisConfig {
 
     /**
      * 좋아요 원자적 토글 Lua 스크립트 (resources/scripts/toggle_like.lua).
-     * KEYS[1]=대상별 좋아요 users Set 키, KEYS[2]=count 키로 범용적이라 나중에 댓글 좋아요 등에도 재사용 가능.
+     * KEYS[1]=대상별 좋아요 users Set 키, KEYS[2]=count 키로 범용적이라 게시물/댓글 좋아요 양쪽에서 재사용.
      * 반환값이 [liked, count] 2개짜리 Lua 테이블이라 resultType은 List로 받는다.
      */
     @Bean

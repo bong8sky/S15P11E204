@@ -48,14 +48,9 @@ app:
     #    (elasticmq.conf에 미리 선언돼 있으니 compose로 띄웠다면 이미 존재한다)
     #    꺼도 좋아요는 완전히 동작한다 — RDB는 동기 폴백으로 반영된다.
     post-like:
-      enabled: false
-      queue: helloworld-post-like-events
-  # 좋아요 RDB 재동기화(1회성). Redis 정본 기준으로 post_likes / posts.like_count를 다시 맞춘다.
-  # 동기 폴백이 삼킨 실패나 DLQ로 빠진 메시지처럼 "이벤트가 사라진" 어긋남을 복구하는 유일한 경로다.
-  # 필요할 때만 true로 한 번 기동하고(로그 [post-like-resync] 완료 확인) 다시 false로 되돌린다(멱등).
-  post-like:
-    resync:
-      enabled: false
+        enabled: true
+        queue: helloworld-post-like-events
+    comment-like-queue: comment-like-events
   # 팔로우 1회성 백필. 기본 false(코드 기본값) → 평소엔 둘 필요 없음.
   # SQS를 먼저 켠 뒤 true로 한 번 기동하면 Redis(user:following:*)의 모든 관계를 follows로 옮긴다(멱등).
   # 백필 후에는 반드시 false로 되돌린다(재시작마다 스캔 방지). 운영 서버는 env APP_FOLLOW_BACKFILL_ENABLED 로 주입.

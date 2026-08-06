@@ -120,8 +120,9 @@ export default function Modal({
   }, [])
 
   return (
+    // 백드롭 틴트·블러와 등장 모션(hw-mfade/hw-mrise)은 시안 모달 값 그대로 (index.css).
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="hw-mfade fixed inset-0 z-50 flex items-center justify-center bg-[#0b0c0e]/[.58] p-4 backdrop-blur-[3px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onCloseRef.current()
       }}
@@ -132,7 +133,7 @@ export default function Modal({
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
-        className={`bg-surface w-full rounded-xl shadow-xl outline-none ${bare ? '' : 'p-6'} ${className}`}
+        className={`hw-mrise bg-surface w-full rounded-[18px] shadow-xl outline-none ${bare ? '' : 'p-6'} ${className}`}
       >
         {children}
       </div>

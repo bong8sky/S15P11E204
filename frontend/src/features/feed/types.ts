@@ -59,15 +59,75 @@ export interface AnalyzeProjectResponse {
 
 // UploadFileResponse는 feed 전용이 아니게 되어 @/api/types로 옮겼다 (profile도 씀).
 
-// ── 피드 목록 (GET /api/posts) — 백엔드 미구현, 위와 같은 임시 계약 ──
+// ── 피드 목록 (GET /api/posts) — 백엔드 feature/be-post-read 실구현 기준 ──
+// 서버는 jackson non_null 직렬화라 값이 null인 필드는 키 자체가 생략된다.
+// 프론트에서 생략될 수 있는 필드는 `?: T | null`로 적는다 (목은 null, 실서버는 키 생략).
 
 export interface PostAuthor {
   user_id: number
-  nickname: string
-  profile_image_url: string | null
+  /**
+   * users.nickname은 nullable이고 회원가입은 이메일·비밀번호만 받는다 — 닉네임을 아직
+   * 설정하지 않은 작성자는 키가 생략된다(non_null). 실험(2026-08-05)에서 실제로 확인.
+   */
+  nickname?: string | null
+  /** 프로필 이미지가 없으면 실서버에서는 키가 생략된다(non_null). */
+  profile_image_url?: string | null
+  /** 상세 조회에서만 서버가 채운다 — 피드 목록에서는 항상 생략. */
+  is_following?: boolean
 }
 
-/** 피드 카드 1장. content는 Markdown 원문이라 카드에서는 발췌해 보여준다. */
+/**
+ * 피드 카드 1장 (서버 FeedItemResponse). content는 Markdown 원문이라 카드에서는 발췌한다.
+ *
+ * 처음 실구현엔 post_type·thumbnail_url·tech_stacks가 없어 카드 UI를 잠정 제거했었는데,
+ * 요청이 반영돼(2026-08-05, BE e012b8a) 셋 다 추가되며 복원했다. 대신 image_urls가
+ * 빠졌다 — 피드는 대표컷 1장(thumbnail_url)만 주고, 전체 이미지는 상세에서 준다.
+ */
+export interface FeedItem {
+  post_id: number
+  post_type: PostType
+  author: PostAuthor
+  content: string
+  /** 대표컷. posts.thumbnail_url, 없으면 서버가 첫 IMAGE 미디어로 폴백(카드뉴스). 둘 다 없으면 키 생략. */
+  thumbnail_url?: string | null
+  /** post_tags→tags 태그명 목록. 서버가 빈 배열을 보장한다. */
+  tech_stacks: string[]
+  like_count: number
+  comment_count: number
+  is_liked: boolean
+  created_at: string
+}
+
+/**
+ * 커서 페이지네이션 — 마지막 페이지면 next_cursor 키가 생략된다(non_null).
+ *
+ * ⚠️ 메인 피드의 커서만 **불투명 base64 토큰(문자열)**이다. 팔로우한 유저의 최근 30분 글을
+ * 상단에 고정하면서 정렬 키가 (is_pinned, created_at, post_id) 3개가 됐고, 숫자 하나로는
+ * 다음 위치를 집을 수 없어 서버가 셋을 묶어 인코딩해 내려준다
+ * (백엔드 feature/be-feed-pinned-follow의 FeedCursor).
+ *
+ * **해석하지 말고 다음 요청 cursor로 그대로 돌려보낼 것.** 값을 쪼개거나 숫자로 비교하는
+ * 순간 깨진다(서버는 못 읽는 커서에 400 COMMON_INVALID_PARAM을 준다).
+ *
+ * 좋아요 목록·좋아요 누른 사람 목록 등 다른 커서는 여전히 숫자다(아래 LikedPostsResponse
+ * 등) — 이 타입만 문자열이고, 공용으로 묶지 않는다.
+ */
+export interface FeedPageInfo {
+  next_cursor?: string | null
+  has_next: boolean
+}
+
+/** 피드는 배열 키가 feeds, 페이징이 page_info 중첩 — CursorResponse(items)와 다른 전용 포맷. */
+export interface FeedResponse {
+  feeds: FeedItem[]
+  page_info: FeedPageInfo
+}
+
+/**
+ * 옛 임시 계약의 피드 카드 — 이제 앱 코드는 안 쓰고 **msw 목 시드(src/mocks)만** 쓴다.
+ * 검색·유저 게시물 그리드 목이 아직 이 모양을 시드로 삼아 남겨 둔다. 해당 도메인
+ * 백엔드가 확정되면 시드 구조와 함께 정리한다.
+ */
 export interface PostSummary {
   post_id: number
   post_type: PostType
@@ -83,25 +143,32 @@ export interface PostSummary {
   created_at: string
 }
 
-/** 커서 페이지네이션 — next_cursor는 마지막 post_id. has_next가 false면 끝. */
-export interface FeedResponse {
-  posts: PostSummary[]
-  next_cursor: number | null
-  has_next: boolean
-}
-
-// ── 게시글 상세 (백엔드 미구현, 위와 같은 임시 계약) ──
+// ── 게시글 상세 (GET /api/posts/{post_id}) — 백엔드 feature/be-post-read 실구현 기준 ──
 
 /**
- * GET /api/posts/{post_id} — 상세는 피드 카드 필드에 링크·요약이 더 붙는다.
- * content는 Markdown 전문 그대로 렌더한다 (피드는 발췌, 상세는 전문).
+ * 서버 PostDetailResponse. content는 Markdown 전문 그대로 렌더한다 (피드는 발췌, 상세는 전문).
+ * 컬럼 매핑: deploy_url = posts.project_link, summary = posts.ai_summary.
+ * tech_stacks·image_urls는 서버가 빈 배열을 보장하고, author.is_following도 항상 채워 온다.
  */
-export interface PostDetailResponse extends PostSummary {
-  github_url: string | null
-  /** 서버 posts.project_link — 좌측 체험 영역 iframe에 넣는 배포 URL. 깃허브 주소가 아니라 아무 배포 사이트나 된다. */
-  deploy_url: string | null
-  /** 서버 posts.ai_summary. null이면 아직 생성 전 — AI 요약 버튼이 생성 API를 부른다. */
-  ai_summary: string | null
+export interface PostDetailResponse {
+  post_id: number
+  post_type: PostType
+  author: PostAuthor
+  thumbnail_url?: string | null
+  content: string
+  github_url?: string | null
+  /** 좌측 체험 영역 iframe에 넣는 배포 URL. 깃허브 주소가 아니라 아무 배포 사이트나 된다. */
+  deploy_url?: string | null
+  /** AI 요약(posts.ai_summary). 없으면 키 생략 — AI 요약 버튼이 생성 API를 부른다. */
+  summary?: string | null
+  tech_stacks: string[]
+  image_urls: string[]
+  like_count: number
+  comment_count: number
+  /** 상세 조회마다 서버가 1 올려서 준다. */
+  view_count: number
+  is_liked: boolean
+  created_at: string
 }
 
 /** POST /api/posts/{post_id}/ai-summary — 요약을 생성해 저장하고 돌려준다. */
@@ -162,16 +229,30 @@ export interface PostComment {
   author: PostAuthor
   content: string
   created_at: string
+  updated_at: string
+  /** 로그인 사용자가 작성자 본인인지 — 서버가 계산해 내려주는 UI 힌트(권한 판정은 서버가 다시 함). */
+  is_mine: boolean
+  like_count: number
+  is_liked: boolean
 }
 
-/** GET /api/posts/{post_id}/comments — 최신순(comment_id 내림차순). */
+/**
+ * GET /api/posts/{post_id}/comments?page=&size= — 작성순(created_at 오름차순, 오래된 것부터).
+ * 백엔드 공통 오프셋 페이징 포맷(PageResponse<T>) — 커서가 아니라 page 번호를 쓴다.
+ */
 export interface PostCommentsResponse {
-  comments: PostComment[]
-  next_cursor: number | null
-  has_next: boolean
+  items: PostComment[]
+  page: number
+  size: number
+  total_count: number
+  total_pages: number
 }
 
-/** POST /api/posts/{post_id}/comments — 응답 data는 생성된 PostComment (낙관적 임시 항목을 서버 값으로 교체용). */
 export interface CommentCreateRequest {
   content: string
+}
+
+/** POST /api/posts/{post_id}/comments 응답 — 생성된 댓글의 id만 온다(전체 객체 아님). */
+export interface CommentCreateResponse {
+  comment_id: number
 }

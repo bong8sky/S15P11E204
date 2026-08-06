@@ -71,6 +71,219 @@
         </foreach>
     </insert>
 
+    <!--
+      메인 피드 항목 매핑.
+      author는 users 조인 결과라 <association>으로 중첩 매핑한다(별칭 author_* 사용).
+      like_count/is_liked/image_urls는 SQL이 채우지 않으므로 매핑에 없음(Service가 보완).
+    -->
+    <resultMap id="feedItemMap" type="com.helloworld.domain.post.dto.response.FeedItemResponse">
+        <id     property="postId"       column="post_id"/>
+        <result property="postType"     column="post_type"/>
+        <result property="content"      column="content"/>
+        <result property="thumbnailUrl" column="thumbnail_url"/>
+        <result property="commentCount" column="comment_count"/>
+        <result property="createdAt"    column="created_at"/>
+        <result property="pinned"       column="is_pinned"/>
+        <association property="author" javaType="com.helloworld.domain.post.dto.response.PostAuthorResponse">
+            <id     property="userId"          column="author_user_id"/>
+            <result property="nickname"        column="author_nickname"/>
+            <result property="profileImageUrl" column="author_profile_image_url"/>
+        </association>
+    </resultMap>
+
+    <!-- 팔로우 상단 고정 판단식: 작성자가 뷰어의 팔로우 대상 AND 최근 30분(기준시각 asOf).
+         followingIds가 비면 IN () 문법 오류가 나므로 FALSE로 폴백한다(=고정 없음, 순수 최신순).
+         NOW()가 아니라 #{asOf}를 쓰는 이유: 페이지마다 NOW()로 재계산하면 30분 경계를 넘긴 글이
+         고정→비고정으로 바뀌며 이미 본 글이 재등장(중복)한다. asOf를 커서에 고정해 세션 내 일관성 유지.
+         SELECT·WHERE(커서)·ORDER BY에서 공유한다. -->
+    <sql id="feedIsPinnedExpr">
+        <choose>
+            <when test="followingIds != null and followingIds.size() > 0">
+                (p.user_id IN
+                <foreach item="fid" collection="followingIds" open="(" separator="," close=")">#{fid}</foreach>
+                AND p.created_at &gt;= #{asOf} - INTERVAL 30 MINUTE)
+            </when>
+            <otherwise>FALSE</otherwise>
+        </choose>
+    </sql>
+
+    <!-- 피드 고정 기준시각용 DB 현재시각. 첫 페이지에서 한 번 읽어 커서에 싣는다. -->
+    <select id="selectDbNow" resultType="java.time.LocalDateTime">
+        SELECT NOW()
+    </select>
+
+    <!--
+      공통 SELECT 컬럼 (피드 조회 2종 공유).
+      thumbnail_url이 없으면(주로 CARD_NEWS) 첫 IMAGE 미디어를 대표컷으로 COALESCE 폴백한다
+      (display_order·media_id 순 첫 1건, 이미지도 없으면 null) — 유저 그리드(selectUserPosts)와 동일 규칙.
+    -->
+    <sql id="feedColumns">
+        p.post_id            AS post_id,
+        p.post_type          AS post_type,
+        p.content            AS content,
+        COALESCE(p.thumbnail_url, (
+            SELECT m.media_url
+            FROM post_medias m
+            WHERE m.post_id = p.post_id
+              AND m.media_type = 'IMAGE'
+            ORDER BY m.display_order, m.media_id
+            LIMIT 1
+        ))                   AS thumbnail_url,
+        p.comment_count      AS comment_count,
+        p.created_at         AS created_at,
+        u.user_id            AS author_user_id,
+        u.nickname           AS author_nickname,
+        u.profile_image_url  AS author_profile_image_url
+    </sql>
+
+    <!--
+      메인 피드: 전체 공개 게시물 최신순(post_id DESC) 커서 조회 (본인 글 제외).
+      팔로우 유저 글도 최신순으로 자연히 포함된다.
+      (예전 selectFeedByFollowing(팔로잉만) 방식은 글 적은 유저 팔로우 시 피드 붕괴로 폐기.)
+    -->
+    <!-- 팔로우 상단 고정 피드: is_pinned DESC, created_at DESC, post_id DESC 로 정렬하고
+         (is_pinned, created_at, post_id) 복합 커서로 페이징한다. 커서 조건은 전 컬럼 DESC라
+         행-값 비교 (expr, created_at, post_id) < (직전 값들) 로 "다음 위치"를 잡는다.
+         is_pinned 판정 입력(asOf 기준시각·followingIds)은 첫 페이지에서 커서에 스냅샷으로 고정돼
+         이후 페이지가 재사용한다 → 한 스크롤 세션 내에서는 고정 여부가 일관되어 중복/누락이 없다.
+         (고정 집합은 피드를 새로 열 때만 갱신된다.) -->
+    <select id="selectPublicFeed" resultMap="feedItemMap">
+        SELECT
+        <include refid="feedColumns"/>,
+        <include refid="feedIsPinnedExpr"/> AS is_pinned
+        FROM posts p
+        JOIN users u ON u.user_id = p.user_id
+        WHERE p.is_public = TRUE
+          AND p.user_id != #{viewerId}
+          <if test="postType != null">
+              AND p.post_type = #{postType}
+          </if>
+          <if test="cursorPostId != null">
+              AND (<include refid="feedIsPinnedExpr"/>, p.created_at, p.post_id)
+                  &lt; (#{cursorPinned}, #{cursorCreatedAt}, #{cursorPostId})
+          </if>
+        ORDER BY <include refid="feedIsPinnedExpr"/> DESC, p.created_at DESC, p.post_id DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 이미지 배치 조회 (map-underscore-to-camel-case로 post_id→postId, media_url→mediaUrl) -->
+    <select id="selectPostImages" resultType="com.helloworld.domain.post.entity.PostMedia">
+        SELECT post_id, media_url
+        FROM post_medias
+        WHERE media_type = 'IMAGE'
+          AND post_id IN
+          <foreach collection="postIds" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+        ORDER BY post_id, display_order
+    </select>
+
+    <!--
+      게시물 상세 매핑. deploy_url=project_link, summary=ai_summary 로 별칭 매핑한다.
+      like_count/is_liked/image_urls/tech_stacks/author.is_following은 Service가 보완하므로 매핑에 없음.
+      is_public은 접근 제어용(응답 DTO에서 @JsonIgnore).
+    -->
+    <resultMap id="postDetailMap" type="com.helloworld.domain.post.dto.response.PostDetailResponse">
+        <id     property="postId"       column="post_id"/>
+        <result property="postType"     column="post_type"/>
+        <result property="content"      column="content"/>
+        <result property="thumbnailUrl" column="thumbnail_url"/>
+        <result property="githubUrl"    column="github_url"/>
+        <result property="deployUrl"    column="deploy_url"/>
+        <result property="summary"      column="summary"/>
+        <result property="commentCount" column="comment_count"/>
+        <result property="viewCount"    column="view_count"/>
+        <result property="isPublic"     column="is_public"/>
+        <result property="createdAt"    column="created_at"/>
+        <association property="author" javaType="com.helloworld.domain.post.dto.response.PostAuthorResponse">
+            <id     property="userId"          column="author_user_id"/>
+            <result property="nickname"        column="author_nickname"/>
+            <result property="profileImageUrl" column="author_profile_image_url"/>
+        </association>
+    </resultMap>
+
+    <!-- 게시물 상세 1건 (작성자 조인) -->
+    <select id="selectPostDetail" resultMap="postDetailMap">
+        SELECT
+            p.post_id            AS post_id,
+            p.post_type          AS post_type,
+            p.content            AS content,
+            p.thumbnail_url      AS thumbnail_url,
+            p.github_url         AS github_url,
+            p.project_link       AS deploy_url,
+            p.ai_summary         AS summary,
+            p.comment_count      AS comment_count,
+            p.view_count         AS view_count,
+            p.is_public          AS is_public,
+            p.created_at         AS created_at,
+            u.user_id            AS author_user_id,
+            u.nickname           AS author_nickname,
+            u.profile_image_url  AS author_profile_image_url
+        FROM posts p
+        JOIN users u ON u.user_id = p.user_id
+        WHERE p.post_id = #{postId}
+    </select>
+
+    <!-- 게시물 기술 스택 태그명 (post_tags→tags) — 상세 조회 단건용 -->
+    <select id="selectPostTechStacks" resultType="string">
+        SELECT t.tag_name
+        FROM post_tags pt
+        JOIN tags t ON t.tag_id = pt.tag_id
+        WHERE pt.post_id = #{postId}
+        ORDER BY pt.post_tag_id
+    </select>
+
+    <!--
+      여러 게시물의 기술 스택 태그 배치 조회 (피드 목록용, N+1 방지).
+      (post_id, tag_name) 행을 post_id·post_tag_id 순으로 내려주고 Service가 post별로 그룹핑한다.
+      map-underscore-to-camel-case로 post_id→postId, tag_name→tagName 매핑.
+    -->
+    <select id="selectPostTechStacksByPostIds" resultType="com.helloworld.domain.post.mapper.PostTagRow">
+        SELECT pt.post_id AS post_id, t.tag_name AS tag_name
+        FROM post_tags pt
+        JOIN tags t ON t.tag_id = pt.tag_id
+        WHERE pt.post_id IN
+        <foreach collection="postIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        ORDER BY pt.post_id, pt.post_tag_id
+    </select>
+
+    <!-- 조회수 1 증가 (원자적) -->
+    <update id="increaseViewCount">
+        UPDATE posts SET view_count = view_count + 1 WHERE post_id = #{postId}
+    </update>
+
+    <!--
+      유저 프로필 그리드: 특정 유저 글의 썸네일만 최신순(post_id DESC) 커서 조회.
+      onlyPublic=true(타인)면 공개글만, false(본인)면 비공개 포함. resultType 직매핑(snake→camel).
+      thumbnail_url이 없으면(주로 CARD_NEWS) 첫 IMAGE 미디어를 대표컷으로 COALESCE 폴백한다
+      (display_order·media_id 순 첫 1건, 이미지도 없으면 null).
+    -->
+    <select id="selectUserPosts" resultType="com.helloworld.domain.post.dto.response.UserPostResponse">
+        SELECT
+            p.post_id AS post_id,
+            COALESCE(p.thumbnail_url, (
+                SELECT m.media_url
+                FROM post_medias m
+                WHERE m.post_id = p.post_id
+                  AND m.media_type = 'IMAGE'
+                ORDER BY m.display_order, m.media_id
+                LIMIT 1
+            )) AS thumbnail_url,
+            p.post_type AS post_type
+        FROM posts p
+        WHERE p.user_id = #{userId}
+        <if test="onlyPublic">
+            AND p.is_public = TRUE
+        </if>
+        <if test="cursor != null">
+            AND p.post_id &lt; #{cursor}
+        </if>
+        ORDER BY p.post_id DESC
+        LIMIT #{limit}
+    </select>
+
     <!-- 게시물 단건 조회 -->
     <select id="selectById" resultType="com.helloworld.domain.post.entity.Post">
         SELECT

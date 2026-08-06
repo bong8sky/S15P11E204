@@ -80,9 +80,14 @@ export async function getFollowerList(userId: number, cursor?: number) {
   return data.data
 }
 
-export async function getUserPosts(userId: number) {
+/** 프로필 게시글 그리드 — 커서(post_id 내림차순) 페이지네이션. */
+export async function getUserPosts(
+  userId: number,
+  params: { cursor?: number; size: number },
+) {
   const { data } = await apiClient.get<ApiResponse<ProfilePostListResponse>>(
     `/api/users/${userId}/posts`,
+    { params },
   )
   return data.data
 }

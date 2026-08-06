@@ -1,7 +1,9 @@
 package com.helloworld.domain.post.controller;
 
 import com.helloworld.domain.post.dto.request.PostCreateRequest;
+import com.helloworld.domain.post.dto.response.FeedListResponse;
 import com.helloworld.domain.post.dto.response.PostCreateResponse;
+import com.helloworld.domain.post.dto.response.PostDetailResponse;
 import com.helloworld.domain.post.service.PostService;
 import com.helloworld.global.common.ApiResponse;
 import com.helloworld.global.security.LoginUserId;
@@ -55,5 +57,41 @@ public class PostController {
         return ResponseEntity
                 .status(HttpStatus.CREATED)   // 201: 리소스 생성 성공
                 .body(ApiResponse.success("게시물이 등록되었습니다.", data));
+    }
+
+    /**
+     * 메인 피드 조회 (GET /api/posts?cursor={token}&post_type={PROJECT|CARD_NEWS}&size=10)
+     *
+     * 전체 공개 게시물을 내려주되, 팔로우한 유저의 최근 30분 글을 상단에 고정한다(본인 글 제외).
+     * post_type을 주면 해당 유형만(프론트 탭: 전체/프로젝트/카드뉴스), 없으면 전체를 내려준다.
+     *
+     * [학습 포인트] 커서가 불투명 문자열 토큰인 이유
+     *  - 상단 고정 정렬은 (is_pinned, created_at, post_id) 3-키라 숫자 하나로 다음 위치를 표현 못 한다.
+     *  - 서버가 3-키를 base64로 포장해 next_cursor(문자열)로 내려주고, 프론트는 해석 없이 그대로 echo한다.
+     *  - cursor = 직전 페이지 마지막 항목의 토큰. 첫 페이지는 생략(null).
+     */
+    @GetMapping
+    public ResponseEntity<ApiResponse<FeedListResponse>> getFeed(
+            @LoginUserId Long userId,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(value = "post_type", required = false) String postType,
+            @RequestParam(defaultValue = "10") int size) {
+        // size 보정·post_type 검증은 서비스가 일괄 처리한다(컨트롤러 중복 제거)
+        FeedListResponse data = postService.getFeed(userId, cursor, postType, size);
+        return ResponseEntity.ok(ApiResponse.success(data));
+    }
+
+    /**
+     * 게시물 상세 조회 (GET /api/posts/{postId})
+     *
+     * 작성자·기술스택·이미지·좋아요·팔로우여부를 함께 반환하고, 조회 시 조회수를 1 증가시킨다.
+     * 비공개 글은 작성자 본인만 열람 가능(아니면 403 POST_FORBIDDEN).
+     */
+    @GetMapping("/{postId}")
+    public ResponseEntity<ApiResponse<PostDetailResponse>> getPostDetail(
+            @LoginUserId Long userId,
+            @PathVariable Long postId) {
+        PostDetailResponse data = postService.getPostDetail(userId, postId);
+        return ResponseEntity.ok(ApiResponse.success(data));
     }
 }

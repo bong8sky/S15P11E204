@@ -1,5 +1,6 @@
 import { Link, Outlet, useParams } from 'react-router-dom'
 import PageStub from '@/components/PageStub'
+import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
 import { useAuthStore } from '@/stores/useAuthStore'
 import {
   useFollowerCount,
@@ -29,8 +30,16 @@ export default function ProfilePage() {
   const { data: profile, isPending, isError } = useUserProfile(userId)
   const { data: followerCount } = useFollowerCount(userId)
   const { data: followingCount } = useFollowingCount(userId)
-  const { data: postsData } = useUserPosts(userId)
-  const posts = postsData?.content ?? []
+  const {
+    data: postsData,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useUserPosts(userId)
+  const posts = postsData?.pages.flatMap((page) => page.items) ?? []
+  const sentinelRef = useIntersectionObserver(fetchNextPage, {
+    enabled: hasNextPage && !isFetchingNextPage,
+  })
 
   return (
     <>
@@ -114,6 +123,13 @@ export default function ProfilePage() {
                   </Link>
                 ))}
               </div>
+            )}
+            {/* 그리드 무한 스크롤 센티널 — 뷰포트에 들어오면 다음 15개(5줄)를 받는다. */}
+            <div ref={sentinelRef} aria-hidden className="h-px" />
+            {isFetchingNextPage && (
+              <p className="text-ink-subtle py-3 text-center text-sm">
+                더 불러오는 중...
+              </p>
             )}
           </div>
         )}

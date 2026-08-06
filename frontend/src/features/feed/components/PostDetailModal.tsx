@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { getErrorMessage } from '@/api/errors'
 import Modal from '@/components/Modal'
 import UserAvatar from '@/components/UserAvatar'
-import { formatRelativeTime } from '../format'
+import { displayNickname, formatRelativeTime } from '../format'
 import { usePostDetail } from '../hooks'
 import CardNewsCarousel from './CardNewsCarousel'
 import CommentPanel from './CommentPanel'
@@ -109,12 +109,9 @@ function Topbar({
     <header className="border-line flex flex-none items-center gap-3 border-b px-4 py-2.5">
       <UserAvatar user={post.author} />
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <p className="text-ink truncate text-sm font-semibold">{post.author.nickname}</p>
-          <span className="bg-brand-subtle text-brand shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium">
-            {post.post_type === 'PROJECT' ? '프로젝트' : '카드뉴스'}
-          </span>
-        </div>
+        {/* 타입 뱃지(프로젝트/카드뉴스)는 시안 이식 때 제거 — 피드 카드와 동일하게
+            비주얼(플레이트/캐러셀·CARD NEWS 라벨)이 유형을 말해준다. */}
+        <p className="text-ink truncate text-sm font-semibold">{displayNickname(post.author)}</p>
         <p className="text-ink-subtle flex items-center gap-1.5 text-xs">
           <time dateTime={post.created_at}>{formatRelativeTime(post.created_at)}</time>
           {post.deploy_url && (
@@ -217,7 +214,7 @@ function Stage({ post }: { post: PostDetailResponse }) {
     return <CardNewsCarousel images={post.image_urls} />
   }
   if (post.deploy_url) {
-    return <DemoStage url={post.deploy_url} title={`${post.author.nickname}의 프로젝트`} />
+    return <DemoStage url={post.deploy_url} title={`${displayNickname(post.author)}의 프로젝트`} />
   }
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-8 text-center">

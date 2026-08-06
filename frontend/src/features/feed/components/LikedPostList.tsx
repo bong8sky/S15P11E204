@@ -2,26 +2,33 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getErrorMessage } from '@/api/errors'
 import Modal from '@/components/Modal'
-import UserAvatar from '@/components/UserAvatar'
+import Toast from '@/components/Toast'
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
+import { useToast } from '@/hooks/useToast'
 import { useAuthStore } from '@/stores/useAuthStore'
-import { formatRelativeTime, toExcerpt } from '../format'
+import { splitContent, toExcerpt } from '../format'
 import { useLikedPosts, useToggleLike } from '../hooks'
-import type { LikedPostItem } from '../types'
+import type { LikedPostItem, PostType } from '../types'
 
 /**
- * 좋아요 목록 — 내가 좋아요한 게시물 모음 (좋아요 누른 최신순, 20개씩 무한 스크롤).
+ * 좋아요 목록 — 시안(front.zip handoff LikesPage) 이식: 정사각 3열 타일 그리드(gap 4px),
+ * 호버 시 어두운 오버레이(제목·카운트), 우상단 하트 = 취소(확인 다이얼로그 → 토스트),
+ * 셀은 중심에서 퍼지는 스태거(hw-cell)로 등장. 데이터·취소 흐름(20개 무한 스크롤,
+ * useToggleLike 낙관 제거)은 기존 그대로.
  *
- * 항목 클릭은 게시글 상세 모달(/posts/:postId)로, 하트는 좋아요 취소로 간다.
- * 취소는 실수로 목록에서 사라지는 걸 막기 위해 확인 다이얼로그를 거친다 — 확인하면
- * useToggleLike가 목록에서 낙관적으로 빼고, 실패 시 되돌린다.
- *
- * 분류 탭(전체/프로젝트/카드뉴스)은 실제 API에 post_type 파라미터가 없어 아직 없다.
- * 백엔드에 파라미터를 요청해둔 상태로, 생기면 피드(FeedList)와 같은 탭 패턴을 붙인다.
+ * 시안과 다른 점 (실데이터 제약):
+ * - 분류 탭(전체/프로젝트/카드뉴스)은 시안처럼 **클라이언트 필터** — 서버 API에
+ *   post_type 파라미터가 없어서다(백엔드 요청해 둠). 서버 필터가 생기면 피드처럼
+ *   쿼리 파라미터로 교체한다.
+ * - 헤더 서브라인의 "N개 · 프로젝트 N · 카드뉴스 N" 전체 카운트는 뺐다 — 커서
+ *   페이지네이션이라 전체 개수를 모른다(카운트 API도 없음, 계약 공백).
+ * - 타일의 @handle·글리프 장식 → 닉네임·썸네일(없으면 유형 모노 라벨)로 대체.
  */
 export default function LikedPostList() {
   const myUserId = useAuthStore((s) => s.userId)
+  const [tab, setTab] = useState<PostType | undefined>(undefined)
   const [unlikeTarget, setUnlikeTarget] = useState<LikedPostItem | null>(null)
+  const { toast, showToast } = useToast()
   const { mutate: toggleLike } = useToggleLike()
   const {
     data,
@@ -34,19 +41,64 @@ export default function LikedPostList() {
     isFetchingNextPage,
   } = useLikedPosts(myUserId)
   const items = data?.pages.flatMap((page) => page.items) ?? []
+  const visible = items.filter((item) => !tab || item.post_type === tab)
   const sentinelRef = useIntersectionObserver(fetchNextPage, {
     enabled: hasNextPage && !isFetchingNextPage,
   })
 
+  const confirmUnlike = () => {
+    if (!unlikeTarget) return
+    toggleLike(unlikeTarget.post_id) // 낙관 제거 — 실패 시 useToggleLike가 되돌린다
+    setUnlikeTarget(null)
+    showToast('좋아요를 취소했어요.')
+  }
+
+  const TABS: { value: PostType | undefined; label: string }[] = [
+    { value: undefined, label: '전체' },
+    { value: 'PROJECT', label: '프로젝트' },
+    { value: 'CARD_NEWS', label: '카드뉴스' },
+  ]
+
   return (
-    <div className="mx-auto max-w-xl px-4 py-6">
-      <h1 className="text-ink text-lg font-bold tracking-tight">좋아요 목록</h1>
-      <p className="text-ink-subtle mt-0.5 text-sm">내가 좋아요한 게시물</p>
+    <main className="mx-auto max-w-[1120px] px-4 pt-[22px] pb-[112px] md:px-8 md:pt-[30px] md:pb-24">
+      {/* 헤더 — 제목 + 우측 밑줄 탭 (시안 수치: 26px 제목, 헤어라인 하단) */}
+      <div className="border-line flex flex-wrap items-end gap-3.5 border-b pb-[18px]">
+        <div>
+          <h1 className="text-ink text-[26px] font-bold tracking-[-0.02em]">
+            좋아요 목록
+          </h1>
+          <p className="text-ink/[.64] mt-[7px] text-[13.5px]">내가 좋아요한 게시물</p>
+        </div>
+        <div
+          role="group"
+          aria-label="분류"
+          className="-mb-[18px] ml-auto flex gap-[18px] self-end"
+        >
+          {TABS.map(({ value, label }) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={tab === value}
+              onClick={() => setTab(value)}
+              className={[
+                'min-h-11 border-b-2 px-0.5 pb-3.5 text-[14.5px] font-semibold tracking-[-0.01em] transition-colors',
+                tab === value
+                  ? 'border-brand text-ink'
+                  : 'text-ink/[.52] hover:text-ink border-transparent',
+              ].join(' ')}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {isPending ? (
-        <p className="text-ink-subtle py-16 text-center text-sm">
-          좋아요 목록을 불러오는 중...
-        </p>
+        <div className="grid grid-cols-3 gap-1 pt-5" aria-label="좋아요 목록 불러오는 중">
+          {Array.from({ length: 6 }, (_, i) => (
+            <div key={i} className="bg-line/60 aspect-square animate-pulse" aria-hidden />
+          ))}
+        </div>
       ) : isError ? (
         <div className="py-16 text-center">
           <p className="text-danger text-sm">
@@ -60,31 +112,56 @@ export default function LikedPostList() {
             다시 시도
           </button>
         </div>
-      ) : items.length === 0 ? (
-        <div className="py-16 text-center">
-          <p className="text-ink font-semibold">좋아요한 게시물이 없어요</p>
-          <p className="text-ink-subtle mt-1 text-sm leading-relaxed break-keep">
+      ) : visible.length === 0 ? (
+        // 빈 상태 — 시안 마크업(하트 원 아이콘 + 안내 + 피드 CTA). 탭 필터 결과 0도 같은 뷰.
+        <div className="flex flex-col items-center px-5 pt-[76px] pb-10 text-center">
+          <span className="border-line-strong bg-surface text-ink/[.5] flex h-16 w-16 items-center justify-center rounded-full border">
+            <svg
+              width="26"
+              height="26"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden
+            >
+              <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+            </svg>
+          </span>
+          <h2 className="text-ink mt-[22px] text-[19px] font-bold">
+            좋아요한 게시물이 없어요
+          </h2>
+          <p className="text-ink/[.64] mt-[9px] max-w-[320px] text-sm leading-[1.7] break-keep">
             마음에 드는 프로젝트나 카드뉴스에 하트를 누르면 여기에 모여요.
           </p>
           <Link
             to="/"
-            className="border-line hover:bg-surface-muted mt-4 inline-block rounded-lg border px-4 py-2 text-sm"
+            className="border-line-strong hover:bg-surface-muted mt-[22px] rounded-lg border px-[18px] py-2.5 text-sm transition-colors"
           >
             피드 둘러보기
           </Link>
         </div>
       ) : (
         <>
-          <ul className="mt-4 flex flex-col gap-3">
-            {items.map((item) => (
-              <li key={item.like_id}>
-                <LikedPostRow item={item} onUnlike={() => setUnlikeTarget(item)} />
-              </li>
+          <div className="grid grid-cols-3 gap-1 pt-5">
+            {visible.map((item, index) => (
+              <LikedPostTile
+                key={item.like_id}
+                item={item}
+                index={index}
+                onUnlike={() => setUnlikeTarget(item)}
+              />
             ))}
-          </ul>
+          </div>
           <div ref={sentinelRef} aria-hidden className="h-px" />
           {isFetchingNextPage && (
-            <p className="text-ink-subtle py-4 text-center text-sm">더 불러오는 중...</p>
+            <div className="grid grid-cols-3 gap-1 pt-1" aria-hidden>
+              {Array.from({ length: 3 }, (_, i) => (
+                <div key={i} className="bg-line/60 aspect-square animate-pulse" />
+              ))}
+            </div>
           )}
         </>
       )}
@@ -93,97 +170,122 @@ export default function LikedPostList() {
         <Modal
           onClose={() => setUnlikeTarget(null)}
           label="좋아요 취소"
-          className="max-w-sm"
+          className="max-w-[420px]"
         >
-          <p className="text-ink font-semibold">좋아요 취소</p>
-          <p className="text-ink-muted mt-2 text-sm leading-relaxed break-keep">
-            {unlikeTarget.author_nickname}님 게시물의 좋아요를 취소합니다. 이 게시물은
+          <h2 className="text-ink text-[19px] leading-[1.35] font-bold tracking-[-0.015em]">
+            좋아요 취소
+          </h2>
+          <p className="text-ink/[.78] mt-3 text-sm leading-[1.7] break-keep">
+            “{tileTitle(unlikeTarget)}” 게시물의 좋아요를 취소합니다. 이 게시물은
             좋아요 목록에서 사라져요.
           </p>
-          <div className="mt-4 flex justify-end gap-2">
+          <div className="mt-[26px] flex justify-end gap-2.5">
             <button
               type="button"
               onClick={() => setUnlikeTarget(null)}
-              className="border-line hover:bg-surface-muted rounded-lg border px-4 py-2 text-sm"
+              className="border-line-strong hover:bg-surface-muted rounded-lg border px-5 py-2.5 text-sm transition-colors"
             >
               취소
             </button>
             <button
               type="button"
-              onClick={() => {
-                toggleLike(unlikeTarget.post_id)
-                setUnlikeTarget(null)
-              }}
-              className="bg-brand hover:bg-brand-hover rounded-lg px-4 py-2 text-sm font-semibold text-white transition-colors"
+              onClick={confirmUnlike}
+              className="bg-brand-subtle text-brand-strong border-brand-hover rounded-lg border px-6 py-2.5 text-sm font-semibold transition-colors"
             >
               확인
             </button>
           </div>
         </Modal>
       )}
-    </div>
+
+      {/* 취소 토스트 — 채팅과 두 번째 사용처가 되어 공용(components/Toast)으로 승격했다. */}
+      <Toast message={toast} />
+    </main>
   )
 }
 
-/** 목록 한 줄 — 콘텐츠 영역은 상세로 가는 Link, 하트는 Link 밖이라 클릭이 새지 않는다. */
-function LikedPostRow({
+/** 타일 제목 — 본문 첫 헤딩(피드 카드와 같은 규칙), 없으면 발췌. 그마저 없으면 유형명. */
+function tileTitle(item: LikedPostItem): string {
+  const { title, body } = splitContent(item.content)
+  return (
+    title ||
+    toExcerpt(body) ||
+    (item.post_type === 'PROJECT' ? '프로젝트' : '카드뉴스')
+  )
+}
+
+/**
+ * 정사각 타일 — 시안 셀: 썸네일(없으면 중립 배경 + 유형 모노 라벨), 좌상단 닉네임,
+ * hover 오버레이(제목 + ♥·댓글 카운트), 우상단 하트(취소). 등장은 그리드 중심(1,1)에서
+ * 거리 비례 딜레이의 스태거.
+ */
+function LikedPostTile({
   item,
+  index,
   onUnlike,
 }: {
   item: LikedPostItem
+  index: number
   onUnlike: () => void
 }) {
-  const excerpt = toExcerpt(item.content)
+  const title = tileTitle(item)
+  const delay = Math.round(
+    Math.hypot(Math.floor(index / 3) - 1, (index % 3) - 1) * 108,
+  )
   return (
-    <article className="border-line bg-surface flex items-start gap-2 rounded-xl border p-4">
-      <Link to={`/posts/${item.post_id}`} className="flex min-w-0 flex-1 gap-3">
-        {item.thumbnail_url && (
+    <div className="hw-cell group relative" style={{ animationDelay: `${delay}ms` }}>
+      <Link
+        to={`/posts/${item.post_id}`}
+        aria-label={`${title} 좋아요한 게시물`}
+        className="border-line bg-surface-muted relative flex aspect-square items-center justify-center overflow-hidden border"
+      >
+        {item.thumbnail_url ? (
           <img
             src={item.thumbnail_url}
             alt=""
             loading="lazy"
-            className="bg-surface-muted h-20 w-28 shrink-0 rounded-lg object-cover"
+            className="h-full w-full object-cover"
           />
+        ) : (
+          <span className="text-ink/[.4] font-mono text-[13px] tracking-[0.1em]">
+            {item.post_type === 'PROJECT' ? 'PROJECT' : 'CARD NEWS'}
+          </span>
         )}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <UserAvatar
-              user={{
-                nickname: item.author_nickname,
-                profile_image_url: item.author_profile_image_url,
-              }}
-              className="h-6 w-6"
-            />
-            <span className="text-ink min-w-0 truncate text-sm font-semibold">
-              {item.author_nickname}
+        <span className="text-ink/[.46] absolute top-2 left-2.5 max-w-[70%] truncate font-mono text-[10px] tracking-[0.06em] group-hover:opacity-0">
+          {item.author_nickname}
+        </span>
+        {/* hover 오버레이 — 제목·카운트. 모바일(호버 없음)은 상세에서 확인하는 흐름. */}
+        <span className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#17181b]/[.62] p-4 text-center text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+          <span className="line-clamp-2 text-[15px] font-bold tracking-[-0.01em] break-keep">
+            {title}
+          </span>
+          <span className="flex gap-4 font-mono text-[12.5px] tabular-nums">
+            <span className="inline-flex items-center gap-1.5">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+              </svg>
+              {item.like_count}
             </span>
-            <span className="bg-brand-subtle text-brand shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium">
-              {item.post_type === 'PROJECT' ? '프로젝트' : '카드뉴스'}
+            <span className="inline-flex items-center gap-1.5">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+              </svg>
+              {item.comment_count}
             </span>
-          </div>
-          <p
-            className={`mt-1.5 line-clamp-2 text-sm leading-relaxed ${
-              excerpt ? 'text-ink' : 'text-ink-subtle'
-            }`}
-          >
-            {excerpt || '본문 미리보기가 없는 글입니다.'}
-          </p>
-          <p className="text-ink-subtle mt-1.5 text-xs tabular-nums">
-            ♥ {item.like_count} · 댓글 {item.comment_count} ·{' '}
-            <time dateTime={item.liked_at}>{formatRelativeTime(item.liked_at)}</time>{' '}
-            좋아요
-          </p>
-        </div>
+          </span>
+        </span>
       </Link>
       <button
         type="button"
         onClick={onUnlike}
-        aria-label={`${item.author_nickname}님 게시물 좋아요 취소`}
+        aria-label={`${title} 좋아요 취소`}
         title="좋아요 취소"
-        className="text-danger hover:bg-danger/10 shrink-0 rounded-lg p-1.5 transition-colors"
+        className="text-brand absolute top-2 right-[9px] z-[3] flex h-[26px] w-[26px] items-center justify-center drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)] transition-transform hover:scale-110"
       >
-        ♥
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+          <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+        </svg>
       </button>
-    </article>
+    </div>
   )
 }

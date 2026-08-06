@@ -16,6 +16,9 @@ public interface UserMapper {
     // 단건 조회
     Optional<User> selectById(@Param("userId") Long userId);
 
+    // 존재 여부 (엔티티 로딩 없이 확인 — 예: 그리드 조회의 대상 유저 검증)
+    boolean existsById(@Param("userId") Long userId);
+
     Optional<User> selectByEmail(@Param("email") String email);
 
     // 소셜 계정 조회 (auth_provider + social_id)
