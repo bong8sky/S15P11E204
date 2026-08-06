@@ -23,9 +23,11 @@ export default function UserAvatar({
   }
   return (
     // 이니셜 폴백 — 시안 Avatar와 동일하게 중립색(뉴트럴 배경 + 헤어라인 테두리). 주황 틴트 금지.
+    // 채움은 surface-sunken(시안 neutral-200)이다. surface-muted는 페이지 배경과 같은 색이라
+    // 프로필 사진 없는 사람의 아바타가 배경에 묻혀 사라졌다.
     <span
       aria-hidden
-      className={`${className} border-line bg-surface-muted text-ink flex shrink-0 items-center justify-center rounded-full border text-sm font-semibold`}
+      className={`${className} border-line bg-surface-sunken text-ink flex shrink-0 items-center justify-center rounded-full border text-sm font-semibold`}
     >
       {user.nickname?.charAt(0) ?? '?'}
     </span>
