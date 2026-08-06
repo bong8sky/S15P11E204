@@ -203,6 +203,12 @@ const ACHIEVEMENT_SCAN_CAP = 60
 export interface AchievementStats {
   postCount: number
   receivedLikes: number
+  /**
+   * 스캔이 끝까지 돌지 않고 멈췄으면 true — 이때 위 두 수치는 실제 값이 아니라 **하한**이다.
+   * 골드 기준을 채우면 조기 종료하기 때문에(아래 주석), 배지 툴팁에 숫자를 그대로 쓰면
+   * 게시글 200편 쓴 사람이 "30편"으로 보인다. 그래서 "이상" 표기 여부를 여기서 알려준다.
+   */
+  truncated: boolean
 }
 
 /**
@@ -224,6 +230,9 @@ export function useAchievementStats(userId: number | undefined) {
       let receivedLikes = 0
       let cursor: number | undefined
       let scanned = 0
+      // 마지막 페이지까지 실제로 훑었을 때만 false로 내린다 — 그 밖의 모든 종료 경로
+      // (골드 기준 충족·SCAN_CAP 도달)는 수치가 하한이라는 뜻이다.
+      let truncated = true
 
       while (scanned < ACHIEVEMENT_SCAN_CAP) {
         const page = await getUserPosts(userId!, { cursor, size: 15 })
@@ -236,13 +245,17 @@ export function useAchievementStats(userId: number | undefined) {
           }
           if (scanned >= ACHIEVEMENT_SCAN_CAP) break
         }
+        if (!page.has_next) {
+          truncated = false
+          break
+        }
         const needMorePosts = postCount < ACHIEVEMENT_POST_GOLD
         const needMoreLikes = receivedLikes < ACHIEVEMENT_LIKE_GOLD
-        if (!page.has_next || (!needMorePosts && !needMoreLikes)) break
+        if (!needMorePosts && !needMoreLikes) break
         cursor = page.next_cursor ?? undefined
       }
 
-      return { postCount, receivedLikes }
+      return { postCount, receivedLikes, truncated }
     },
     enabled: userId !== undefined,
     staleTime: 5 * 60_000,

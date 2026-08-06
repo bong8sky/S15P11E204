@@ -12,6 +12,7 @@ import FollowButton from '@/features/profile/components/FollowButton'
 import StartChatButton from '@/features/chat/components/StartChatButton'
 import GithubSummary from '@/features/profile/components/GithubSummary'
 import AchievementBadges from '@/features/profile/components/AchievementBadges'
+import TechStackRow from '@/features/profile/components/TechStackRow'
 
 /**
  * 프로필 (정보 + 기술스택·잔디 + 게시글 3열 그리드).
@@ -101,6 +102,9 @@ export default function ProfilePage() {
             {profile.introduce && (
               <p className="text-ink text-sm">{profile.introduce}</p>
             )}
+
+            {/* 시안 순서: 한줄소개 → 기술 스택 → 업적 배지 → GitHub 활동 */}
+            {userId !== undefined && <TechStackRow userId={userId} />}
 
             {userId !== undefined && <AchievementBadges userId={userId} />}
 
