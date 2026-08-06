@@ -2,7 +2,6 @@ import { delay, http, HttpResponse, passthrough } from 'msw'
 import type {
   CommentCreateRequest,
   PostAuthor,
-  PostComment,
   PostCreateRequest,
   PostSummary,
 } from '@/features/feed/types'
@@ -303,10 +302,24 @@ const COMMENT_TEMPLATES = [
   '다음 편도 기대할게요!',
 ]
 
-/** comment_count만큼 결정적으로 생성해 캐시한다 — 페이지네이션이 요청 간에 흔들리지 않게. */
-const commentsCache = new Map<number, PostComment[]>()
+/**
+ * 목 저장용 최소 형태 — is_mine/is_liked는 뷰어(요청자)에 따라 달라지므로 저장해 두지 않고
+ * 응답을 만들 때(GET/POST 핸들러) 그때그때 채운다.
+ */
+interface SeedComment {
+  comment_id: number
+  author: PostAuthor
+  content: string
+  created_at: string
+}
 
-function commentsOf(post: PostSummary): PostComment[] {
+/** comment_count만큼 결정적으로 생성해 캐시한다 — 페이지네이션이 요청 간에 흔들리지 않게. */
+const commentsCache = new Map<number, SeedComment[]>()
+
+/** 댓글 좋아요 — comment_id -> 좋아요 누른 viewer_id 집합. like_count는 이 집합의 크기다. */
+const commentLikedBy = new Map<number, Set<number>>()
+
+function commentsOf(post: PostSummary): SeedComment[] {
   const cached = commentsCache.get(post.post_id)
   if (cached) return cached
   const baseTime = new Date(post.created_at).getTime()
@@ -315,7 +328,7 @@ function commentsOf(post: PostSummary): PostComment[] {
     comment_id: post.post_id * 1000 + index + 1,
     author: MOCK_USERS[(post.post_id + index) % MOCK_USERS.length],
     content: COMMENT_TEMPLATES[(post.post_id + index) % COMMENT_TEMPLATES.length],
-    // 게시 시각 이후 1시간 간격 — 순번이 클수록(=comment_id가 클수록) 최신.
+    // 게시 시각 이후 1시간 간격 — 순번이 클수록(=comment_id가 클수록) 최신(작성순 오름차순).
     created_at: new Date(baseTime + (index + 1) * 3_600_000).toISOString(),
   }))
   commentsCache.set(post.post_id, comments)
@@ -1492,7 +1505,7 @@ export const handlers = [
     })
   }),
 
-  // ── 댓글 목록 — comment_id 내림차순(최신순), 피드와 같은 id 커서 ──
+  // ── 댓글 목록 — created_at 오름차순(작성순), page 기반 오프셋 페이지네이션 ──
   http.get('/api/posts/:postId/comments', async ({ params, request }) => {
     await delay(300)
     const post = mockPosts.find((p) => p.post_id === Number(params.postId))
@@ -1502,22 +1515,31 @@ export const handlers = [
         { status: 404 },
       )
     }
+    const viewerId = getViewerId(request)
     const url = new URL(request.url)
-    const cursor = Number(url.searchParams.get('cursor')) || null
+    const page = Math.max(Number(url.searchParams.get('page')) || 0, 0)
     const sizeParam = Number(url.searchParams.get('size'))
     const size = sizeParam > 0 ? Math.min(sizeParam, 50) : 5
-    const filtered = [...commentsOf(post)]
-      .sort((a, b) => b.comment_id - a.comment_id)
-      .filter((comment) => cursor === null || comment.comment_id < cursor)
-    const comments = filtered.slice(0, size)
+    const all = [...commentsOf(post)].sort((a, b) => a.comment_id - b.comment_id)
+    const items = all.slice(page * size, page * size + size).map((comment) => {
+      const likedBy = commentLikedBy.get(comment.comment_id)
+      return {
+        ...comment,
+        updated_at: comment.created_at,
+        is_mine: comment.author.user_id === viewerId,
+        like_count: likedBy?.size ?? 0,
+        is_liked: viewerId !== null && (likedBy?.has(viewerId) ?? false),
+      }
+    })
     return HttpResponse.json({
       status: 'SUCCESS',
       message: '댓글 조회 성공',
       data: {
-        comments,
-        next_cursor:
-          comments.length > 0 ? comments[comments.length - 1].comment_id : null,
-        has_next: filtered.length > size,
+        items,
+        page,
+        size,
+        total_count: all.length,
+        total_pages: size === 0 ? 0 : Math.ceil(all.length / size),
       },
     })
   }),
@@ -1559,7 +1581,7 @@ export const handlers = [
     })
   }),
 
-  // ── 댓글 작성 — 생성된 댓글을 돌려준다 (프론트의 낙관적 임시 항목 교체용) ──
+  // ── 댓글 작성 — 실서버처럼 생성된 id만 돌려준다(전체 객체 아님) ──
   http.post('/api/posts/:postId/comments', async ({ params, request }) => {
     await delay(300)
     const post = mockPosts.find((p) => p.post_id === Number(params.postId))
@@ -1577,12 +1599,12 @@ export const handlers = [
       )
     }
     const comments = commentsOf(post)
-    // 시드 대역(post_id*1000+n)보다 항상 큰 id — 최신순(내림차순) 목록의 맨 앞에 온다.
+    // 시드 대역(post_id*1000+n)보다 항상 큰 id — 작성순(오름차순) 목록의 맨 뒤에 온다.
     const maxId = comments.reduce(
       (max, comment) => Math.max(max, comment.comment_id),
       post.post_id * 1000,
     )
-    const created: PostComment = {
+    const created: SeedComment = {
       comment_id: maxId + 1,
       author: mockAuthorOf(request),
       content: body.content,
@@ -1593,8 +1615,68 @@ export const handlers = [
     // 내가 쓴 글이면 바뀐 댓글 수도 그 자리에서 저장한다 (좋아요 토글과 같은 이유).
     if (createdPosts.includes(post)) saveCreatedPosts()
     return HttpResponse.json(
-      { status: 'SUCCESS', message: '댓글이 등록되었습니다.', data: created },
+      { status: 'SUCCESS', message: '댓글이 등록되었습니다.', data: { comment_id: created.comment_id } },
       { status: 201 },
+    )
+  }),
+
+  // ── 댓글 좋아요 토글 ──
+  http.post('/api/comments/:commentId/like', ({ params, request }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    const commentId = Number(params.commentId)
+    const likedBy = commentLikedBy.get(commentId) ?? new Set<number>()
+    const isLiked = likedBy.has(viewerId)
+    if (isLiked) likedBy.delete(viewerId)
+    else likedBy.add(viewerId)
+    commentLikedBy.set(commentId, likedBy)
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: isLiked ? '댓글 좋아요를 취소했습니다.' : '댓글에 좋아요를 눌렀습니다.',
+      data: { is_liked: !isLiked, like_count: likedBy.size },
+    })
+  }),
+
+  // ── 댓글 삭제 — 실서버처럼 소프트 삭제 후 목록에서 완전히 제외한다(플레이스홀더로 안 바꿈) ──
+  http.delete('/api/comments/:commentId', ({ params, request }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    const commentId = Number(params.commentId)
+    for (const [postId, comments] of commentsCache.entries()) {
+      const index = comments.findIndex((c) => c.comment_id === commentId)
+      if (index === -1) continue
+      if (comments[index].author.user_id !== viewerId) {
+        return HttpResponse.json(
+          {
+            status: 'ERROR',
+            code: 'COMMENT_FORBIDDEN',
+            message: '본인이 작성한 댓글만 삭제할 수 있습니다.',
+          },
+          { status: 403 },
+        )
+      }
+      comments.splice(index, 1)
+      commentLikedBy.delete(commentId)
+      const post = mockPosts.find((p) => p.post_id === postId)
+      if (post) {
+        post.comment_count = Math.max(post.comment_count - 1, 0)
+        if (createdPosts.includes(post)) saveCreatedPosts()
+      }
+      return HttpResponse.json({ status: 'SUCCESS', message: '댓글이 삭제되었습니다.', data: null })
+    }
+    return HttpResponse.json(
+      { status: 'ERROR', code: 'COMMENT_NOT_FOUND', message: '댓글을 찾을 수 없습니다.' },
+      { status: 404 },
     )
   }),
 

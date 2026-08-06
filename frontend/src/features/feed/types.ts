@@ -216,16 +216,30 @@ export interface PostComment {
   author: PostAuthor
   content: string
   created_at: string
+  updated_at: string
+  /** 로그인 사용자가 작성자 본인인지 — 서버가 계산해 내려주는 UI 힌트(권한 판정은 서버가 다시 함). */
+  is_mine: boolean
+  like_count: number
+  is_liked: boolean
 }
 
-/** GET /api/posts/{post_id}/comments — 최신순(comment_id 내림차순). */
+/**
+ * GET /api/posts/{post_id}/comments?page=&size= — 작성순(created_at 오름차순, 오래된 것부터).
+ * 백엔드 공통 오프셋 페이징 포맷(PageResponse<T>) — 커서가 아니라 page 번호를 쓴다.
+ */
 export interface PostCommentsResponse {
-  comments: PostComment[]
-  next_cursor: number | null
-  has_next: boolean
+  items: PostComment[]
+  page: number
+  size: number
+  total_count: number
+  total_pages: number
 }
 
-/** POST /api/posts/{post_id}/comments — 응답 data는 생성된 PostComment (낙관적 임시 항목을 서버 값으로 교체용). */
 export interface CommentCreateRequest {
   content: string
+}
+
+/** POST /api/posts/{post_id}/comments 응답 — 생성된 댓글의 id만 온다(전체 객체 아님). */
+export interface CommentCreateResponse {
+  comment_id: number
 }
