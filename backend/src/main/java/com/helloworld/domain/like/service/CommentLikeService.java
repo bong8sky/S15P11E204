@@ -1,6 +1,5 @@
 package com.helloworld.domain.like.service;
 
-import com.helloworld.domain.comment.service.CommentService;
 import com.helloworld.domain.like.dto.response.LikeToggleResponse;
 import com.helloworld.domain.like.entity.CommentLike;
 import com.helloworld.domain.like.mapper.CommentLikeMapper;
@@ -20,8 +19,8 @@ import java.util.List;
  * 댓글 좋아요 비즈니스 로직. 정본은 Redis, RDB(comment_likes)는 SQS 비동기 백업.
  * (PostLikeService 미러. 단 SQS 발행/소비는 배포 안전한 팔로우 패턴을 따른다.)
  *
- * 토글은 Redis만 즉시 건드려 응답하고, RDB 반영(comment_likes + comments.like_count)은 SQS Worker가
- * syncToRdb로 비동기 처리한다. 카운트 갱신은 comment 도메인(CommentService)에 위임한다.
+ * 토글은 Redis만 즉시 건드려 응답하고, RDB 반영(comment_likes)은 SQS Worker가
+ * syncToRdb로 비동기 처리한다. 카운트는 Redis 정본에서 읽으므로 RDB에는 관계 행만 남긴다.
  */
 @Service
 @RequiredArgsConstructor
@@ -31,7 +30,6 @@ public class CommentLikeService {
     private final RedisScript<List> toggleLikeScript;
     private final CommentLikeMapper commentLikeMapper;
     private final CommentLikeEventPublisher eventPublisher;
-    private final CommentService commentService;   // comments.like_count 갱신 위임 (comment 도메인)
 
     /**
      * 좋아요 토글 (있으면 취소, 없으면 등록). Redis Lua 스크립트로 원자적 처리.
@@ -64,27 +62,30 @@ public class CommentLikeService {
      * Redis 정본을 RDB에 반영한다. SQS Worker가 이벤트를 소비하며 호출.
      * comment_likes는 INSERT IGNORE / hard delete라 중복 이벤트(at-least-once)에도 멱등하다.
      *
-     * comments.like_count도 멱등해야 한다 — 실제로 행이 바뀐 경우(insert가 새 행을 넣었거나
-     * delete가 기존 행을 지운 경우)에만 ±1 한다. 그렇지 않으면 SQS가 같은 이벤트를 두 번 전달할 때
-     * comment_likes는 유니크 제약으로 1행을 유지하는데 like_count만 두 번 증가해 어긋난다.
-     * (GREATEST(...,0)는 음수만 막지 초과 카운트는 막지 못한다.)
+     * <p><b>관계 행만 바꾸고 {@code comments.like_count}는 건드리지 않는다.</b>
+     * 게시물 좋아요에서 내린 것과 같은 결론이다(PostLikeRdbSyncer 참고).
+     * <ul>
+     *   <li><b>데드락</b>: comment_likes INSERT는 FK 검사로 comments 행에 공유(S) 락을 잡는다.
+     *       이어서 like_count UPDATE가 같은 행의 배타(X) 락을 요구하면 동시 이벤트끼리 물려
+     *       데드락이 난다. 게시물 좋아요에서 10건 중 8건을 이렇게 잃었다.
+     *       Worker는 여러 스레드로 도니 여기서도 같은 일이 일어난다.</li>
+     *   <li><b>읽는 곳이 없다</b>: 화면의 좋아요 수는 Redis 정본에서 온다
+     *       ({@link CommentLikeQueryService}). {@code comments.like_count}를 SELECT하는 쿼리는
+     *       하나도 없다 — 갱신하다 사고만 나는 컬럼이었다.</li>
+     * </ul>
+     * 카운트가 RDB에서 필요해지면 그때 행을 센다({@code SELECT COUNT(*) FROM comment_likes ...}).
+     * 그 편이 SQS 중복 전달에도 멱등하다.
      */
     @Transactional
     public void syncToRdb(CommentLikeEvent event) {
         if (event.isLiked()) {
-            int inserted = commentLikeMapper.insertLikeIfAbsent(
+            commentLikeMapper.insertLikeIfAbsent(
                     CommentLike.builder()
                             .commentId(event.getCommentId())
                             .userId(event.getActorUserId())
                             .build());
-            if (inserted > 0) {
-                commentService.increaseLikeCount(event.getCommentId());
-            }
         } else {
-            int deleted = commentLikeMapper.deleteLike(event.getCommentId(), event.getActorUserId());
-            if (deleted > 0) {
-                commentService.decreaseLikeCount(event.getCommentId());
-            }
+            commentLikeMapper.deleteLike(event.getCommentId(), event.getActorUserId());
         }
     }
 
