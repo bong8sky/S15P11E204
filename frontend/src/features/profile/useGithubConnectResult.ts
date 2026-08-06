@@ -2,13 +2,27 @@ import { useEffect, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useToastStore } from '@/stores/useToastStore'
 
-/** 백엔드 에러 코드 → 사용자에게 보여줄 메시지. 명세서(2026-08-05)의 reason 값 그대로. */
+/**
+ * 백엔드가 붙여 보내는 reason 코드 → 사용자에게 보여줄 메시지.
+ *
+ * 목록은 실제 백엔드(feature/be-github)에서 확인했다. GithubOAuthFlowService가 리다이렉트에
+ * 넣는 값은 두 종류다 — 흐름에서 직접 만드는 리터럴(INVALID_STATE / ACCESS_DENIED / NO_CODE)과
+ * 예외의 ErrorCode 코드(GITHUB_* 및 COMMON_SERVER_ERROR).
+ *
+ * 여기 없는 코드가 와도 아래에서 일반 문구로 폴백하므로 깨지지는 않는다. 다만 "토큰이
+ * 만료됐으니 다시 연동하라"처럼 사용자가 할 행동이 있는 경우에 그 안내를 못 하게 되므로,
+ * ErrorCode에 GITHUB_* 가 추가되면 여기도 같이 채워야 한다.
+ */
 const REASON_MESSAGES: Record<string, string> = {
   INVALID_STATE: '요청이 만료되었습니다. 다시 시도해주세요.',
   ACCESS_DENIED: 'GitHub 연동이 취소되었습니다.',
+  NO_CODE: 'GitHub 응답이 올바르지 않습니다. 다시 시도해주세요.',
   GITHUB_ALREADY_CONNECTED: '이미 다른 계정에 연동된 GitHub 계정입니다.',
   GITHUB_INVALID_CODE: 'GitHub 인증에 실패했습니다. 다시 시도해주세요.',
+  GITHUB_TOKEN_EXPIRED: 'GitHub 접근 권한이 만료되었습니다. 다시 연동해주세요.',
+  GITHUB_USER_NOT_FOUND: 'GitHub 사용자를 찾을 수 없습니다.',
   GITHUB_SERVER_ERROR: 'GitHub 연동 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+  COMMON_SERVER_ERROR: '서버 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
 }
 
 /**
