@@ -61,10 +61,10 @@ export default function AppLayout() {
 
       {/* 데스크톱 아이콘 레일 */}
       <aside className="bg-surface-muted fixed top-0 bottom-0 left-0 z-50 hidden w-20 flex-col items-start pt-[18px] pb-[22px] md:flex">
-        {/* 브랜드 마크 — 아래 '홈' 타일과 같이 홈으로 이동한다 (로고 클릭 = 홈, 관용적 기대). */}
-        <Link to="/" aria-label="홈으로 이동" className={`${TILE} text-ink hover:bg-ink/5`}>
+        {/* 브랜드 마크 — 클릭하면 홈으로 가되, 시안대로 hover 배경·라벨 툴팁은 붙이지 않는다
+            (레일 타일이 아니라 로고 자리라 hover 반응 없이 조용히 둔다). */}
+        <Link to="/" aria-label="홈으로 이동" className={`${TILE} text-ink`}>
           <BrandMark size={26} />
-          <TileLabel text="홈" />
         </Link>
 
         <nav aria-label="주 메뉴" className="mt-[22px] flex flex-col items-start gap-1.5">
