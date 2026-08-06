@@ -128,13 +128,14 @@ export default function AppLayout() {
       <div className="pb-[76px] md:ml-[200px] md:pb-12">
         {/* 스티키 헤더 — 중앙 검색(전 화면 공통), 모바일은 브랜드·로그아웃 포함 */}
         <header className="border-line bg-surface-muted/[.88] sticky top-0 z-40 flex h-[60px] items-center gap-2.5 border-b px-4 backdrop-blur-[10px] md:h-[66px] md:gap-5 md:px-8">
-          {/* 모바일 브랜드 마크도 장식 전용 — 홈 이동은 하단 탭바 '홈'이 담당. */}
-          <div
-            aria-hidden
-            className="text-ink -ml-2 flex h-10 w-10 flex-none items-center justify-center md:hidden"
+          {/* 모바일 브랜드 마크도 홈 링크 (레일 브랜드 마크와 동일 동작). */}
+          <Link
+            to="/"
+            aria-label="홈으로 이동"
+            className="text-ink -ml-2 flex h-10 w-10 flex-none items-center justify-center rounded-[10px] md:hidden"
           >
             <BrandMark size={24} />
-          </div>
+          </Link>
           <div className="min-w-0 flex-1 md:mx-auto md:max-w-[520px]">
             <SearchBar />
           </div>
