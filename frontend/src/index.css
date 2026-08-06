@@ -109,8 +109,19 @@
 }
 .hw-nrow { animation: hw-nrow 0.5s cubic-bezier(0.2, 0.85, 0.28, 1) both; }
 
+/*
+ * 대화 목록 행 등장 — 알림 목록(hw-nrow)의 가로 버전. 왼쪽에서 밀려들어온다.
+ * 시안에는 없는 연출이라 수치는 hw-nrow(0.5s/12px)를 가로로 옮겨 맞췄다.
+ * transform만 쓴다 — 목록 높이가 변하지 않아야 스크롤 위치 계산에 끼어들지 않는다.
+ */
+@keyframes hw-lrow {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: none; }
+}
+.hw-lrow { animation: hw-lrow 0.42s cubic-bezier(0.2, 0.85, 0.28, 1) both; }
+
 @media (prefers-reduced-motion: reduce) {
-  .hw-mfade, .hw-mrise, .hw-cell, .hw-swap-right, .hw-swap-left, .hw-nrow { animation: none; }
+  .hw-mfade, .hw-mrise, .hw-cell, .hw-swap-right, .hw-swap-left, .hw-nrow, .hw-lrow { animation: none; }
 }
 
 /* 다크 모드는 시안 확정 후 추가한다. @theme 값을 미디어쿼리로 재정의하는 방식. */

@@ -46,7 +46,18 @@ export default function ChatRoomList({ onToast }: { onToast: (message: string) =
     isFetchingNextPage,
     fetchNextPage,
   } = useChatRooms(debouncedKeyword)
-  const rooms = data?.pages.flatMap((page) => page.rooms) ?? []
+  /**
+   * 첫 페이지 행만 등장 연출 대상으로 표시한다(무한 스크롤로 올라온 다음 페이지는 제외).
+   * 스크롤하다 20개가 한꺼번에 밀려들어오면 읽던 자리가 산만해지고, 이미 본 목록이
+   * 다시 움직이는 것처럼 보인다. 알림 목록이 시간 창(1.5초)으로 막는 것과 같은 의도인데,
+   * 여기서는 페이지 번호로 막는다 — 스크롤을 언제 하든 조건이 흔들리지 않는다.
+   */
+  const rooms =
+    data?.pages.flatMap((page, pageIndex) =>
+      page.rooms.map((room) => ({ room, isFirstPage: pageIndex === 0 })),
+    ) ?? []
+  // 개수가 많을수록 간격을 좁혀 등장이 총 0.6초 안에 끝나게 한다(알림 목록과 같은 계산).
+  const stepMs = Math.max(24, Math.min(48, Math.round(600 / Math.max(1, rooms.length))))
 
   const bottomSentinelRef = useIntersectionObserver(() => fetchNextPage(), {
     enabled: !!hasNextPage && !isFetchingNextPage,
@@ -125,7 +136,7 @@ export default function ChatRoomList({ onToast }: { onToast: (message: string) =
         )}
 
         <div className="flex flex-col">
-          {rooms.map((room) => {
+          {rooms.map(({ room, isFirstPage }, index) => {
             const partner = room.counterparts[0]
             const displayName = roomDisplayName(room)
             const isGroup = room.room_type === 'GROUP'
@@ -134,12 +145,16 @@ export default function ChatRoomList({ onToast }: { onToast: (message: string) =
               <NavLink
                 key={room.room_id}
                 to={`/chat/${room.room_id}`}
+                // key가 room_id라 새 메시지로 순서가 바뀌어도 DOM은 재사용된다 —
+                // 연출은 처음 마운트될 때 한 번만 돌고, 목록이 재정렬될 때 다시 돌지 않는다.
+                style={isFirstPage ? { animationDelay: `${index * stepMs}ms` } : undefined}
                 className={({ isActive }) =>
                   [
                     'border-line flex items-center gap-3 border-b px-[18px] py-[13px] transition-colors',
                     isActive
                       ? 'bg-[color-mix(in_srgb,var(--color-brand)_9%,#eeeff2)] shadow-[inset_3px_0_0_var(--color-brand-hover)]'
                       : 'hover:bg-surface',
+                    isFirstPage ? 'hw-lrow' : '',
                   ].join(' ')
                 }
               >
