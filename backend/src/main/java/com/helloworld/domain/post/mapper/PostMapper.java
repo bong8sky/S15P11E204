@@ -8,6 +8,7 @@ import com.helloworld.domain.post.entity.PostMedia;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -40,21 +41,29 @@ public interface PostMapper {
     int insertPostTags(@Param("postId") Long postId, @Param("tagIds") List<Long> tagIds);
 
     /**
-     * 메인 피드: 전체 공개 게시물을 post_id 내림차순(최신순) 커서로 조회한다(본인 글 제외).
-     * 팔로우 유저 글도 최신순으로 자연히 포함된다. (예전 "팔로잉만" 방식은 글 적은 유저 팔로우 시
-     * 피드가 붕괴해 폐기 — Service.getFeed 참고. 인기순은 게시물 좋아요 부활 후 전환.)
-     * thumbnail_url은 이 SQL이 직접 내려주고(CARD_NEWS 등 null이면 첫 이미지 폴백),
+     * 메인 피드: 전체 공개 게시물을 조회하되, 팔로우한 유저의 최근 30분 글을 상단에 고정한다(본인 글 제외).
+     * 정렬 = is_pinned DESC(고정 먼저), created_at DESC, post_id DESC. 커서는 이 3-키 복합 커서다.
+     * thumbnail_url·is_pinned는 이 SQL이 직접 내려주고(CARD_NEWS 등 null이면 첫 이미지 폴백),
      * tech_stacks/like_count/is_liked는 여기서 채우지 않는다(Service가 post_tags·Redis로 보완).
      *
-     * @param cursor   직전 페이지 마지막 post_id (첫 페이지는 null)
-     * @param limit    가져올 개수 (has_next 판단 위해 보통 size+1)
-     * @param viewerId 로그인 사용자 id (본인 글 제외용)
-     * @param postType 유형 필터 (PROJECT/CARD_NEWS, null이면 전체)
+     * <p>고정 조건: {@code user_id IN (followingIds) AND created_at >= NOW() - INTERVAL 30 MINUTE}.
+     * followingIds가 비면 is_pinned는 항상 false → 순수 최신순(팔로우해도 피드가 붕괴하지 않는다).
+     *
+     * @param cursorPinned    직전 마지막 항목의 is_pinned (첫 페이지는 null)
+     * @param cursorCreatedAt 직전 마지막 항목의 created_at (첫 페이지는 null)
+     * @param cursorPostId    직전 마지막 항목의 post_id (첫 페이지는 null → 커서 조건 미적용)
+     * @param limit           가져올 개수 (has_next 판단 위해 보통 size+1)
+     * @param viewerId        로그인 사용자 id (본인 글 제외용)
+     * @param postType        유형 필터 (PROJECT/CARD_NEWS, null이면 전체)
+     * @param followingIds    뷰어가 팔로우하는 user_id 목록 (고정 tier 판단용, 비면 고정 없음)
      */
-    List<FeedItemResponse> selectPublicFeed(@Param("cursor") Long cursor,
+    List<FeedItemResponse> selectPublicFeed(@Param("cursorPinned") Boolean cursorPinned,
+                                            @Param("cursorCreatedAt") LocalDateTime cursorCreatedAt,
+                                            @Param("cursorPostId") Long cursorPostId,
                                             @Param("limit") int limit,
                                             @Param("viewerId") Long viewerId,
-                                            @Param("postType") String postType);
+                                            @Param("postType") String postType,
+                                            @Param("followingIds") List<Long> followingIds);
 
     /** 여러 게시물의 이미지(post_medias, IMAGE)를 post_id·display_order 순으로 배치 조회. */
     List<PostMedia> selectPostImages(@Param("postIds") List<Long> postIds);

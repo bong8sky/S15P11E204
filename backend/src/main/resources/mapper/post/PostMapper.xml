@@ -83,12 +83,27 @@
         <result property="thumbnailUrl" column="thumbnail_url"/>
         <result property="commentCount" column="comment_count"/>
         <result property="createdAt"    column="created_at"/>
+        <result property="pinned"       column="is_pinned"/>
         <association property="author" javaType="com.helloworld.domain.post.dto.response.PostAuthorResponse">
             <id     property="userId"          column="author_user_id"/>
             <result property="nickname"        column="author_nickname"/>
             <result property="profileImageUrl" column="author_profile_image_url"/>
         </association>
     </resultMap>
+
+    <!-- 팔로우 상단 고정 판단식: 작성자가 뷰어의 팔로우 대상 AND 최근 30분.
+         followingIds가 비면 IN () 문법 오류가 나므로 FALSE로 폴백한다(=고정 없음, 순수 최신순).
+         SELECT·WHERE(커서)·ORDER BY에서 공유한다. -->
+    <sql id="feedIsPinnedExpr">
+        <choose>
+            <when test="followingIds != null and followingIds.size() > 0">
+                (p.user_id IN
+                <foreach item="fid" collection="followingIds" open="(" separator="," close=")">#{fid}</foreach>
+                AND p.created_at &gt;= NOW() - INTERVAL 30 MINUTE)
+            </when>
+            <otherwise>FALSE</otherwise>
+        </choose>
+    </sql>
 
     <!--
       공통 SELECT 컬럼 (피드 조회 2종 공유).
@@ -119,9 +134,14 @@
       팔로우 유저 글도 최신순으로 자연히 포함된다.
       (예전 selectFeedByFollowing(팔로잉만) 방식은 글 적은 유저 팔로우 시 피드 붕괴로 폐기.)
     -->
+    <!-- 팔로우 상단 고정 피드: is_pinned DESC, created_at DESC, post_id DESC 로 정렬하고
+         (is_pinned, created_at, post_id) 복합 커서로 페이징한다. 커서 조건은 전 컬럼 DESC라
+         행-값 비교 (expr, created_at, post_id) < (직전 값들) 로 "다음 위치"를 잡는다.
+         주의: is_pinned는 NOW() 기준 재계산이라 30분 경계 근처 글은 페이지 간 고정 여부가 바뀔 수 있다(경미). -->
     <select id="selectPublicFeed" resultMap="feedItemMap">
         SELECT
-        <include refid="feedColumns"/>
+        <include refid="feedColumns"/>,
+        <include refid="feedIsPinnedExpr"/> AS is_pinned
         FROM posts p
         JOIN users u ON u.user_id = p.user_id
         WHERE p.is_public = TRUE
@@ -129,10 +149,11 @@
           <if test="postType != null">
               AND p.post_type = #{postType}
           </if>
-          <if test="cursor != null">
-              AND p.post_id &lt; #{cursor}
+          <if test="cursorPostId != null">
+              AND (<include refid="feedIsPinnedExpr"/>, p.created_at, p.post_id)
+                  &lt; (#{cursorPinned}, #{cursorCreatedAt}, #{cursorPostId})
           </if>
-        ORDER BY p.post_id DESC
+        ORDER BY <include refid="feedIsPinnedExpr"/> DESC, p.created_at DESC, p.post_id DESC
         LIMIT #{limit}
     </select>
 
