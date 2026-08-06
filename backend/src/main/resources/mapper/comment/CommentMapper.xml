@@ -35,6 +35,14 @@
     </select>
 
     <!--
+      게시물 작성자 id (댓글 알림을 받을 사람). 행이 없으면 결과가 없어 null이 돌아온다
+      → 존재 확인을 겸한다. PK 조회라 existsPost와 비용이 같다.
+    -->
+    <select id="selectPostAuthorId" resultType="java.lang.Long">
+        SELECT user_id FROM posts WHERE post_id = #{postId}
+    </select>
+
+    <!--
       댓글 등록.
       useGeneratedKeys로 AUTO_INCREMENT 값(comment_id)을 파라미터 객체에 되채운다.
       parent_comment_id / is_deleted / 시간 컬럼은 넣지 않음 → 테이블 DEFAULT 사용.

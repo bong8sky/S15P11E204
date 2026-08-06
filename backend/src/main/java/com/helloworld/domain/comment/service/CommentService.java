@@ -8,6 +8,7 @@ import com.helloworld.domain.comment.entity.Comment;
 import com.helloworld.domain.comment.mapper.CommentMapper;
 import com.helloworld.domain.like.service.CommentLikeQueryService;
 import com.helloworld.domain.like.service.CommentLikeQueryService.CommentLikeStatus;
+import com.helloworld.domain.notification.service.NotificationService;
 import com.helloworld.global.common.PageResponse;
 import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
@@ -38,6 +39,7 @@ public class CommentService {
 
     private final CommentMapper commentMapper;
     private final CommentLikeQueryService commentLikeQueryService; // 목록 좋아요 표시(Redis 읽기 전용, 순환참조 회피)
+    private final NotificationService notificationService;          // 댓글 알림(실패를 삼키고 커밋 후에 보낸다)
 
     /**
      * 댓글 생성.
@@ -49,7 +51,9 @@ public class CommentService {
     @Transactional
     public CommentCreateResponse createComment(Long userId, Long postId, CommentCreateRequest request) {
         // 없는 게시물에 댓글이 달리면 FK 오류(500)가 난다 → 그 전에 404로 명확히 알려준다.
-        if (!commentMapper.existsPost(postId)) {
+        // 작성자 id는 댓글 알림을 받을 사람이다. 존재 확인을 겸하므로 조회가 늘지 않는다.
+        Long postAuthorId = commentMapper.selectPostAuthorId(postId);
+        if (postAuthorId == null) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
 
@@ -62,6 +66,11 @@ public class CommentService {
 
         // 목록 화면이 매번 COUNT(*)를 돌리지 않도록 게시물에 캐시된 카운트를 갱신한다.
         commentMapper.addPostCommentCount(postId, 1);
+
+        // 게시물 작성자에게 알림. 알림 쪽이 자기 알림(내 글에 내 댓글)을 걸러내고,
+        // 실패를 삼키며, 이 트랜잭션이 커밋된 뒤에 실행되도록 스스로 미룬다.
+        // → 알림 때문에 댓글 작성이 실패하거나 느려지지 않는다. (NotificationService 주석 참고)
+        notificationService.notifyPostComment(postAuthorId, userId, postId, comment.getCommentId());
 
         return CommentCreateResponse.of(comment.getCommentId());
     }

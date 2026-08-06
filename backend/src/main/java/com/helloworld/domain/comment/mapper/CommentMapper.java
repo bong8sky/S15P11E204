@@ -22,6 +22,14 @@ public interface CommentMapper {
     /** 게시물 존재 여부 (삭제 기능이 없으므로 행 존재만 확인) */
     boolean existsPost(@Param("postId") Long postId);
 
+    /**
+     * 게시물 작성자 id. 게시물이 없으면 null — <b>존재 확인을 겸한다.</b>
+     *
+     * <p>댓글 알림을 받을 사람이 게시물 작성자다. 존재 확인({@link #existsPost})과 따로 조회하면
+     * 같은 행을 두 번 읽게 되므로, 알림이 필요한 생성 경로에서는 이 메서드 하나로 처리한다.
+     */
+    Long selectPostAuthorId(@Param("postId") Long postId);
+
     /** 댓글 등록. 성공 시 comment.commentId 채워짐 */
     int insertComment(Comment comment);
 
