@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { checkEmailAvailability, login, logout, signup, socialLogin } from './api'
 import type { SocialLoginRequest } from './types'
@@ -8,6 +8,7 @@ import { getUserProfile } from '@/features/profile/api'
 export function useLogin() {
   const signIn = useAuthStore((s) => s.signIn)
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: login,
@@ -22,7 +23,14 @@ export function useLogin() {
     onSuccess: async (data) => {
       signIn(data.access_token)
       try {
-        const profile = await getUserProfile(data.user.user_id)
+        // 프로필 캐시(['users', id])에 담기게 fetchQuery로 받는다 — 그냥 getUserProfile을
+        // 부르면 응답이 캐시 밖으로 흘러가, 낙관적 업데이트가 참조하는 자리가 여전히 빈다.
+        // signIn() 직후 main.tsx의 인증 경계 프리페치도 같은 키로 나가는데, 같은 키라
+        // 중복 요청이 되지 않고 진행 중인 쪽에 합류한다.
+        const profile = await queryClient.fetchQuery({
+          queryKey: ['users', data.user.user_id],
+          queryFn: () => getUserProfile(data.user.user_id),
+        })
         if (!profile.nickname) {
           navigate('/settings/profile', { replace: true })
         }
