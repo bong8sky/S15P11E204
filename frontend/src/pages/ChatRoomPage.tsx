@@ -335,9 +335,11 @@ export default function ChatRoomPage() {
                         />
                       )}
                       <div className={`flex min-w-0 flex-col ${BUBBLE_CAP} ${isMine ? 'items-end' : 'items-start'}`}>
-                        {/* 그룹방 — 이름은 말풍선 안이 아니라 위에 (카카오톡 스타일).
-                            1:1은 헤더에 상대가 이미 나와 있어 생략. */}
-                        {!isMine && room?.room_type === 'GROUP' && (
+                        {/* 보낸 사람 이름 — 말풍선 안이 아니라 위에 (카카오톡 스타일).
+                            1:1도 그룹방과 똑같이 띄운다(2026-08-07 결정). 전에는 "헤더에 상대가
+                            이미 나와 있다"는 이유로 1:1에서 생략했는데, 방 종류에 따라 말풍선
+                            구성이 달라지는 쪽이 더 어색하다는 판단. */}
+                        {!isMine && (
                           <p className="text-ink/[.6] mb-1 text-[11.5px]">
                             {senderById.get(message.sender_id)?.nickname ?? '알 수 없음'}
                           </p>
