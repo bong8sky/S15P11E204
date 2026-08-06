@@ -6,6 +6,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -17,13 +18,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class FeedCursorTest {
 
     @Test
-    @DisplayName("encode→decode 왕복: 네 필드(pinned·createdAt·postId·asOf)가 그대로 복원된다")
+    @DisplayName("encode→decode 왕복: 다섯 필드(pinned·createdAt·postId·asOf·followingIds)가 그대로 복원된다")
     void roundTrip() {
         FeedCursor original = new FeedCursor(
                 true,
                 LocalDateTime.of(2026, 8, 6, 11, 20, 30),
                 1234L,
-                LocalDateTime.of(2026, 8, 6, 12, 0, 0));
+                LocalDateTime.of(2026, 8, 6, 12, 0, 0),
+                List.of(2L, 3L, 5L));
 
         FeedCursor decoded = FeedCursor.decodeOrNull(FeedCursor.encode(original));
 
@@ -32,21 +34,40 @@ class FeedCursorTest {
         assertThat(decoded.createdAt()).isEqualTo(original.createdAt());
         assertThat(decoded.postId()).isEqualTo(1234L);
         assertThat(decoded.asOf()).isEqualTo(original.asOf());
+        assertThat(decoded.followingIds()).containsExactly(2L, 3L, 5L);
     }
 
     @Test
-    @DisplayName("pinned=false도 정확히 왕복된다")
+    @DisplayName("pinned=false도 정확히 왕복된다 (팔로잉 스냅샷 포함)")
     void roundTripNotPinned() {
         FeedCursor original = new FeedCursor(
                 false,
                 LocalDateTime.of(2026, 1, 1, 0, 0, 0),
                 7L,
-                LocalDateTime.of(2026, 1, 1, 0, 30, 0));
+                LocalDateTime.of(2026, 1, 1, 0, 30, 0),
+                List.of(9L));
 
         FeedCursor decoded = FeedCursor.decodeOrNull(FeedCursor.encode(original));
 
         assertThat(decoded.pinned()).isFalse();
         assertThat(decoded.postId()).isEqualTo(7L);
+        assertThat(decoded.followingIds()).containsExactly(9L);
+    }
+
+    @Test
+    @DisplayName("팔로잉 0명(빈 리스트)도 왕복 후 빈 리스트로 복원된다")
+    void roundTripEmptyFollowing() {
+        FeedCursor original = new FeedCursor(
+                false,
+                LocalDateTime.of(2026, 8, 6, 10, 0, 0),
+                100L,
+                LocalDateTime.of(2026, 8, 6, 12, 0, 0),
+                List.of());
+
+        FeedCursor decoded = FeedCursor.decodeOrNull(FeedCursor.encode(original));
+
+        assertThat(decoded).isNotNull();
+        assertThat(decoded.followingIds()).isEmpty();
     }
 
     @Test

@@ -75,7 +75,11 @@ public class PostService {
         size = PageSize.clamp(size); // 과대/음수 요청 방어 (컨트롤러와 무관하게 서비스가 보장)
 
         FeedCursor cursor = FeedCursor.decodeOrNull(cursorToken); // 널이면 첫 페이지, 깨졌으면 400
-        List<Long> followingIds = followService.getFollowingUserIds(loginUserId); // 상단 고정 판단용
+        // 상단 고정 판단용 팔로잉. 첫 페이지는 최신 조회 후 커서에 스냅샷으로 고정하고, 이후 페이지는
+        // 그 스냅샷을 재사용한다 → 스크롤 중 팔로우 변경으로 고정 여부가 뒤집혀 생기는 중복/누락 방지.
+        List<Long> followingIds = (cursor != null)
+                ? cursor.followingIds()
+                : followService.getFollowingUserIds(loginUserId);
 
         // 고정 판정 기준시각: 첫 페이지는 DB NOW()로 고정하고 커서에 실어, 이후 페이지가 재사용한다
         // (페이지마다 NOW() 재계산 시 30분 경계 글이 재등장하는 중복 방지).
@@ -100,7 +104,8 @@ public class PostService {
         if (hasNext) {
             FeedItemResponse last = feeds.get(feeds.size() - 1);
             nextCursor = FeedCursor.encode(new FeedCursor(
-                    Boolean.TRUE.equals(last.getPinned()), last.getCreatedAt(), last.getPostId(), asOf));
+                    Boolean.TRUE.equals(last.getPinned()), last.getCreatedAt(), last.getPostId(),
+                    asOf, followingIds));
         }
         return FeedListResponse.of(feeds, PageInfoResponse.of(nextCursor, hasNext));
     }

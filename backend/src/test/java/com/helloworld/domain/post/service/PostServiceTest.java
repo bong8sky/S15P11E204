@@ -136,7 +136,8 @@ class PostServiceTest {
         FeedCursor decoded = FeedCursor.decodeOrNull(res.getPageInfo().getNextCursor());
         assertThat(decoded).isNotNull();
         assertThat(decoded.postId()).isEqualTo(29L);
-        assertThat(decoded.asOf()).isEqualTo(AS_OF); // 첫 페이지 기준시각이 커서에 실린다
+        assertThat(decoded.asOf()).isEqualTo(AS_OF);        // 첫 페이지 기준시각이 커서에 실린다
+        assertThat(decoded.followingIds()).isEmpty();       // 첫 페이지 팔로잉 스냅샷(여기선 0명)도 커서에 실린다
     }
 
     @Test
@@ -169,14 +170,13 @@ class PostServiceTest {
     }
 
     @Test
-    @DisplayName("피드: 다음 페이지는 커서의 asOf를 재사용하고 DB now()를 다시 읽지 않는다 (드리프트 중복 방지)")
-    void feedNextPageReusesCursorAsOf() {
-        // 첫 페이지와 다른 기준시각을 담은 커서 토큰(=2페이지 요청). asOf는 이 값이어야 한다.
+    @DisplayName("피드: 다음 페이지는 커서의 asOf·팔로잉 스냅샷을 재사용하고 DB now()·팔로잉을 다시 읽지 않는다 (드리프트·팔로우변경 중복/누락 방지)")
+    void feedNextPageReusesCursorSnapshot() {
+        // 첫 페이지의 기준시각·팔로잉을 담은 커서 토큰(=2페이지 요청). 이후 페이지는 이 스냅샷을 그대로 써야 한다.
         LocalDateTime cursorAsOf = LocalDateTime.of(2026, 8, 6, 11, 30, 0);
         LocalDateTime cursorCreatedAt = LocalDateTime.of(2026, 8, 6, 11, 20, 0);
-        String token = FeedCursor.encode(new FeedCursor(true, cursorCreatedAt, 50L, cursorAsOf));
         List<Long> following = List.of(2L);
-        given(followService.getFollowingUserIds(ME)).willReturn(following);
+        String token = FeedCursor.encode(new FeedCursor(true, cursorCreatedAt, 50L, cursorAsOf, following));
         given(postMapper.selectPublicFeed(eq(true), eq(cursorCreatedAt), eq(50L), eq(cursorAsOf),
                 eq(11), eq(ME), isNull(), eq(following)))
                 .willReturn(new ArrayList<>(List.of(feedItem(40L))));
@@ -185,7 +185,8 @@ class PostServiceTest {
 
         postService.getFeed(ME, token, null, 10);
 
-        verify(postMapper, never()).selectDbNow(); // 다음 페이지는 커서 asOf 재사용 → DB now() 재조회 안 함
+        verify(postMapper, never()).selectDbNow();                        // asOf는 커서 재사용 → DB now() 재조회 안 함
+        verify(followService, never()).getFollowingUserIds(anyLong());    // 팔로잉도 커서 스냅샷 재사용 → 재조회 안 함
         verify(postMapper).selectPublicFeed(eq(true), eq(cursorCreatedAt), eq(50L), eq(cursorAsOf),
                 eq(11), eq(ME), isNull(), eq(following));
     }

@@ -144,7 +144,9 @@
     <!-- 팔로우 상단 고정 피드: is_pinned DESC, created_at DESC, post_id DESC 로 정렬하고
          (is_pinned, created_at, post_id) 복합 커서로 페이징한다. 커서 조건은 전 컬럼 DESC라
          행-값 비교 (expr, created_at, post_id) < (직전 값들) 로 "다음 위치"를 잡는다.
-         주의: is_pinned는 NOW() 기준 재계산이라 30분 경계 근처 글은 페이지 간 고정 여부가 바뀔 수 있다(경미). -->
+         is_pinned 판정 입력(asOf 기준시각·followingIds)은 첫 페이지에서 커서에 스냅샷으로 고정돼
+         이후 페이지가 재사용한다 → 한 스크롤 세션 내에서는 고정 여부가 일관되어 중복/누락이 없다.
+         (고정 집합은 피드를 새로 열 때만 갱신된다.) -->
     <select id="selectPublicFeed" resultMap="feedItemMap">
         SELECT
         <include refid="feedColumns"/>,
