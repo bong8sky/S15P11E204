@@ -1,5 +1,4 @@
 import { Link, Outlet, useParams } from 'react-router-dom'
-import PageStub from '@/components/PageStub'
 import { getErrorMessage } from '@/api/errors'
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
 import { useAuthStore } from '@/stores/useAuthStore'
@@ -185,12 +184,6 @@ export default function ProfilePage() {
         )}
       </div>
 
-      <PageStub
-        title="프로필 (나머지)"
-        route="/users/:userId"
-        note="업적 배지는 게시·받은 좋아요·GitHub 3축만 구현(프론트에서 직접 집계). 댓글 활동 축은
-          '내가 쓴 댓글' 집계 API가 백엔드에 없어 보류. 레벨 게이지는 아직 미구현."
-      />
       <Outlet />
     </>
   )

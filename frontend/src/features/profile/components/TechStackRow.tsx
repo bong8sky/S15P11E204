@@ -7,12 +7,13 @@ import '../profile.css'
  * 기술 스택 줄 — 프로필 상단, 한줄소개 아래·업적 배지 위 (명세 2절의 고정 순서).
  *
  * 명세(`프로필-화면-명세.md`)는 이 자리에 `tags: string[]`(사용자 설정 태그)를 두는데,
- * 이 프로젝트엔 태그 조회 API가 없어서(types.ts 주석) GitHub 연동 데이터의 언어 비율이
- * 그 자리를 채운다. 칩 생김새와 줄 맞춤 규칙은 명세를 그대로 따르고, 비율(%)만 우리 추가다.
+ * 이 프로젝트엔 태그 조회 API가 없어서(types.ts 주석) GitHub 연동 데이터의 언어명이
+ * 그 자리를 채운다. 칩은 시안과 동일하게 **언어명만** 그린다 — 응답의 percentage는
+ * 받아두지만 표시하지 않는다(시안 태그에 비율 개념이 없다).
  *
  * 명세 2절 수치: 행 `gap 6 / max-width 520 / align-items center`,
- *   칩 `font-mono 11px / padding 5px 12px / letter-spacing .04em / radius 999px`
- * (radius는 handoff React 이식본의 .tag 클래스가 7.5px로 어긋나 있다 — 명세가 정본이라 pill.)
+ *   칩 `.tag.tag-neutral` + `font-mono 11px / padding 5px 12px / letter-spacing .04em / radius 999px`
+ * radius는 handoff React 이식본의 .tag 클래스가 7.5px로 어긋나 있다 — 명세가 정본이라 pill.
  *
  * 데이터는 useUserGithub 하나를 AchievementBadges·GithubSummary와 공유한다
  * (TanStack Query가 같은 키를 합쳐주므로 요청이 늘지 않는다).
@@ -89,8 +90,8 @@ export default function TechStackRow({ userId }: { userId: number }) {
   }, [])
 
   const stacks = data?.tech_stacks ?? []
-  // 폭 근사는 화면에 실제로 그려지는 문자열 기준이어야 한다(비율까지 포함).
-  const labels = stacks.map((s) => `${s.name} ${s.percentage}%`)
+  // 폭 근사는 화면에 실제로 그려지는 문자열 기준 — 시안 태그처럼 언어명만 그린다.
+  const labels = stacks.map((s) => s.name)
   const { shown, more } = tagFit(labels, rowW || FALLBACK_W)
   const visibleCount = expanded ? stacks.length : shown
   const hiddenCount = expanded ? 0 : more
@@ -113,9 +114,10 @@ export default function TechStackRow({ userId }: { userId: number }) {
       {stacks.slice(0, visibleCount).map((stack, i) => (
         <li
           key={stack.name}
-          // 명세 .tag-neutral은 neutral-100(흰색) 바탕인데, 우리 프로필 카드가 이미 흰색이라
-          // 같은 대비를 내려면 한 톤 낮춰야 한다(리터럴 #fff면 칩이 안 보인다).
-          className={`bg-surface-muted text-ink ${chipBase}`}
+          // 명세 .tag-neutral = 배경 neutral-100 / 글자 neutral-800.
+          // 라이트 기준 neutral-100은 흰색이고 페이지 배경이 #f6f6f8 회색이라(우리 body도
+          // 같은 값이다) "회색 위 흰 칩"이 된다. bg-surface가 그 흰색이다.
+          className={`bg-surface text-ink ${chipBase}`}
           style={
             reduce
               ? undefined
@@ -123,7 +125,6 @@ export default function TechStackRow({ userId }: { userId: number }) {
           }
         >
           {stack.name}
-          <span className="text-ink-subtle ml-1.5 tabular-nums">{stack.percentage}%</span>
         </li>
       ))}
 
@@ -133,8 +134,9 @@ export default function TechStackRow({ userId }: { userId: number }) {
             type="button"
             onClick={() => setExpanded(true)}
             aria-label={`기술 스택 ${hiddenCount}개 더 보기`}
-            // 명세 2절 `+N` 칩: dashed 테두리 + 투명 배경, hover에 accent로 전환.
-            className={`${chipBase} border-ink/25 text-ink-subtle hover:border-brand hover:text-brand-strong cursor-pointer border border-dashed bg-transparent transition-colors`}
+            // 명세 2절 `+N` 칩: 같은 메트릭 + dashed 테두리(text 26%) · 투명 배경 · 글자 55%,
+            // hover에 accent 테두리 + accent-700(우리 토큰은 brand-strong).
+            className={`${chipBase} border-ink/25 text-ink/55 hover:border-brand hover:text-brand-strong cursor-pointer border border-dashed bg-transparent transition-colors`}
             style={
               reduce
                 ? undefined
