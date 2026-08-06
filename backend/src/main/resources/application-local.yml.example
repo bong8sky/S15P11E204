@@ -46,6 +46,7 @@ app:
     post-like:
         enabled: true
         queue: helloworld-post-like-events
+    comment-like-queue: comment-like-events
   # 팔로우 1회성 백필. 기본 false(코드 기본값) → 평소엔 둘 필요 없음.
   # SQS를 먼저 켠 뒤 true로 한 번 기동하면 Redis(user:following:*)의 모든 관계를 follows로 옮긴다(멱등).
   # 백필 후에는 반드시 false로 되돌린다(재시작마다 스캔 방지). 운영 서버는 env APP_FOLLOW_BACKFILL_ENABLED 로 주입.

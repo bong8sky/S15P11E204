@@ -39,6 +39,7 @@ docker exec -it helloworld-mysql mysql -uroot -p helloworld
 | 007 | `dm_members.is_accepted` / `is_muted` 제거 (기능 미구현 확정) | ✅ 2026-08-05 |
 | 008 | `posts.content` ngram FULLTEXT 인덱스 추가 (검색 파트 — **없으면 통합검색 기본(ALL)이 500**) | ✅ 2026-08-05 (실측 확인) |
 | 009 | `search_histories (user_id, keyword, search_type)` UNIQUE 추가 (검색어 자동저장 UPSERT 원자성) | ✅ 2026-08-05 (실측 확인) |
+| 010 | `comments.like_count` 컬럼 추가 (댓글 좋아요 수 캐시) | ✅ 2026-08-06 (실측 확인) |
 
 > **이 표는 사람이 손으로 적는 메모입니다 — 실제 DB와 어긋날 수 있습니다.**
 > 2026-08-05에 전수 점검해보니 006이 이미 적용돼 있는데 표에는 "미적용"으로 남아 있었습니다.
@@ -57,6 +58,7 @@ docker exec -it helloworld-mysql mysql -uroot -p helloworld
 > 2026-08-04에 두 브랜치가 동시에 `005`를 써서 충돌했습니다
 > (채팅 인덱스 / `post_likes` 인덱스). 아직 적용되지 않은 `post_likes` 쪽을 `006`으로 바꿔 정리했습니다.
 > 이미 운영에 적용된 번호는 바꿀 수 없으니(적용 기록이 어긋납니다), **미적용 쪽을 양보**하면 됩니다.
+> 2026-08-06 develop 머지 시 `comments.like_count`(미적용)가 develop의 008(ngram)·009(unique)와 겹쳐 `010`으로 양보했습니다.
 
 > **시드 데이터 수정 규칙**: 이미 실행된 파일을 고치면 환경마다 상태가 어긋납니다.
 > 태그를 바꿀 때는 `002`를 수정하지 말고 `003_*.sql`을 새로 만들어 INSERT/UPDATE/DELETE 하세요.

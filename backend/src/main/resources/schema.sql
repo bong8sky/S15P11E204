@@ -187,6 +187,7 @@ CREATE TABLE comments (
     parent_comment_id BIGINT   NULL COMMENT '대댓글 (Self-Join)',
     content           TEXT     NOT NULL,
     is_deleted        BOOLEAN  NOT NULL DEFAULT FALSE COMMENT 'Soft Delete',
+    like_count        INT      NOT NULL DEFAULT 0 COMMENT 'Redis 정본의 백업 캐시',
     created_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (comment_id),
