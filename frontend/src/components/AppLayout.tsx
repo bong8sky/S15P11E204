@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { Link, NavLink, Outlet } from 'react-router-dom'
 import { useLogout } from '@/features/auth/hooks'
 import { useStompConnectionStatus } from '@/socket/stompClient'
 import { useBadgeStore } from '@/stores/useBadgeStore'
@@ -61,10 +61,11 @@ export default function AppLayout() {
 
       {/* 데스크톱 아이콘 레일 */}
       <aside className="bg-surface-muted fixed top-0 bottom-0 left-0 z-50 hidden w-20 flex-col items-start pt-[18px] pb-[22px] md:flex">
-        {/* 브랜드 마크 — 장식 전용. 홈 이동은 아래 '홈' 타일이 담당하므로 링크를 걸지 않는다. */}
-        <div aria-hidden className={`${TILE} text-ink`}>
+        {/* 브랜드 마크 — 아래 '홈' 타일과 같이 홈으로 이동한다 (로고 클릭 = 홈, 관용적 기대). */}
+        <Link to="/" aria-label="홈으로 이동" className={`${TILE} text-ink hover:bg-ink/5`}>
           <BrandMark size={26} />
-        </div>
+          <TileLabel text="홈" />
+        </Link>
 
         <nav aria-label="주 메뉴" className="mt-[22px] flex flex-col items-start gap-1.5">
           {NAV.map(({ to, label, end, Icon }) => (
