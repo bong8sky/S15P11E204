@@ -15,7 +15,7 @@ import java.util.List;
  *
  * 필드 매핑(요청 → DB):
  *  - deploy_url → posts.project_link
- *  - summary    → posts.ai_summary
+ *  - (summary 는 요청으로 받지 않는다 — 서버가 미리보기 캐시에서 꺼내 채운다)
  *  - tech_stacks → tags + post_tags
  *  - image_urls  → post_medias(media_type=IMAGE)
  */
@@ -48,7 +48,6 @@ public class PostCreateRequest {
     private String thumbnailUrl;     // 프로젝트 썸네일 (선택)
     private String githubUrl;        // GitHub Repository URL (선택)
     private String deployUrl;        // 배포 URL → project_link (선택)
-    private String summary;          // 프로젝트 요약 → ai_summary (선택)
 
     private List<String> techStacks; // 기술 스택 (선택)
 

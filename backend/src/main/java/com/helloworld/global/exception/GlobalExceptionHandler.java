@@ -5,6 +5,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -82,6 +84,24 @@ public class GlobalExceptionHandler {
         ErrorCode ec = ErrorCode.COMMON_INVALID_PARAM;
         return ResponseEntity.status(ec.getStatus())
                 .body(ApiResponse.fail(ec.getCode(), "파일 업로드 요청 형식이 올바르지 않습니다."));
+    }
+
+    /**
+     * 매핑된 컨트롤러가 없는 경로 → 404.
+     *
+     * <p>이 핸들러가 없으면 아래 {@code Exception} 핸들러가 받아서 <b>500 + 스택트레이스</b>가 된다.
+     * 실제로 그랬다 — 프론트가 아직 구현되지 않은 API를 부를 때마다 "서버 내부 오류"가 뜨고
+     * 로그에 수백 줄짜리 스택이 쌓여, 진짜 오류를 찾을 때 그것들에 묻혔다.
+     *
+     * <p>없는 경로는 서버가 고장난 게 아니라 <b>클라이언트가 잘못 부른 것</b>이므로 404가 맞다.
+     * 로그도 한 줄만 남긴다.
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNoResource(NoResourceFoundException e) {
+        log.warn("매핑된 API가 없습니다: {} {}", e.getHttpMethod(), e.getResourcePath());
+        return ResponseEntity
+                .status(HttpStatus.NOT_FOUND)
+                .body(ApiResponse.fail("COMMON_NOT_FOUND", "요청한 API를 찾을 수 없습니다."));
     }
 
     /* 그 외 예상치 못한 예외 → 500 ERROR */
