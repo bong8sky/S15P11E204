@@ -1,5 +1,6 @@
 package com.helloworld.domain.post.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -19,6 +20,9 @@ import java.util.List;
  * </ul>
  *
  * <p>{@code isLiked}는 primitive boolean이 아닌 Boolean 래퍼 — JSON 키를 is_liked로 내보내기 위함.
+ *
+ * <p>{@code pinned}는 팔로우 상단 고정 여부(작성자가 팔로우 대상 && 최근 30분). 조회 SQL이 계산해 내려주며,
+ * 다음 페이지 커서(FeedCursor)를 만들 때만 쓰는 내부 값이라 {@code @JsonIgnore}로 응답에는 노출하지 않는다.
  */
 @Getter
 @Setter
@@ -35,4 +39,8 @@ public class FeedItemResponse {
     private Integer commentCount;
     private Boolean isLiked;
     private LocalDateTime createdAt;
+
+    /** 팔로우 상단 고정 여부(커서 계산 전용, 응답 미노출) */
+    @JsonIgnore
+    private Boolean pinned;
 }
