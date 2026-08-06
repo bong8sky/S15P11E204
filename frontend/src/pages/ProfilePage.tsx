@@ -11,6 +11,7 @@ import {
 import FollowButton from '@/features/profile/components/FollowButton'
 import StartChatButton from '@/features/chat/components/StartChatButton'
 import GithubSummary from '@/features/profile/components/GithubSummary'
+import AchievementBadges from '@/features/profile/components/AchievementBadges'
 
 /**
  * 프로필 (정보 + 기술스택·잔디 + 게시글 3열 그리드).
@@ -101,6 +102,8 @@ export default function ProfilePage() {
               <p className="text-ink text-sm">{profile.introduce}</p>
             )}
 
+            {userId !== undefined && <AchievementBadges userId={userId} />}
+
             {userId !== undefined && <GithubSummary userId={userId} />}
 
             {posts.length > 0 && (
@@ -138,7 +141,8 @@ export default function ProfilePage() {
       <PageStub
         title="프로필 (나머지)"
         route="/users/:userId"
-        note="레벨 게이지·업적 배지는 '존재 확정, 배치 미정'이라 아직 미구현."
+        note="업적 배지는 게시·받은 좋아요·GitHub 3축만 구현(프론트에서 직접 집계). 댓글 활동 축은
+          '내가 쓴 댓글' 집계 API가 백엔드에 없어 보류. 레벨 게이지는 아직 미구현."
       />
       <Outlet />
     </>

@@ -2,7 +2,10 @@ import { useUserGithub } from '../hooks'
 import ContributionGrid from './ContributionGrid'
 
 /**
- * 프로필의 GitHub 연동 요약 — 커밋/활동일 통계 + 등급 배지 + 기술스택 비율 + 잔디 히트맵.
+ * 프로필의 GitHub 연동 요약 — handoff 시안(ProfilePage의 "깃허브 활동" 섹션)의 헤더
+ * 구성(제목 + "LAST 12 MONTHS" + 모노스페이스 메타 정보)과 잔디 톤을 참고해 이식했다.
+ * 시안의 "초원"(canvas 절차적 생성 애니메이션)은 이번 스코프에서 제외하고 "잔디" 히트맵만 이식.
+ *
  * GitHub 미연동 계정(404 GITHUB_NOT_CONNECTED)이거나 로딩 중이면 그냥 아무것도 그리지
  * 않는다 — 게시글 그리드와 같은 이유로, 없는 걸 빈 상태 문구로 강조하지 않는다.
  */
@@ -12,39 +15,50 @@ export default function GithubSummary({ userId }: { userId: number }) {
   if (!data) return null
 
   return (
-    <div className="mt-4 flex flex-col gap-2">
-      <p className="text-ink-muted flex items-center gap-2 text-xs">
-        <span className="text-ink font-medium">
-          총 {data.total_commits.toLocaleString()}커밋 · {data.active_days}일 활동
+    <section className="mt-2 flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 className="text-ink text-[15px] font-bold tracking-tight">GitHub 활동</h2>
+        <span className="text-ink-subtle font-mono text-[10px] tracking-[0.14em] uppercase">
+          Last 12 Months
         </span>
-        {data.badge && (
-          <span
-            className="rounded-full px-2 py-0.5 text-[11px] font-semibold text-white"
-            style={{ backgroundColor: data.badge.color }}
-          >
-            {data.badge.label}
-          </span>
-        )}
-      </p>
+        <span className="text-brand font-mono ml-auto text-[10.5px] tracking-wide tabular-nums">
+          {data.total_commits.toLocaleString()} COMMITS · {data.active_days} ACTIVE DAYS
+        </span>
+      </div>
 
-      {data.tech_stacks.length > 0 && (
-        <div className="flex flex-wrap gap-1">
+      {(data.badge || data.tech_stacks.length > 0) && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {data.badge && (
+            <span
+              className="rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+              style={{
+                color: data.badge.color,
+                borderColor: data.badge.color,
+                backgroundColor: `color-mix(in srgb, ${data.badge.color} 14%, transparent)`,
+              }}
+            >
+              {data.badge.label}
+            </span>
+          )}
           {data.tech_stacks.map((stack) => (
             <span
               key={stack.name}
-              className="bg-surface-muted text-ink rounded-full px-2 py-0.5 text-xs"
+              className="bg-surface-muted text-ink-muted rounded-full px-2 py-0.5 text-[11px]"
             >
-              {stack.name} {stack.percentage}%
+              {stack.name}{' '}
+              <span className="text-ink-subtle font-mono tabular-nums">
+                {stack.percentage}%
+              </span>
             </span>
           ))}
         </div>
       )}
 
       {data.contributions.length > 0 && (
-        <div className="mt-1 overflow-x-auto pb-1">
+        <div className="border-line bg-surface overflow-x-auto rounded-lg border p-3">
           <ContributionGrid days={data.contributions} />
         </div>
       )}
-    </div>
+    </section>
   )
 }

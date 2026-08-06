@@ -17,6 +17,7 @@ import {
   getUserProfile,
   unfollowUser,
 } from './api'
+import { getPostDetail } from '@/features/feed/api'
 import { useAuthStore } from '@/stores/useAuthStore'
 
 export function useUserProfile(userId: number | undefined) {
@@ -190,5 +191,60 @@ export function useUserGithub(userId: number | undefined) {
     queryKey: ['users', userId, 'github'],
     queryFn: () => getUserGithub(userId!),
     enabled: userId !== undefined,
+  })
+}
+
+/** 업적 배지 골드 기준 — achievements.ts의 postAchievement/likeAchievement 임계값과 맞춰둔다. */
+const ACHIEVEMENT_POST_GOLD = 30
+const ACHIEVEMENT_LIKE_GOLD = 200
+/** 안전판 — 게시글이 아주 많은 유저라도 이 개수를 넘게는 훑지 않는다. */
+const ACHIEVEMENT_SCAN_CAP = 60
+
+export interface AchievementStats {
+  postCount: number
+  receivedLikes: number
+}
+
+/**
+ * 업적 배지(게시·받은 좋아요 축) 계산용 원시 수치.
+ *
+ * 백엔드에 "총 게시글 수"·"받은 좋아요 합계" 필드가 없어서(achievements.ts 주석 참고)
+ * 프론트가 게시글 목록을 직접 페이지네이션하며 센다:
+ *  - 게시 수는 골드 기준(30)에 닿으면 더 셀 필요가 없다.
+ *  - 받은 좋아요는 게시글마다 상세 API를 추가로 불러 합산해야 해서(N+1) 비용이 크다 —
+ *    골드 기준(200)에 닿으면 그 시점부터는 상세를 더 안 부른다.
+ * 두 조건 다 채워지면(또는 다음 페이지가 없으면, 또는 ACHIEVEMENT_SCAN_CAP개를 넘으면) 멈춘다.
+ * 프로필을 볼 때마다 다시 도는 비싼 쿼리라 staleTime을 길게 둔다.
+ */
+export function useAchievementStats(userId: number | undefined) {
+  return useQuery({
+    queryKey: ['users', userId, 'achievement-stats'],
+    queryFn: async (): Promise<AchievementStats> => {
+      let postCount = 0
+      let receivedLikes = 0
+      let cursor: number | undefined
+      let scanned = 0
+
+      while (scanned < ACHIEVEMENT_SCAN_CAP) {
+        const page = await getUserPosts(userId!, { cursor, size: 15 })
+        for (const post of page.items) {
+          postCount += 1
+          scanned += 1
+          if (receivedLikes < ACHIEVEMENT_LIKE_GOLD) {
+            const detail = await getPostDetail(post.post_id)
+            receivedLikes += detail.like_count
+          }
+          if (scanned >= ACHIEVEMENT_SCAN_CAP) break
+        }
+        const needMorePosts = postCount < ACHIEVEMENT_POST_GOLD
+        const needMoreLikes = receivedLikes < ACHIEVEMENT_LIKE_GOLD
+        if (!page.has_next || (!needMorePosts && !needMoreLikes)) break
+        cursor = page.next_cursor ?? undefined
+      }
+
+      return { postCount, receivedLikes }
+    },
+    enabled: userId !== undefined,
+    staleTime: 5 * 60_000,
   })
 }
