@@ -8,7 +8,6 @@ import { useBadgeStore } from '@/stores/useBadgeStore'
 import { notificationLink } from '../format'
 import {
   resyncNotificationBadge,
-  useMarkAllNotificationsRead,
   useMarkNotificationRead,
   useNotifications,
 } from '../hooks'
@@ -48,7 +47,6 @@ export default function NotificationView() {
    */
   const unreadCount = useBadgeStore((state) => state.notificationUnreadCount)
   const markRead = useMarkNotificationRead()
-  const markAll = useMarkAllNotificationsRead()
 
   const sentinelRef = useIntersectionObserver(fetchNextPage, {
     enabled: hasNextPage && !isFetchingNextPage,
@@ -83,21 +81,6 @@ export default function NotificationView() {
     else showToast('연결된 게시물을 찾을 수 없어요. 삭제되었을 수 있습니다.')
   }
 
-  const handleMarkAll = () => {
-    if (unreadCount === 0 || markAll.isPending) return
-    markAll.mutate(undefined, {
-      onSuccess: ({ marked, hasRemaining }) => {
-        showToast(
-          hasRemaining
-            ? `알림 ${marked}건을 읽음 처리했어요. 남은 알림은 한 번 더 눌러주세요.`
-            : `알림 ${marked}건을 모두 읽음 처리했어요.`,
-        )
-      },
-      onError: (mutationError) => {
-        showToast(getErrorMessage(mutationError, '읽음 처리에 실패했어요.'))
-      },
-    })
-  }
 
   return (
     <div className="mx-auto w-full max-w-[680px] px-4 pt-[22px] pb-28 md:px-8 md:pt-[30px] md:pb-24">
@@ -111,17 +94,9 @@ export default function NotificationView() {
               : '모두 확인했어요'}
           </p>
         </div>
-        {unreadCount > 0 && (
-          <button
-            type="button"
-            onClick={handleMarkAll}
-            disabled={markAll.isPending}
-            className="border-line-strong bg-surface text-ink/[.82] hover:bg-surface-muted ml-auto inline-flex min-h-9 items-center gap-[7px] rounded-[10px] border px-3 text-[13px] font-semibold transition-colors disabled:opacity-50"
-          >
-            <CheckAllIcon />
-            {markAll.isPending ? '처리 중...' : '모두 읽음 표시'}
-          </button>
-        )}
+        {/* 시안에는 여기 '모두 읽음 표시' 버튼이 있다. 서버에 일괄 처리 엔드포인트가 없어
+            버튼 하나가 요청 수백 개로 번지는 구조가 돼서 이번 범위에서는 넣지 않았다
+            (features/notification/hooks.ts 주석 참고). read-all이 생기면 같이 붙인다. */}
       </div>
 
       {/* 필터 — 서버의 unread_only 파라미터와 1:1.

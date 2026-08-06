@@ -19,11 +19,6 @@ import type {
 
 /** 목록 페이지 크기 — 백엔드 기본값(DEFAULT_SIZE=20)과 맞춘다. */
 const PAGE_SIZE = 20
-/** 일괄 읽음에서 안 읽은 알림을 훑을 때의 페이지 크기(서버 상한 50)와 최대 페이지 수. */
-const BULK_PAGE_SIZE = 50
-const BULK_MAX_PAGES = 4
-/** 한 번에 띄우는 PATCH 개수 — 브라우저 동시 연결을 다 잡아먹지 않게 나눠 보낸다. */
-const BULK_CHUNK = 6
 
 const listKey = (filter: NotificationFilter) =>
   ['notifications', 'list', filter] as const
@@ -111,56 +106,12 @@ export function useMarkNotificationRead() {
   })
 }
 
-/**
- * 모두 읽음 표시.
- *
- * <b>서버에 일괄 처리 엔드포인트가 없다</b>(PATCH는 1건짜리뿐). 그래서 안 읽은 알림을
- * 먼저 페이지로 훑어 id를 모은 뒤 하나씩 PATCH한다. 목록을 다 모은 다음에 보내는 이유는,
- * 읽음 처리와 unread_only 페이징을 섞으면 커서가 밀려 일부가 빠지기 때문이다.
- *
- * 무한정 돌지 않게 상한(50 x 4 = 200건)을 둔다. 상한에 걸리면 남은 건 다음 실행에서
- * 처리되고, 화면에는 몇 건을 처리했는지 알려준다(조용히 일부만 하고 끝내지 않는다).
+/*
+ * '모두 읽음 표시'는 두지 않는다(시안에는 있다).
+ * 서버에 일괄 처리 엔드포인트가 없어서 프론트가 안 읽은 알림을 페이지로 훑어 개별 PATCH를
+ * 반복해야 하는데, 버튼 하나에 요청 수백 개가 딸려 나가는 구조를 남기지 않기로 했다.
+ * 백엔드에 read-all이 생기면 그때 버튼과 함께 다시 붙인다.
  */
-export function useMarkAllNotificationsRead() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: async () => {
-      const ids: number[] = []
-      let cursor: number | undefined
-      let reachedCap = true
-
-      for (let page = 0; page < BULK_MAX_PAGES; page++) {
-        const result = await getNotifications({
-          unread_only: true,
-          cursor,
-          size: BULK_PAGE_SIZE,
-        })
-        ids.push(...result.items.map((item) => item.notification_id))
-        if (!result.has_next || result.next_cursor == null) {
-          reachedCap = false
-          break
-        }
-        cursor = result.next_cursor
-      }
-
-      for (let i = 0; i < ids.length; i += BULK_CHUNK) {
-        await Promise.all(
-          ids.slice(i, i + BULK_CHUNK).map(markNotificationAsRead),
-        )
-      }
-      return { marked: ids.length, hasRemaining: reachedCap }
-    },
-    onSuccess: ({ hasRemaining }) => {
-      // 상한에 걸려 남은 게 있으면 0으로 단정하지 않고 서버에 다시 물어본다.
-      if (hasRemaining) resyncNotificationBadge()
-      else useBadgeStore.getState().setNotificationUnreadCount(0)
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['notifications'] })
-    },
-  })
-}
 
 let resyncInFlight = false
 
