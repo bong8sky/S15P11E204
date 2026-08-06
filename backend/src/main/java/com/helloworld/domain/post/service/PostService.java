@@ -81,11 +81,14 @@ public class PostService {
         // (페이지마다 NOW() 재계산 시 30분 경계 글이 재등장하는 중복 방지).
         LocalDateTime asOf = (cursor != null) ? cursor.asOf() : postMapper.selectDbNow();
 
+        // 커서 3키는 "있으면 셋 다, 없으면(첫 페이지) 셋 다 null" — 한곳에서 함께 풀어 일관성을 보장한다.
+        Boolean cursorPinned = (cursor == null) ? null : cursor.pinned();
+        LocalDateTime cursorCreatedAt = (cursor == null) ? null : cursor.createdAt();
+        Long cursorPostId = (cursor == null) ? null : cursor.postId();
+
         int fetch = size + 1; // has_next 판단용으로 1개 더 가져온다
         List<FeedItemResponse> rows = postMapper.selectPublicFeed(
-                cursor == null ? null : cursor.pinned(),
-                cursor == null ? null : cursor.createdAt(),
-                cursor == null ? null : cursor.postId(),
+                cursorPinned, cursorCreatedAt, cursorPostId,
                 asOf, fetch, loginUserId, type, followingIds);
 
         boolean hasNext = rows.size() > size;
