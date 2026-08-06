@@ -50,9 +50,11 @@ public interface CommentMapper {
     /** 게시물의 (삭제되지 않은) 댓글 개수 — 페이징 totalCount 용 */
     long countCommentsByPostId(@Param("postId") Long postId);
 
-    /** posts.comment_count 증감. delta는 +1 / -1 */
+    /**
+     * posts.comment_count 증감. delta는 +1 / -1.
+     *
+     * <p>⚠️ <b>댓글 INSERT보다 먼저 호출해야 한다.</b> 순서를 뒤집으면 동시 댓글이 데드락으로
+     * 유실된다 — 이유는 {@code CommentService.createComment} 주석에 적었다.
+     */
     int addPostCommentCount(@Param("postId") Long postId, @Param("delta") int delta);
-
-    /** comments.like_count 증감. delta는 +1 / -1 (댓글 좋아요 SQS Worker가 호출) */
-    int addCommentLikeCount(@Param("commentId") Long commentId, @Param("delta") int delta);
 }

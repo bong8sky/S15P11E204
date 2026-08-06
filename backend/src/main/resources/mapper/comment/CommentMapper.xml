@@ -115,6 +115,10 @@
       [학습 포인트] GREATEST(..., 0)
        - 어떤 이유로든 카운트가 어긋났을 때 음수로 내려가는 것을 막는다.
        - 원자적 증감(컬럼 = 컬럼 + n)이라 SELECT 후 UPDATE 하는 방식보다 동시성에 안전하다.
+       - 다만 "음수 방지"일 뿐 초과/부족 자체를 막지는 못한다. 호출하는 쪽에서
+         실제로 행이 바뀐 경우에만 부르는 것이 정합성의 조건이다(CommentService.deleteComment).
+
+      ⚠️ 이 UPDATE는 댓글 INSERT보다 먼저 실행돼야 한다(동시 댓글 데드락 — CommentService 주석).
     -->
     <update id="addPostCommentCount">
         UPDATE posts
@@ -122,12 +126,12 @@
         WHERE post_id = #{postId}
     </update>
 
-    <!-- comments.like_count 증감. addPostCommentCount와 동일 패턴(GREATEST로 음수 방지, 원자적 증감).
-         댓글 좋아요 SQS Worker(CommentLikeService.syncToRdb)가 ±1 로 호출한다. -->
-    <update id="addCommentLikeCount">
-        UPDATE comments
-        SET like_count = GREATEST(like_count + #{delta}, 0)
-        WHERE comment_id = #{commentId}
-    </update>
+    <!--
+      comments.like_count 를 갱신하던 addCommentLikeCount 는 제거했다.
+      그 컬럼을 읽는 쿼리가 하나도 없고(좋아요 수는 Redis 정본에서 온다),
+      comment_likes INSERT가 잡는 FK 공유 락과 물려 데드락이 나기 때문이다.
+      posts.like_count 와 같은 이유로 이미 내린 결론이다(PostLikeMapper.xml 주석 참고).
+      RDB에서 좋아요 수가 필요해지면 행을 센다: SELECT COUNT(*) FROM comment_likes ...
+    -->
 
 </mapper>

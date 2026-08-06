@@ -188,11 +188,25 @@ class CommentServiceTest {
         @DisplayName("작성자 본인이면 soft delete 되고 게시물의 댓글 수가 1 감소한다")
         void success() {
             given(commentMapper.selectCommentById(COMMENT_ID)).willReturn(comment(AUTHOR_ID, false));
+            given(commentMapper.softDeleteComment(COMMENT_ID)).willReturn(1);
 
             commentService.deleteComment(AUTHOR_ID, COMMENT_ID);
 
             verify(commentMapper).softDeleteComment(COMMENT_ID);
             verify(commentMapper).addPostCommentCount(POST_ID, -1);
+        }
+
+        @Test
+        @DisplayName("이미 지워진 뒤였다면(0행) 카운트를 줄이지 않는다 — 동시 삭제로 2가 빠지면 안 된다")
+        void concurrentDeleteDoesNotDoubleDecrement() {
+            // 같은 댓글에 삭제 요청이 동시에 두 번 오면 둘 다 "살아 있음" 검사를 통과한다.
+            // 실제 삭제는 UPDATE의 is_deleted = FALSE 조건 때문에 한 번뿐이다.
+            given(commentMapper.selectCommentById(COMMENT_ID)).willReturn(comment(AUTHOR_ID, false));
+            given(commentMapper.softDeleteComment(COMMENT_ID)).willReturn(0);
+
+            commentService.deleteComment(AUTHOR_ID, COMMENT_ID);
+
+            verify(commentMapper, never()).addPostCommentCount(anyLong(), anyInt());
         }
 
         @Test
