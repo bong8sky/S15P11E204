@@ -25,6 +25,10 @@
   /* 표면 */
   --color-surface: #ffffff;
   --color-surface-muted: #f6f6f8;
+  /* 시안 neutral-200 — 페이지 배경(surface-muted)보다 한 단계 진한 채움색.
+     아바타 이니셜 폴백처럼 "배경 위에 얹힌 면"에 쓴다. surface-muted로 칠하면
+     페이지 배경과 같은 색이라 아바타가 통째로 사라져 보인다. */
+  --color-surface-sunken: #eeeff2;
 
   /* 선 */
   --color-line: #d9dade;
