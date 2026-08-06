@@ -26,8 +26,11 @@ import java.util.List;
  * (좋아요 SQS가 큐 없이 켜져 운영을 크래시 루프에 빠뜨린 사고에서 얻은 원칙 —
  *  부가 기능의 실패는 그 기능만 실패해야 한다)
  *
- * <p><b>이 클래스가 유일한 방어선이다.</b> 호출하는 쪽(FollowService·PostLikeService)에는
- * try-catch가 없다 — 여기서 절대 예외를 내보내지 않는다는 약속에 기대고 있다.
+ * <p><b>이 클래스가 유일한 방어선이다.</b> 호출부 세 곳
+ * ({@code FollowService.follow} · {@code PostLikeService.toggleLike} ·
+ * {@code CommentService.createComment}) 어디에도 try-catch가 없다 —
+ * 여기서 절대 예외를 내보내지 않는다는 약속에 기대고 있다.
+ * 그중 <b>댓글만 트랜잭션 안</b>이라 아래 항목의 처리가 함께 필요하다.
  * 호출부마다 try-catch를 두면 방어가 여러 곳에 흩어져 한 곳을 빠뜨리기 쉽고,
  * "알림은 실패해도 된다"는 규칙이 호출부 개수만큼 반복된다.
  * 그래서 그 약속은 {@code NotificationServiceTest}가 직접 검증한다 —
