@@ -835,14 +835,15 @@ function mockContributionsFor(userId: number) {
 }
 
 /**
- * 활동일수 기반 커밋 배지. 임계값은 백엔드(be-github CommitBadge)를 아직 확인할 수 없어
- * 잠정값이다 — TODO(api): 실제 enum 확인 후 맞출 것. NONE이면 키 자체를 생략한다(non_null).
+ * 활동일수(최근 1년간 커밋한 날 수) 기반 커밋 배지.
+ * 임계값·라벨·색상은 백엔드 enum(feature/be-github의 domain/github/entity/CommitBadge.java)
+ * 실제 값이다. NONE(활동일 0)은 응답에서 키 자체가 생략된다(non_null 직렬화).
  */
 function mockGithubBadge(activeDays: number): GithubBadge | undefined {
   const tiers = [
-    { tier: 'GOLD', label: '골드', color: '#FFD700', min_active_days: 200 },
-    { tier: 'SILVER', label: '실버', color: '#C0C0C0', min_active_days: 100 },
-    { tier: 'BRONZE', label: '브론즈', color: '#CD7F32', min_active_days: 30 },
+    { tier: 'GOLD', label: '골드', color: '#FFD700', min_active_days: 100 },
+    { tier: 'SILVER', label: '실버', color: '#C0C0C0', min_active_days: 30 },
+    { tier: 'BRONZE', label: '브론즈', color: '#CD7F32', min_active_days: 1 },
   ] as const satisfies readonly GithubBadge[]
   return tiers.find((b) => activeDays >= b.min_active_days)
 }

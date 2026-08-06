@@ -39,8 +39,9 @@ function ProfileSettingsForm() {
   const { mutate, isPending } = useCreateProfile()
 
   // 폼이 처음 뜬 시점에 닉네임이 비어있었는지로 "온보딩(최초 생성)"과 "수정"을 구분한다.
-  // 온보딩(회원가입 직후·최초 소셜 로그인)이면 저장 후 메인 피드로, 수정(프로필 페이지의
-  // "프로필 수정" 버튼)이면 원래 보던 내 프로필로 돌아간다.
+  // 온보딩(회원가입 직후·최초 소셜 로그인)이면 저장 후 GitHub 연동 페이지로(건너뛰기 가능,
+  // GithubConnectPage 참고), 수정(프로필 페이지의 "프로필 수정" 버튼)이면 원래 보던
+  // 내 프로필로 돌아간다.
   const isOnboarding = useRef(false)
 
   // 프로필이 로딩되면 현재 값으로 폼을 딱 한 번만 채운다. 매번 반영하면, 저장 중
@@ -115,9 +116,14 @@ function ProfileSettingsForm() {
         profile_image_url: profileImageUrl,
       },
       {
-        // 온보딩이면 메인 피드로, 수정이면 내 프로필로 돌아간다 (isOnboarding 선언부 참고).
+        // 온보딩이면 GitHub 연동 페이지로, 수정이면 내 프로필로 돌아간다 (isOnboarding 선언부 참고).
+        // fromOnboarding 플래그로 GithubConnectPage가 "건너뛰기" 버튼을 보일지 판단한다 —
+        // 프로필 페이지의 "GitHub 연동" 버튼으로 들어왔을 땐 건너뛸 온보딩 자체가 없어서 안 보여준다.
         onSuccess: () =>
-          navigate(isOnboarding.current ? '/' : '/users/me', { replace: true }),
+          navigate(isOnboarding.current ? '/settings/github' : '/users/me', {
+            replace: true,
+            state: isOnboarding.current ? { fromOnboarding: true } : undefined,
+          }),
         onError: (error) => {
           // 닉네임 중복은 저장 시도 시점에만 알 수 있다 (사전 확인 API 없음).
           const isDuplicateNickname =

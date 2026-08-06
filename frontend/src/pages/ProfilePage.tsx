@@ -1,7 +1,9 @@
 import { Link, Outlet, useParams } from 'react-router-dom'
 import PageStub from '@/components/PageStub'
+import { getErrorMessage } from '@/api/errors'
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
 import { useAuthStore } from '@/stores/useAuthStore'
+import { useToastStore } from '@/stores/useToastStore'
 import {
   useFollowerCount,
   useFollowingCount,
@@ -13,6 +15,8 @@ import StartChatButton from '@/features/chat/components/StartChatButton'
 import GithubSummary from '@/features/profile/components/GithubSummary'
 import AchievementBadges from '@/features/profile/components/AchievementBadges'
 import TechStackRow from '@/features/profile/components/TechStackRow'
+import { redirectToGithubAuthorize } from '@/features/profile/github-oauth'
+import { useGithubConnectResult } from '@/features/profile/useGithubConnectResult'
 
 /**
  * 프로필 (정보 + 기술스택·잔디 + 게시글 3열 그리드).
@@ -24,6 +28,7 @@ import TechStackRow from '@/features/profile/components/TechStackRow'
  * <Outlet />은 팔로워/팔로잉 목록 모달 자리다. 이 페이지가 마운트된 채로 모달만 얹힌다.
  */
 export default function ProfilePage() {
+  useGithubConnectResult()
   const { userId: rawUserId } = useParams()
   const myUserId = useAuthStore((state) => state.userId)
   const userId = rawUserId === 'me' ? (myUserId ?? undefined) : Number(rawUserId)
@@ -42,6 +47,15 @@ export default function ProfilePage() {
   const sentinelRef = useIntersectionObserver(fetchNextPage, {
     enabled: hasNextPage && !isFetchingNextPage,
   })
+  const showToast = useToastStore((state) => state.show)
+
+  async function handleConnectGithub() {
+    try {
+      await redirectToGithubAuthorize()
+    } catch (error) {
+      showToast('error', getErrorMessage(error, 'GitHub 연동을 시작하지 못했습니다.'))
+    }
+  }
 
   return (
     <>
@@ -83,12 +97,21 @@ export default function ProfilePage() {
               </div>
 
               {isOwnProfile ? (
-                <Link
-                  to="/settings/profile"
-                  className="border-line hover:bg-surface-muted ml-auto rounded-lg border px-3 py-2 text-sm whitespace-nowrap"
-                >
-                  프로필 수정
-                </Link>
+                <div className="ml-auto flex flex-col items-stretch gap-2">
+                  <Link
+                    to="/settings/profile"
+                    className="border-line hover:bg-surface-muted rounded-lg border px-3 py-2 text-center text-sm whitespace-nowrap"
+                  >
+                    프로필 수정
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={handleConnectGithub}
+                    className="border-line hover:bg-surface-muted rounded-lg border px-3 py-2 text-center text-sm whitespace-nowrap"
+                  >
+                    GitHub 연동
+                  </button>
+                </div>
               ) : (
                 userId !== undefined && (
                   <div className="ml-auto flex items-start gap-2">

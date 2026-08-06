@@ -93,6 +93,19 @@ export async function getUserPosts(
 }
 
 /**
+ * GitHub 인증 화면 URL — client_id·scope·state(CSRF 방지)를 전부 백엔드가 만들어서
+ * 내려준다(2026-08-05 백엔드 설계 변경). 프론트는 이 URL을 받아 브라우저를 통째로
+ * 이동시키기만 한다 — code 교환·콜백 수신은 이제 전부 백엔드 몫이라 프론트엔 관련
+ * 코드가 없다(features/profile/github-oauth.ts 참고).
+ */
+export async function getGithubAuthorizeUrl() {
+  const { data } = await apiClient.get<ApiResponse<{ authorize_url: string }>>(
+    '/api/github/authorize',
+  )
+  return data.data.authorize_url
+}
+
+/**
  * userId의 GitHub 미연동(404 GITHUB_NOT_CONNECTED)이면 에러로 던지지 않고 null을
  * 돌려준다 — 프로필 화면에서는 "연동 안 함"이 오류가 아니라 정상적인 상태라서다.
  */
