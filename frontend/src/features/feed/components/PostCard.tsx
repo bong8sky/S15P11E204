@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import UserAvatar from '@/components/UserAvatar'
 import { displayNickname, formatRelativeTime, splitContent, toExcerpt } from '../format'
 import { useToggleLike } from '../hooks'
-import CommentListModal from './CommentListModal'
 import LikeListModal from './LikeListModal'
 import type { FeedItem } from '../types'
 
@@ -20,7 +19,6 @@ import type { FeedItem } from '../types'
  */
 export default function PostCard({ post }: { post: FeedItem }) {
   const [isLikesOpen, setLikesOpen] = useState(false)
-  const [isCommentsOpen, setCommentsOpen] = useState(false)
   const { mutate: toggleLike, isPending: isToggling } = useToggleLike()
   // 커버는 서버가 내려준 대표컷 1장 — 프로젝트는 썸네일, 카드뉴스는 첫 장 폴백(서버 COALESCE).
   const cover = post.thumbnail_url ?? null
@@ -136,9 +134,10 @@ export default function PostCard({ post }: { post: FeedItem }) {
               {post.like_count}
             </button>
           </span>
-          <button
-            type="button"
-            onClick={() => setCommentsOpen(true)}
+          {/* 댓글은 좋아요와 달리 모달이 아니라 상세로 보낸다 — 상세 우측 패널이 본문과
+              댓글을 같이 보여줘서, 목록만 따로 띄우면 맥락 없이 댓글만 읽게 된다. */}
+          <Link
+            to={`/posts/${post.post_id}`}
             aria-label={`댓글 ${post.comment_count}개 보기`}
             className="text-ink/[.6] hover:text-ink inline-flex items-center gap-[7px] rounded-[10px] px-[11px] py-[7px] text-[13.5px] tabular-nums transition-colors"
           >
@@ -156,18 +155,12 @@ export default function PostCard({ post }: { post: FeedItem }) {
               <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
             </svg>
             <span>{post.comment_count}</span>
-          </button>
+          </Link>
         </div>
       </div>
 
       {isLikesOpen && (
         <LikeListModal postId={post.post_id} onClose={() => setLikesOpen(false)} />
-      )}
-      {isCommentsOpen && (
-        <CommentListModal
-          postId={post.post_id}
-          onClose={() => setCommentsOpen(false)}
-        />
       )}
     </article>
   )
