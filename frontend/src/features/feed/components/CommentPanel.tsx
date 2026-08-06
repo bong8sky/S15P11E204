@@ -1,13 +1,16 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { getErrorMessage } from '@/api/errors'
+import Modal from '@/components/Modal'
 import UserAvatar from '@/components/UserAvatar'
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
 import { formatRelativeTime } from '../format'
 import {
   useCreateComment,
+  useDeleteComment,
   useGenerateAiSummary,
   usePostComments,
+  useToggleCommentLike,
   useToggleLike,
 } from '../hooks'
 import LikeListModal from './LikeListModal'
@@ -25,8 +28,18 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
   const [isLikesOpen, setLikesOpen] = useState(false)
   const [draft, setDraft] = useState('')
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [confirmDeleteCommentId, setConfirmDeleteCommentId] = useState<number | null>(null)
   const { mutate: toggleLike, isPending: isToggling } = useToggleLike()
   const { mutate: submitComment } = useCreateComment(post.post_id)
+  const { mutate: toggleCommentLike, isPending: isTogglingComment } = useToggleCommentLike(
+    post.post_id,
+  )
+  const { mutate: removeComment } = useDeleteComment(post.post_id)
+
+  function confirmDeleteComment() {
+    if (confirmDeleteCommentId !== null) removeComment(confirmDeleteCommentId)
+    setConfirmDeleteCommentId(null)
+  }
 
   const {
     data,
@@ -37,7 +50,7 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
     hasNextPage,
     isFetchingNextPage,
   } = usePostComments(post.post_id)
-  const comments = data?.pages.flatMap((page) => page.comments) ?? []
+  const comments = data?.pages.flatMap((page) => page.items) ?? []
   const sentinelRef = useIntersectionObserver(fetchNextPage, {
     enabled: hasNextPage && !isFetchingNextPage,
   })
@@ -128,6 +141,35 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
                   <p className="text-ink mt-0.5 text-sm leading-relaxed break-words">
                     {comment.content}
                   </p>
+                  <div className="mt-1 flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => toggleCommentLike(comment.comment_id)}
+                      disabled={isTogglingComment}
+                      aria-pressed={comment.is_liked}
+                      aria-label={comment.is_liked ? '댓글 좋아요 취소' : '댓글 좋아요'}
+                      className={[
+                        'rounded p-0.5 text-xs transition-colors',
+                        comment.is_liked ? 'text-danger' : 'text-ink-subtle hover:text-danger',
+                      ].join(' ')}
+                    >
+                      {comment.is_liked ? '♥' : '♡'}
+                    </button>
+                    {comment.like_count > 0 && (
+                      <span className="text-ink-subtle text-[11px] tabular-nums">
+                        {comment.like_count}
+                      </span>
+                    )}
+                    {comment.is_mine && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteCommentId(comment.comment_id)}
+                        className="text-ink-subtle ml-1 text-[11px] hover:underline"
+                      >
+                        삭제
+                      </button>
+                    )}
+                  </div>
                 </div>
               </li>
             ))}
@@ -189,6 +231,32 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
 
       {isLikesOpen && (
         <LikeListModal postId={post.post_id} onClose={() => setLikesOpen(false)} />
+      )}
+
+      {confirmDeleteCommentId !== null && (
+        <Modal
+          onClose={() => setConfirmDeleteCommentId(null)}
+          label="댓글 삭제 확인"
+          className="max-w-xs"
+        >
+          <p className="text-ink text-sm">댓글을 삭제할까요?</p>
+          <div className="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteCommentId(null)}
+              className="border-line rounded-lg border px-3 py-1.5 text-sm hover:bg-surface-muted"
+            >
+              취소
+            </button>
+            <button
+              type="button"
+              onClick={confirmDeleteComment}
+              className="bg-danger rounded-lg px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90"
+            >
+              삭제
+            </button>
+          </div>
+        </Modal>
       )}
     </aside>
   )
