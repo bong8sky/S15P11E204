@@ -9,6 +9,7 @@ import com.helloworld.domain.comment.entity.Comment;
 import com.helloworld.domain.comment.mapper.CommentMapper;
 import com.helloworld.domain.like.service.CommentLikeQueryService;
 import com.helloworld.domain.like.service.CommentLikeQueryService.CommentLikeStatus;
+import com.helloworld.domain.notification.service.NotificationService;
 import com.helloworld.global.common.PageResponse;
 import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
@@ -51,12 +52,17 @@ class CommentServiceTest {
     private static final Long STRANGER_ID = 2L;
     private static final Long POST_ID = 10L;
     private static final Long COMMENT_ID = 100L;
+    /** 게시물 작성자 = 댓글 알림을 받는 사람 */
+    private static final Long POST_AUTHOR_ID = 7L;
 
     @Mock
     private CommentMapper commentMapper;
 
     @Mock
     private CommentLikeQueryService commentLikeQueryService;
+
+    @Mock
+    private NotificationService notificationService;
 
     @InjectMocks
     private CommentService commentService;
@@ -71,7 +77,7 @@ class CommentServiceTest {
         @DisplayName("성공하면 댓글이 저장되고 게시물의 댓글 수가 1 증가한다")
         void success() {
             CommentCreateRequest request = requestOf("첫 댓글");
-            given(commentMapper.existsPost(POST_ID)).willReturn(true);
+            given(commentMapper.selectPostAuthorId(POST_ID)).willReturn(POST_AUTHOR_ID);
             // insert 시 DB가 채워주는 PK를 흉내 낸다
             doAnswer(invocation -> {
                 Comment saved = invocation.getArgument(0);
@@ -88,7 +94,8 @@ class CommentServiceTest {
         @Test
         @DisplayName("없는 게시물이면 POST_NOT_FOUND 를 던지고 댓글을 저장하지 않는다")
         void postNotFound() {
-            given(commentMapper.existsPost(POST_ID)).willReturn(false);
+            // 작성자 조회가 null = 게시물 없음 (존재 확인을 겸한다)
+            given(commentMapper.selectPostAuthorId(POST_ID)).willReturn(null);
 
             assertThatThrownBy(() -> commentService.createComment(AUTHOR_ID, POST_ID, requestOf("내용")))
                     .isInstanceOf(BusinessException.class)
@@ -97,7 +104,26 @@ class CommentServiceTest {
 
             verify(commentMapper, never()).insertComment(any());
             verify(commentMapper, never()).addPostCommentCount(anyLong(), anyInt());
+            verify(notificationService, never()).notifyPostComment(any(), any(), any(), any());
         }
+
+        @Test
+        @DisplayName("게시물 작성자에게 댓글 알림을 보낸다 (자기 글 여부 판단은 알림 쪽이 한다)")
+        void notifiesPostAuthor() {
+            given(commentMapper.selectPostAuthorId(POST_ID)).willReturn(POST_AUTHOR_ID);
+            doAnswer(invocation -> {
+                Comment saved = invocation.getArgument(0);
+                saved.setCommentId(COMMENT_ID);
+                return 1;
+            }).when(commentMapper).insertComment(any(Comment.class));
+
+            commentService.createComment(STRANGER_ID, POST_ID, requestOf("좋은 글이네요"));
+
+            verify(notificationService).notifyPostComment(POST_AUTHOR_ID, STRANGER_ID, POST_ID, COMMENT_ID);
+        }
+        // "알림이 실패해도 댓글이 살아남는가"는 여기서 검증하지 않는다.
+        // 방어는 NotificationService 안에 있고(예외 삼킴 + 커밋 후 실행),
+        // NotificationServiceTest가 그 약속을 지킨다. 여기서 또 감싸면 방어가 두 곳으로 흩어진다.
     }
 
     /* ===================== 수정 ===================== */
@@ -162,11 +188,25 @@ class CommentServiceTest {
         @DisplayName("작성자 본인이면 soft delete 되고 게시물의 댓글 수가 1 감소한다")
         void success() {
             given(commentMapper.selectCommentById(COMMENT_ID)).willReturn(comment(AUTHOR_ID, false));
+            given(commentMapper.softDeleteComment(COMMENT_ID)).willReturn(1);
 
             commentService.deleteComment(AUTHOR_ID, COMMENT_ID);
 
             verify(commentMapper).softDeleteComment(COMMENT_ID);
             verify(commentMapper).addPostCommentCount(POST_ID, -1);
+        }
+
+        @Test
+        @DisplayName("이미 지워진 뒤였다면(0행) 카운트를 줄이지 않는다 — 동시 삭제로 2가 빠지면 안 된다")
+        void concurrentDeleteDoesNotDoubleDecrement() {
+            // 같은 댓글에 삭제 요청이 동시에 두 번 오면 둘 다 "살아 있음" 검사를 통과한다.
+            // 실제 삭제는 UPDATE의 is_deleted = FALSE 조건 때문에 한 번뿐이다.
+            given(commentMapper.selectCommentById(COMMENT_ID)).willReturn(comment(AUTHOR_ID, false));
+            given(commentMapper.softDeleteComment(COMMENT_ID)).willReturn(0);
+
+            commentService.deleteComment(AUTHOR_ID, COMMENT_ID);
+
+            verify(commentMapper, never()).addPostCommentCount(anyLong(), anyInt());
         }
 
         @Test

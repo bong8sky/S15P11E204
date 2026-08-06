@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -57,36 +58,59 @@ public class PostService {
     private final PostSummaryService postSummaryService;    // 미리보기 때 만들어둔 요약을 꺼내온다
 
     /**
-     * 메인 피드 조회 — 전체 공개 게시물을 post_id 내림차순(최신순) 커서로 보여준다(본인 글 제외).
-     * 팔로우한 유저의 글도 최신순으로 자연히 포함된다.
+     * 메인 피드 조회 — 전체 공개 게시물을 보여주되, 팔로우한 유저의 최근 30분 글을 상단에 고정한다(본인 글 제외).
+     * 정렬 = is_pinned DESC(고정 먼저), created_at DESC, post_id DESC. 커서는 이 3-키 복합 커서(불투명 토큰)다.
      *
-     * <p>예전엔 "팔로잉이 있으면 그 유저 글만" 보여줬는데, 글이 적은 유저를 팔로우하면 피드가
-     * 그 몇 개로 붕괴하는 문제가 있었다(전체 보다가 → 1개). 그래서 팔로잉 분기를 없애고
-     * 통합 최신 피드로 바꿨다 — 팔로우해도 피드가 좁아지지 않는다.
-     * (팔로우 글 상단 고정은 커서를 복합 형식으로 바꿔야 해서, 프론트 커서 변경과 함께 별도 진행.)
+     * <p>과거엔 "팔로잉만" 보여줘 글 적은 유저 팔로우 시 피드가 붕괴했고, 이후 통합 최신순으로 바꿨다.
+     * 이번엔 "붕괴 없이 상단만 잠깐 고정" — 팔로우 글은 30분간 위로 올리고, 그 뒤엔 전체 최신순에 자연히 섞인다.
+     * 고정 판단은 뷰어의 팔로잉 목록(Redis)으로 계산한다(팔로우 0명이면 고정 없음 = 순수 최신순).
      *
-     * thumbnail_url은 조회 SQL이 직접(CARD_NEWS 등 null이면 첫 이미지 폴백),
+     * thumbnail_url·is_pinned는 조회 SQL이 직접 내려주고(CARD_NEWS 등 null이면 첫 이미지 폴백),
      * tech_stacks(post_tags)와 like_count/is_liked(Redis 정본)는 조회 후 배치로 채운다.
      *
-     * @param loginUserId 로그인 사용자 id (인증 필수, 본인 글 제외에 사용)
-     * @param cursor      직전 페이지 마지막 post_id (첫 페이지는 null)
+     * @param loginUserId 로그인 사용자 id (인증 필수, 본인 글 제외·팔로잉 조회에 사용)
+     * @param cursorToken 직전 페이지 마지막 항목의 불투명 커서 토큰 (첫 페이지는 널·빈값)
      * @param postType    유형 필터 (PROJECT/CARD_NEWS, 널·빈값이면 전체). 그 외 값이면 400.
      * @param size        페이지 크기 ([1, PageSize.MAX]로 보정됨)
      */
     @Transactional(readOnly = true)
-    public FeedListResponse getFeed(Long loginUserId, Long cursor, String postType, int size) {
+    public FeedListResponse getFeed(Long loginUserId, String cursorToken, String postType, int size) {
         String type = validatePostTypeOrNull(postType); // null이면 전체, 값이 있으면 해당 유형만(탭 필터)
         size = PageSize.clamp(size); // 과대/음수 요청 방어 (컨트롤러와 무관하게 서비스가 보장)
 
+        FeedCursor cursor = FeedCursor.decodeOrNull(cursorToken); // 널이면 첫 페이지, 깨졌으면 400
+        // 상단 고정 판단용 팔로잉. 첫 페이지는 최신 조회 후 커서에 스냅샷으로 고정하고, 이후 페이지는
+        // 그 스냅샷을 재사용한다 → 스크롤 중 팔로우 변경으로 고정 여부가 뒤집혀 생기는 중복/누락 방지.
+        List<Long> followingIds = (cursor != null)
+                ? cursor.followingIds()
+                : followService.getFollowingUserIds(loginUserId);
+
+        // 고정 판정 기준시각: 첫 페이지는 DB NOW()로 고정하고 커서에 실어, 이후 페이지가 재사용한다
+        // (페이지마다 NOW() 재계산 시 30분 경계 글이 재등장하는 중복 방지).
+        LocalDateTime asOf = (cursor != null) ? cursor.asOf() : postMapper.selectDbNow();
+
+        // 커서 3키는 "있으면 셋 다, 없으면(첫 페이지) 셋 다 null" — 한곳에서 함께 풀어 일관성을 보장한다.
+        Boolean cursorPinned = (cursor == null) ? null : cursor.pinned();
+        LocalDateTime cursorCreatedAt = (cursor == null) ? null : cursor.createdAt();
+        Long cursorPostId = (cursor == null) ? null : cursor.postId();
+
         int fetch = size + 1; // has_next 판단용으로 1개 더 가져온다
-        List<FeedItemResponse> rows = postMapper.selectPublicFeed(cursor, fetch, loginUserId, type);
+        List<FeedItemResponse> rows = postMapper.selectPublicFeed(
+                cursorPinned, cursorCreatedAt, cursorPostId,
+                asOf, fetch, loginUserId, type, followingIds);
 
         boolean hasNext = rows.size() > size;
         List<FeedItemResponse> feeds = hasNext ? new ArrayList<>(rows.subList(0, size)) : rows;
 
         enrichFeed(feeds, loginUserId);
 
-        Long nextCursor = hasNext ? feeds.get(feeds.size() - 1).getPostId() : null;
+        String nextCursor = null;
+        if (hasNext) {
+            FeedItemResponse last = feeds.get(feeds.size() - 1);
+            nextCursor = FeedCursor.encode(new FeedCursor(
+                    Boolean.TRUE.equals(last.getPinned()), last.getCreatedAt(), last.getPostId(),
+                    asOf, followingIds));
+        }
         return FeedListResponse.of(feeds, PageInfoResponse.of(nextCursor, hasNext));
     }
 

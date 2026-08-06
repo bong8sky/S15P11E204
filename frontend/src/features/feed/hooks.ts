@@ -48,7 +48,8 @@ export function useFeed(postType?: PostType) {
     queryKey: ['posts', 'feed', postType ?? 'ALL'],
     queryFn: ({ pageParam }) =>
       getPosts({ cursor: pageParam, size: FEED_PAGE_SIZE, post_type: postType }),
-    initialPageParam: undefined as number | undefined,
+    // 커서가 불투명 문자열 토큰이다 — 프론트는 해석하지 않고 그대로 echo만 한다(types.ts 주석).
+    initialPageParam: undefined as string | undefined,
     // 피드만 페이징 정보가 page_info로 중첩돼 온다 (다른 목록은 최상위 next_cursor/has_next).
     getNextPageParam: (lastPage) =>
       lastPage.page_info.has_next

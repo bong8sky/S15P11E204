@@ -22,6 +22,14 @@ public interface CommentMapper {
     /** 게시물 존재 여부 (삭제 기능이 없으므로 행 존재만 확인) */
     boolean existsPost(@Param("postId") Long postId);
 
+    /**
+     * 게시물 작성자 id. 게시물이 없으면 null — <b>존재 확인을 겸한다.</b>
+     *
+     * <p>댓글 알림을 받을 사람이 게시물 작성자다. 존재 확인({@link #existsPost})과 따로 조회하면
+     * 같은 행을 두 번 읽게 되므로, 알림이 필요한 생성 경로에서는 이 메서드 하나로 처리한다.
+     */
+    Long selectPostAuthorId(@Param("postId") Long postId);
+
     /** 댓글 등록. 성공 시 comment.commentId 채워짐 */
     int insertComment(Comment comment);
 
@@ -42,9 +50,11 @@ public interface CommentMapper {
     /** 게시물의 (삭제되지 않은) 댓글 개수 — 페이징 totalCount 용 */
     long countCommentsByPostId(@Param("postId") Long postId);
 
-    /** posts.comment_count 증감. delta는 +1 / -1 */
+    /**
+     * posts.comment_count 증감. delta는 +1 / -1.
+     *
+     * <p>⚠️ <b>댓글 INSERT보다 먼저 호출해야 한다.</b> 순서를 뒤집으면 동시 댓글이 데드락으로
+     * 유실된다 — 이유는 {@code CommentService.createComment} 주석에 적었다.
+     */
     int addPostCommentCount(@Param("postId") Long postId, @Param("delta") int delta);
-
-    /** comments.like_count 증감. delta는 +1 / -1 (댓글 좋아요 SQS Worker가 호출) */
-    int addCommentLikeCount(@Param("commentId") Long commentId, @Param("delta") int delta);
 }

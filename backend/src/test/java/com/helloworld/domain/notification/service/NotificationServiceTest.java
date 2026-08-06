@@ -14,7 +14,10 @@ import org.mockito.quality.Strictness;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.messaging.MessagingException;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -126,6 +129,53 @@ class NotificationServiceTest {
                         payload instanceof NotificationPushEvent event
                                 && "NOTIFICATION".equals(event.getType())
                                 && event.getUnreadCount() == 3));
+    }
+
+    @Test
+    @DisplayName("트랜잭션 안에서 부르면 커밋 전에는 아무것도 하지 않는다 (댓글 작성이 알림 때문에 죽지 않게)")
+    void notify_inTransaction_deferredUntilAfterCommit() {
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            notificationService.notifyPostComment(RECIPIENT_ID, ACTOR_ID, POST_ID, 5L);
+
+            // 커밋 전 — DB를 건드리지 않았어야 한다. 여기서 데드락이 나면 호출자의 트랜잭션이
+            // 통째로 롤백되어 댓글 자체가 사라진다.
+            verifyNoInteractions(notificationMapper);
+            verifyNoInteractions(messagingTemplate);
+            assertThat(TransactionSynchronizationManager.getSynchronizations()).hasSize(1);
+
+            // 커밋 시점을 흉내 낸다
+            TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+
+            verify(notificationMapper).existsSame(any());
+            verify(notificationMapper).insert(any());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    @DisplayName("트랜잭션이 롤백되면 알림도 생기지 않는다 (없는 댓글의 알림이 뜨면 안 된다)")
+    void notify_whenTransactionRollsBack_neverCreated() {
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            notificationService.notifyPostComment(RECIPIENT_ID, ACTOR_ID, POST_ID, 5L);
+            // 롤백 = afterCommit이 불리지 않는다
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+
+        verifyNoInteractions(notificationMapper);
+    }
+
+    @Test
+    @DisplayName("트랜잭션이 없으면(팔로우·좋아요) 그 자리에서 만든다")
+    void notify_withoutTransaction_createsImmediately() {
+        given(notificationMapper.existsSame(any())).willReturn(false);
+
+        notificationService.notifyFollow(RECIPIENT_ID, ACTOR_ID);
+
+        verify(notificationMapper).insert(any());
     }
 
     @Test
