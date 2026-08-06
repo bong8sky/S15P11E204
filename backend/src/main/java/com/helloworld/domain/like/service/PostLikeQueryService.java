@@ -17,9 +17,24 @@ import java.util.Map;
  *
  * <p>Redis 키(아키텍처 설계서 2장): {@code post:like:count:{post_id}}(String), {@code post:like:users:{post_id}}(Set).
  *
- * <p><b>주의</b>: 게시물 좋아요 <b>쓰기</b>(토글/워커)는 운영 크래시로 현재 develop에서 revert된 상태다.
- * 그래서 지금은 이 키들이 비어 있어 like_count=0, is_liked=false로 나온다. 이 읽기 코드는 정상이며,
- * 게시물 좋아요 쓰기가 배포 안전 패턴으로 부활하면 같은 키를 읽어 값이 자동으로 채워진다.
+ * <p>게시물 좋아요 <b>쓰기</b>(토글 + SQS 워커)는 운영에서 정상 동작한다. 한때 운영 크래시로
+ * revert된 적이 있어 "키가 비어 있어 like_count=0으로 나온다"는 설명이 이 자리에 남아 있었는데,
+ * 배포 안전 패턴으로 다시 올라간 뒤로는 맞지 않는 이야기다(2026-08-06 운영에서 동시 10건 요청 →
+ * Redis 카운트·RDB 행 모두 10건 확인).
+ *
+ * <p><b>알려진 공백</b>: 캐시 미스와 "정말 좋아요 0건"을 구분하지 않는다. 아래 스크립트는 카운트 키가
+ * 없으면 0으로 보고, 팔로우의 {@code ensureFollowingWarm}처럼 RDB({@code post_likes})를 읽어
+ * Redis를 다시 채우는 복구 경로가 없다. 그래서 Redis 데이터가 사라지면 행이 남아 있어도
+ * 좋아요 수가 0으로 보이고 스스로 회복되지 않는다.
+ * <ul>
+ *   <li>실제 리스크는 낮다 — 운영 Redis는 AOF가 켜져 있고({@code appendonly yes},
+ *       {@code appendfsync everysec}, 커맨드에 박혀 재기동에도 유지) {@code /data}가 named volume이라
+ *       재기동·크래시·컨테이너 재생성에도 데이터가 남는다. 볼륨을 명시적으로 지우거나 AOF가
+ *       손상되는 경우에만 문제가 된다.</li>
+ *   <li>댓글 좋아요({@link CommentLikeQueryService})가 완전히 같은 공백을 갖는다. 복구 러너를 만들 때는
+ *       게시물·댓글 공통으로 하나만 만들면 된다. 백로그: S15P11E204-265</li>
+ * </ul>
+ * ({@code FollowBackfillRunner}는 방향이 반대(Redis → RDB)라 이 문제와 별개다)
  */
 @Service
 @RequiredArgsConstructor
