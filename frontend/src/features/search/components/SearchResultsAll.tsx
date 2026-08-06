@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { getErrorMessage } from '@/api/errors'
 import { useSearchAll } from '../hooks'
 import { PostRow, StackRow, UserRow } from './ResultRows'
+import SearchEmpty from './SearchEmpty'
 import type { SearchTabType } from '../types'
 
 /** ALL 탭 — 카테고리별 상위 3건 그룹 + '더보기'(해당 탭으로 전환). */
@@ -45,15 +46,11 @@ export default function SearchResultsAll({
   const { users, posts, tech_stack_posts: stacks } = data
   const isEmpty = users.length === 0 && posts.length === 0 && stacks.length === 0
   if (isEmpty) {
-    return (
-      <p className="text-ink-subtle py-16 text-center text-sm">
-        검색 결과가 없어요.
-      </p>
-    )
+    return <SearchEmpty keyword={keyword} />
   }
 
   return (
-    <div className="mt-2 flex flex-col gap-4">
+    <div>
       {users.length > 0 && (
         <Section
           title="사용자"
@@ -62,7 +59,11 @@ export default function SearchResultsAll({
         >
           {users.slice(0, MAX_PREVIEW).map((user) => (
             <li key={user.user_id}>
-              <UserRow user={user} onClick={() => onResultClick(user.user_id)} />
+              <UserRow
+                user={user}
+                keyword={keyword}
+                onClick={() => onResultClick(user.user_id)}
+              />
             </li>
           ))}
         </Section>
@@ -75,20 +76,29 @@ export default function SearchResultsAll({
         >
           {posts.slice(0, MAX_PREVIEW).map((post) => (
             <li key={post.post_id}>
-              <PostRow post={post} onClick={() => onResultClick(post.post_id)} />
+              <PostRow
+                post={post}
+                keyword={keyword}
+                onClick={() => onResultClick(post.post_id)}
+              />
             </li>
           ))}
         </Section>
       )}
       {stacks.length > 0 && (
+        // 태그 검색 결과도 게시물이다 — 매칭된 태그 칩이 카드 안에 붙는다.
         <Section
-          title="기술스택"
+          title="태그"
           hasMore={stacks.length >= MAX_PREVIEW}
           onMore={() => onMore('TECH_STACK')}
         >
           {stacks.slice(0, MAX_PREVIEW).map((item) => (
             <li key={item.post_id}>
-              <StackRow item={item} onClick={() => onResultClick(item.post_id)} />
+              <StackRow
+                item={item}
+                keyword={keyword}
+                onClick={() => onResultClick(item.post_id)}
+              />
             </li>
           ))}
         </Section>
@@ -109,11 +119,13 @@ function Section({
   children: ReactNode
 }) {
   return (
-    <section>
-      <div className="flex items-center justify-between px-3">
-        <h2 className="text-ink-muted text-xs font-semibold tracking-wide uppercase">
-          {title}
-        </h2>
+    <section className="mb-[30px] last:mb-0">
+      {/* 시안 SectionHead — 제목 + 남는 폭을 채우는 1px 구분선.
+          시안엔 제목 옆에 건수가 붙지만 서버가 총 건수를 안 내려준다(ALL 응답은 3건에서
+          잘려 온다) — 실제와 다른 숫자를 보여주느니 빼 둔다. */}
+      <div className="mb-3 flex items-center gap-[11px]">
+        <h2 className="text-[15px] font-bold tracking-[0.01em]">{title}</h2>
+        <span aria-hidden className="bg-line h-px flex-1" />
         {hasMore && (
           <button
             type="button"
@@ -124,7 +136,7 @@ function Section({
           </button>
         )}
       </div>
-      <ul className="mt-1">{children}</ul>
+      <ul className="flex flex-col gap-2.5">{children}</ul>
     </section>
   )
 }

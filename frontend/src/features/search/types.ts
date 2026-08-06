@@ -8,6 +8,12 @@
  * 커트라인·더보기 여부를 서버가 내려주기 시작하면) 다시 정리해야 한다.
  */
 
+import type { PostType } from '@/features/feed/types'
+
+/**
+ * 서버 계약값이라 TECH_STACK 이름을 그대로 둔다 — 화면 라벨만 '태그'로 부른다
+ * (SearchView.tsx TABS). 태그로 검색하면 그 태그가 달린 게시물이 나온다.
+ */
 export type SearchType = 'ALL' | 'POST' | 'USER' | 'TECH_STACK'
 
 /** ALL을 뺀 카테고리 탭 — 커서 페이징 대상. */
@@ -21,20 +27,25 @@ export interface SearchUserItem {
 
 export interface SearchPostItem {
   post_id: number
+  post_type: PostType
   /** Markdown 원문 — 화면에서는 toExcerpt로 발췌해 보여준다. */
   content_preview: string
-  thumbnail_url: string | null
+  /** 서버가 null이면 키 자체를 생략한다(non_null 직렬화) — 지금 화면은 쓰지 않는다.
+   *  검색 응답은 피드와 달리 첫 이미지로 폴백하지 않아 카드뉴스는 대부분 비어 있다. */
+  thumbnail_url?: string | null
+  created_at: string
   author: {
     user_id: number
     nickname: string
+    profile_image_url: string | null
   }
 }
 
-/** 기술스택 매칭 게시물 — matched_stacks에는 검색어와 매칭된 태그만 담긴다. */
-export interface SearchStackItem {
-  post_id: number
-  content_preview: string
-  thumbnail_url: string | null
+/**
+ * 기술스택(태그) 매칭 게시물 — 응답 모양은 POST와 동일하고
+ * matched_stacks(검색어와 매칭된 태그명)만 더 붙는다.
+ */
+export interface SearchStackItem extends SearchPostItem {
   matched_stacks: string[]
 }
 
