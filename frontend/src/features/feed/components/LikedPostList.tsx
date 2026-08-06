@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getErrorMessage } from '@/api/errors'
 import Modal from '@/components/Modal'
@@ -24,6 +24,12 @@ import type { LikedPostItem, PostType } from '../types'
  *   페이지네이션이라 전체 개수를 모른다(카운트 API도 없음, 계약 공백).
  * - 타일의 @handle·글리프 장식 → 닉네임·썸네일(없으면 유형 모노 라벨)로 대체.
  */
+const TABS: { value: PostType | undefined; label: string }[] = [
+  { value: undefined, label: '전체' },
+  { value: 'PROJECT', label: '프로젝트' },
+  { value: 'CARD_NEWS', label: '카드뉴스' },
+]
+
 export default function LikedPostList() {
   const myUserId = useAuthStore((s) => s.userId)
   const [tab, setTab] = useState<PostType | undefined>(undefined)
@@ -53,11 +59,30 @@ export default function LikedPostList() {
     showToast('좋아요를 취소했어요.')
   }
 
-  const TABS: { value: PostType | undefined; label: string }[] = [
-    { value: undefined, label: '전체' },
-    { value: 'PROJECT', label: '프로젝트' },
-    { value: 'CARD_NEWS', label: '카드뉴스' },
-  ]
+  const activeIndex = TABS.findIndex(({ value }) => value === tab)
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
+  /**
+   * 활성 탭 밑줄의 위치·너비. 탭마다 글자 수가 달라(전체/프로젝트/카드뉴스) 너비가 제각각이라
+   * CSS로는 못 구하고 실제 버튼을 재야 한다 — 피드 탭 밑줄과 같은 방식.
+   * null이면 아직 측정 전(밑줄을 그리지 않는다).
+   */
+  const [underline, setUnderline] = useState<{
+    left: number
+    width: number
+  } | null>(null)
+  // 활성 탭이 바뀌면 다시 잰다. ResizeObserver는 창 크기·웹폰트 로드로 버튼 폭이 변할 때용.
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = tabRefs.current[activeIndex]
+      if (el) setUnderline({ left: el.offsetLeft, width: el.offsetWidth })
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    for (const el of tabRefs.current) {
+      if (el) observer.observe(el)
+    }
+    return () => observer.disconnect()
+  }, [activeIndex])
 
   return (
     <main className="mx-auto max-w-[1120px] px-4 pt-[22px] pb-[112px] md:px-8 md:pt-[30px] md:pb-24">
@@ -72,24 +97,39 @@ export default function LikedPostList() {
         <div
           role="group"
           aria-label="분류"
-          className="-mb-[18px] ml-auto flex gap-[18px] self-end"
+          className="relative -mb-[18px] ml-auto flex gap-[18px] self-end"
         >
-          {TABS.map(({ value, label }) => (
+          {TABS.map(({ value, label }, index) => (
             <button
               key={label}
               type="button"
               aria-pressed={tab === value}
+              ref={(el) => {
+                tabRefs.current[index] = el
+              }}
               onClick={() => setTab(value)}
               className={[
-                'min-h-11 border-b-2 px-0.5 pb-3.5 text-[14.5px] font-semibold tracking-[-0.01em] transition-colors',
-                tab === value
-                  ? 'border-brand text-ink'
-                  : 'text-ink/[.52] hover:text-ink border-transparent',
+                // 투명 테두리를 남겨 둔다 — 밑줄이 절대 배치로 빠져도 버튼 높이가 전과 같아야
+                // 헤더 하단선과의 간격이 안 밀린다.
+                'min-h-11 border-b-2 border-transparent px-0.5 pb-3.5 text-[14.5px] font-semibold tracking-[-0.01em] transition-colors',
+                tab === value ? 'text-ink' : 'text-ink/[.52] hover:text-ink',
               ].join(' ')}
             >
               {label}
             </button>
           ))}
+          {/* 미끄러지는 밑줄 — 활성 탭에 선을 칠하면 클릭할 때마다 순간이동한다.
+              left가 아니라 transform으로 옮긴다(레이아웃 재계산 없이 합성만 하므로 매끄럽다). */}
+          {underline && (
+            <span
+              aria-hidden
+              style={{
+                transform: `translateX(${underline.left}px)`,
+                width: underline.width,
+              }}
+              className="bg-brand absolute bottom-[-1px] left-0 h-[2px] transition-[transform,width] duration-[280ms] ease-[cubic-bezier(0.2,0.8,0.25,1)] motion-reduce:transition-none"
+            />
+          )}
         </div>
       </div>
 
@@ -215,9 +255,12 @@ function tileTitle(item: LikedPostItem): string {
 }
 
 /**
- * 정사각 타일 — 시안 셀: 썸네일(없으면 중립 배경 + 유형 모노 라벨), 좌상단 닉네임,
+ * 정사각 타일 — 시안 셀: 썸네일(없으면 중립 배경 + 유형 모노 라벨),
  * hover 오버레이(제목 + ♥·댓글 카운트), 우상단 하트(취소). 등장은 그리드 중심(1,1)에서
  * 거리 비례 딜레이의 스태거.
+ *
+ * 좌상단 작성자 닉네임은 두지 않는다 — 내가 좋아요한 글만 모인 화면이라 작성자보다
+ * 무슨 글인지가 먼저 보여야 하고, 썸네일 위 글자가 그림을 가렸다.
  */
 function LikedPostTile({
   item,
@@ -251,9 +294,6 @@ function LikedPostTile({
             {item.post_type === 'PROJECT' ? 'PROJECT' : 'CARD NEWS'}
           </span>
         )}
-        <span className="text-ink/[.46] absolute top-2 left-2.5 max-w-[70%] truncate font-mono text-[10px] tracking-[0.06em] group-hover:opacity-0">
-          {item.author_nickname}
-        </span>
         {/* hover 오버레이 — 제목·카운트. 모바일(호버 없음)은 상세에서 확인하는 흐름. */}
         <span className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#17181b]/[.62] p-4 text-center text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100">
           <span className="line-clamp-2 text-[15px] font-bold tracking-[-0.01em] break-keep">
