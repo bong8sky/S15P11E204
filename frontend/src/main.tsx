@@ -16,6 +16,7 @@ import {
 } from '@/socket/stompClient'
 import { getChatUnreadCount } from '@/features/chat/api'
 import { handleChatRoomUpdateEvent, resyncDmBadge } from '@/features/chat/hooks'
+import { getUserProfile } from '@/features/profile/api'
 import './index.css'
 
 /**
@@ -28,6 +29,12 @@ import './index.css'
  * 같은 경계에서 DM 안읽음 뱃지 초기값도 seed한다 — 개인 큐 push를 아직 한 번도
  * 못 받은 시점(로그인 직후·새로고침 직후)에 사이드바 뱃지가 0으로 비어 보이지
  * 않게 하려는 것(useBadgeStore 주석 참고).
+ *
+ * 내 프로필도 같은 자리에서 미리 받아 둔다. 낙관적 업데이트(댓글 작성·게시글 작성)가
+ * 작성자 표시를 ['users', myUserId] 캐시에서 빌려오는데, 내 프로필 화면을 한 번도
+ * 안 들렀으면 이 캐시가 비어 있어 폴백이 걸린다 — 방금 단 댓글의 작성자가 "나",
+ * 방금 쓴 글의 작성자가 "이름 미설정"으로 떴다가 새로고침해야 진짜 닉네임이 나왔다.
+ * 로그인·소셜 로그인·새로고침(재발급) 모두 이 경계를 지나므로 여기 한 곳이면 된다.
  */
 useAuthStore.subscribe((state, prevState) => {
   if (state.accessToken && !prevState.accessToken) {
@@ -37,6 +44,14 @@ useAuthStore.subscribe((state, prevState) => {
       .catch(() => {
         // 실패해도 뱃지가 0으로 남을 뿐 — 다음 로그인·새로고침 때 다시 시도된다.
       })
+    const myUserId = state.userId
+    if (myUserId !== null) {
+      // prefetch라 실패해도 조용히 넘어간다 — 캐시가 비면 기존 폴백 문구로 돌아갈 뿐이다.
+      void queryClient.prefetchQuery({
+        queryKey: ['users', myUserId],
+        queryFn: () => getUserProfile(myUserId),
+      })
+    }
   } else if (!state.accessToken && prevState.accessToken) {
     disconnectStomp()
     useBadgeStore.getState().setDmUnreadCount(0)

@@ -260,6 +260,11 @@ export function useToggleLike() {
       if (data.is_liked) {
         void queryClient.invalidateQueries({ queryKey: likedPostsKey })
       }
+      // 좋아요 누른 사람 목록(모달)도 방금 누른/취소한 내가 반영돼야 한다. 여기도 커서
+      // 목록이라 항목을 끼워 넣을 수 없어 무효화로 정본을 다시 받는다. 모달이 닫혀 있으면
+      // stale 표시만 되고 다음에 열 때 새로 받아온다 — 안 그러면 staleTime(30초) 동안
+      // 옛 명단이 그대로 떠서 "좋아요를 눌렀는데 목록에 내가 없는" 상태가 된다.
+      void queryClient.invalidateQueries({ queryKey: ['posts', 'likes', postId] })
     },
   })
 }

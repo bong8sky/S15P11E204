@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { Link, NavLink, Outlet } from 'react-router-dom'
 import { useLogout } from '@/features/auth/hooks'
 import { useStompConnectionStatus } from '@/socket/stompClient'
 import { useBadgeStore } from '@/stores/useBadgeStore'
@@ -61,10 +61,11 @@ export default function AppLayout() {
 
       {/* 데스크톱 아이콘 레일 */}
       <aside className="bg-surface-muted fixed top-0 bottom-0 left-0 z-50 hidden w-20 flex-col items-start pt-[18px] pb-[22px] md:flex">
-        {/* 브랜드 마크 — 장식 전용. 홈 이동은 아래 '홈' 타일이 담당하므로 링크를 걸지 않는다. */}
-        <div aria-hidden className={`${TILE} text-ink`}>
+        {/* 브랜드 마크 — 클릭하면 홈으로 가되, 시안대로 hover 배경·라벨 툴팁은 붙이지 않는다
+            (레일 타일이 아니라 로고 자리라 hover 반응 없이 조용히 둔다). */}
+        <Link to="/" aria-label="홈으로 이동" className={`${TILE} text-ink`}>
           <BrandMark size={26} />
-        </div>
+        </Link>
 
         <nav aria-label="주 메뉴" className="mt-[22px] flex flex-col items-start gap-1.5">
           {NAV.map(({ to, label, end, Icon }) => (
@@ -127,13 +128,14 @@ export default function AppLayout() {
       <div className="pb-[76px] md:ml-[200px] md:pb-12">
         {/* 스티키 헤더 — 중앙 검색(전 화면 공통), 모바일은 브랜드·로그아웃 포함 */}
         <header className="border-line bg-surface-muted/[.88] sticky top-0 z-40 flex h-[60px] items-center gap-2.5 border-b px-4 backdrop-blur-[10px] md:h-[66px] md:gap-5 md:px-8">
-          {/* 모바일 브랜드 마크도 장식 전용 — 홈 이동은 하단 탭바 '홈'이 담당. */}
-          <div
-            aria-hidden
-            className="text-ink -ml-2 flex h-10 w-10 flex-none items-center justify-center md:hidden"
+          {/* 모바일 브랜드 마크도 홈 링크 (레일 브랜드 마크와 동일 동작). */}
+          <Link
+            to="/"
+            aria-label="홈으로 이동"
+            className="text-ink -ml-2 flex h-10 w-10 flex-none items-center justify-center rounded-[10px] md:hidden"
           >
             <BrandMark size={24} />
-          </div>
+          </Link>
           <div className="min-w-0 flex-1 md:mx-auto md:max-w-[520px]">
             <SearchBar />
           </div>
