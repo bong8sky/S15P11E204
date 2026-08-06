@@ -25,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -76,12 +77,16 @@ public class PostService {
         FeedCursor cursor = FeedCursor.decodeOrNull(cursorToken); // 널이면 첫 페이지, 깨졌으면 400
         List<Long> followingIds = followService.getFollowingUserIds(loginUserId); // 상단 고정 판단용
 
+        // 고정 판정 기준시각: 첫 페이지는 DB NOW()로 고정하고 커서에 실어, 이후 페이지가 재사용한다
+        // (페이지마다 NOW() 재계산 시 30분 경계 글이 재등장하는 중복 방지).
+        LocalDateTime asOf = (cursor != null) ? cursor.asOf() : postMapper.selectDbNow();
+
         int fetch = size + 1; // has_next 판단용으로 1개 더 가져온다
         List<FeedItemResponse> rows = postMapper.selectPublicFeed(
                 cursor == null ? null : cursor.pinned(),
                 cursor == null ? null : cursor.createdAt(),
                 cursor == null ? null : cursor.postId(),
-                fetch, loginUserId, type, followingIds);
+                asOf, fetch, loginUserId, type, followingIds);
 
         boolean hasNext = rows.size() > size;
         List<FeedItemResponse> feeds = hasNext ? new ArrayList<>(rows.subList(0, size)) : rows;
@@ -92,7 +97,7 @@ public class PostService {
         if (hasNext) {
             FeedItemResponse last = feeds.get(feeds.size() - 1);
             nextCursor = FeedCursor.encode(new FeedCursor(
-                    Boolean.TRUE.equals(last.getPinned()), last.getCreatedAt(), last.getPostId()));
+                    Boolean.TRUE.equals(last.getPinned()), last.getCreatedAt(), last.getPostId(), asOf));
         }
         return FeedListResponse.of(feeds, PageInfoResponse.of(nextCursor, hasNext));
     }

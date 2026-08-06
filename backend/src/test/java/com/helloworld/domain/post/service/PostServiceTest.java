@@ -48,6 +48,8 @@ import static org.mockito.Mockito.verify;
 class PostServiceTest {
 
     private static final Long ME = 1L;
+    /** 첫 페이지 고정 기준시각(selectDbNow() 대체값). 커서에 실려 다음 페이지가 재사용한다. */
+    private static final LocalDateTime AS_OF = LocalDateTime.of(2026, 8, 6, 12, 0, 0);
 
     @Mock
     private PostMapper postMapper;
@@ -68,7 +70,8 @@ class PostServiceTest {
     @DisplayName("피드: 전체 공개글을 조회하고 좋아요·태그를 채운다 (팔로잉은 상단 고정 판단용으로만 조회)")
     void feedReturnsPublicRecency() {
         given(followService.getFollowingUserIds(ME)).willReturn(List.of());
-        given(postMapper.selectPublicFeed(isNull(), isNull(), isNull(), eq(11), eq(ME), isNull(), eq(List.of())))
+        given(postMapper.selectDbNow()).willReturn(AS_OF);
+        given(postMapper.selectPublicFeed(isNull(), isNull(), isNull(), eq(AS_OF), eq(11), eq(ME), isNull(), eq(List.of())))
                 .willReturn(new ArrayList<>(List.of(feedItem(50L), feedItem(49L))));
         given(postMapper.selectPostTechStacksByPostIds(List.of(50L, 49L)))
                 .willReturn(List.of(tagRow(50L, "Spring"), tagRow(50L, "Redis")));
@@ -101,7 +104,8 @@ class PostServiceTest {
     void feedConsultsFollowingForPinning() {
         List<Long> following = List.of(2L, 3L);
         given(followService.getFollowingUserIds(ME)).willReturn(following);
-        given(postMapper.selectPublicFeed(isNull(), isNull(), isNull(), eq(11), eq(ME), isNull(), eq(following)))
+        given(postMapper.selectDbNow()).willReturn(AS_OF);
+        given(postMapper.selectPublicFeed(isNull(), isNull(), isNull(), eq(AS_OF), eq(11), eq(ME), isNull(), eq(following)))
                 .willReturn(new ArrayList<>(List.of(feedItem(9L))));
         given(postMapper.selectPostTechStacksByPostIds(List.of(9L))).willReturn(List.of());
         given(postLikeQueryService.getLikeStatuses(List.of(9L), ME)).willReturn(Map.of());
@@ -110,7 +114,7 @@ class PostServiceTest {
 
         assertThat(res.getFeeds()).hasSize(1);
         verify(followService).getFollowingUserIds(ME);
-        verify(postMapper).selectPublicFeed(isNull(), isNull(), isNull(), eq(11), eq(ME), isNull(), eq(following));
+        verify(postMapper).selectPublicFeed(isNull(), isNull(), isNull(), eq(AS_OF), eq(11), eq(ME), isNull(), eq(following));
     }
 
     @Test
@@ -118,7 +122,8 @@ class PostServiceTest {
     void hasNextTrimsAndSetsCursor() {
         // size=2 인데 3개 반환 → 다음 페이지 있음
         given(followService.getFollowingUserIds(ME)).willReturn(List.of());
-        given(postMapper.selectPublicFeed(isNull(), isNull(), isNull(), eq(3), eq(ME), isNull(), eq(List.of())))
+        given(postMapper.selectDbNow()).willReturn(AS_OF);
+        given(postMapper.selectPublicFeed(isNull(), isNull(), isNull(), eq(AS_OF), eq(3), eq(ME), isNull(), eq(List.of())))
                 .willReturn(new ArrayList<>(List.of(feedItem(30L), feedItem(29L), feedItem(28L))));
         given(postMapper.selectPostTechStacksByPostIds(List.of(30L, 29L))).willReturn(List.of());
         given(postLikeQueryService.getLikeStatuses(List.of(30L, 29L), ME)).willReturn(Map.of());
@@ -127,24 +132,26 @@ class PostServiceTest {
 
         assertThat(res.getFeeds()).extracting(FeedItemResponse::getPostId).containsExactly(30L, 29L);
         assertThat(res.getPageInfo().getHasNext()).isTrue();
-        // next_cursor는 불투명 토큰 → 디코딩하면 마지막 항목(29)을 가리킨다
+        // next_cursor는 불투명 토큰 → 디코딩하면 마지막 항목(29)과 고정 기준시각(AS_OF)을 담는다
         FeedCursor decoded = FeedCursor.decodeOrNull(res.getPageInfo().getNextCursor());
         assertThat(decoded).isNotNull();
         assertThat(decoded.postId()).isEqualTo(29L);
+        assertThat(decoded.asOf()).isEqualTo(AS_OF); // 첫 페이지 기준시각이 커서에 실린다
     }
 
     @Test
     @DisplayName("피드: post_type이 오면 해당 유형만 매퍼로 필터한다")
     void feedFiltersByPostType() {
         given(followService.getFollowingUserIds(ME)).willReturn(List.of());
-        given(postMapper.selectPublicFeed(isNull(), isNull(), isNull(), eq(11), eq(ME), eq("PROJECT"), eq(List.of())))
+        given(postMapper.selectDbNow()).willReturn(AS_OF);
+        given(postMapper.selectPublicFeed(isNull(), isNull(), isNull(), eq(AS_OF), eq(11), eq(ME), eq("PROJECT"), eq(List.of())))
                 .willReturn(new ArrayList<>(List.of(feedItem(7L))));
         given(postMapper.selectPostTechStacksByPostIds(List.of(7L))).willReturn(List.of());
         given(postLikeQueryService.getLikeStatuses(List.of(7L), ME)).willReturn(Map.of());
 
         postService.getFeed(ME, null, "PROJECT", 10);
 
-        verify(postMapper).selectPublicFeed(isNull(), isNull(), isNull(), eq(11), eq(ME), eq("PROJECT"), eq(List.of()));
+        verify(postMapper).selectPublicFeed(isNull(), isNull(), isNull(), eq(AS_OF), eq(11), eq(ME), eq("PROJECT"), eq(List.of()));
     }
 
     @Test
@@ -155,9 +162,43 @@ class PostServiceTest {
                 .extracting(e -> ((BusinessException) e).getErrorCode())
                 .isEqualTo(ErrorCode.COMMON_INVALID_PARAM);
 
-        // 검증이 먼저라 팔로잉 조회·피드 조회 모두 하지 않음
+        // 검증이 먼저라 팔로잉 조회·기준시각·피드 조회 모두 하지 않음
         verify(followService, never()).getFollowingUserIds(anyLong());
-        verify(postMapper, never()).selectPublicFeed(any(), any(), any(), anyInt(), any(), any(), any());
+        verify(postMapper, never()).selectDbNow();
+        verify(postMapper, never()).selectPublicFeed(any(), any(), any(), any(), anyInt(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("피드: 다음 페이지는 커서의 asOf를 재사용하고 DB now()를 다시 읽지 않는다 (드리프트 중복 방지)")
+    void feedNextPageReusesCursorAsOf() {
+        // 첫 페이지와 다른 기준시각을 담은 커서 토큰(=2페이지 요청). asOf는 이 값이어야 한다.
+        LocalDateTime cursorAsOf = LocalDateTime.of(2026, 8, 6, 11, 30, 0);
+        LocalDateTime cursorCreatedAt = LocalDateTime.of(2026, 8, 6, 11, 20, 0);
+        String token = FeedCursor.encode(new FeedCursor(true, cursorCreatedAt, 50L, cursorAsOf));
+        List<Long> following = List.of(2L);
+        given(followService.getFollowingUserIds(ME)).willReturn(following);
+        given(postMapper.selectPublicFeed(eq(true), eq(cursorCreatedAt), eq(50L), eq(cursorAsOf),
+                eq(11), eq(ME), isNull(), eq(following)))
+                .willReturn(new ArrayList<>(List.of(feedItem(40L))));
+        given(postMapper.selectPostTechStacksByPostIds(List.of(40L))).willReturn(List.of());
+        given(postLikeQueryService.getLikeStatuses(List.of(40L), ME)).willReturn(Map.of());
+
+        postService.getFeed(ME, token, null, 10);
+
+        verify(postMapper, never()).selectDbNow(); // 다음 페이지는 커서 asOf 재사용 → DB now() 재조회 안 함
+        verify(postMapper).selectPublicFeed(eq(true), eq(cursorCreatedAt), eq(50L), eq(cursorAsOf),
+                eq(11), eq(ME), isNull(), eq(following));
+    }
+
+    @Test
+    @DisplayName("피드: 커서 토큰이 깨졌으면 COMMON_INVALID_PARAM, 조회는 하지 않는다")
+    void feedRejectsMalformedCursor() {
+        assertThatThrownBy(() -> postService.getFeed(ME, "not_a_valid_@@@_token", null, 10))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.COMMON_INVALID_PARAM);
+
+        verify(postMapper, never()).selectPublicFeed(any(), any(), any(), any(), anyInt(), any(), any(), any());
     }
 
     @Test

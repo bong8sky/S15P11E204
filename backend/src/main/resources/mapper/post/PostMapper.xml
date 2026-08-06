@@ -91,19 +91,26 @@
         </association>
     </resultMap>
 
-    <!-- 팔로우 상단 고정 판단식: 작성자가 뷰어의 팔로우 대상 AND 최근 30분.
+    <!-- 팔로우 상단 고정 판단식: 작성자가 뷰어의 팔로우 대상 AND 최근 30분(기준시각 asOf).
          followingIds가 비면 IN () 문법 오류가 나므로 FALSE로 폴백한다(=고정 없음, 순수 최신순).
+         NOW()가 아니라 #{asOf}를 쓰는 이유: 페이지마다 NOW()로 재계산하면 30분 경계를 넘긴 글이
+         고정→비고정으로 바뀌며 이미 본 글이 재등장(중복)한다. asOf를 커서에 고정해 세션 내 일관성 유지.
          SELECT·WHERE(커서)·ORDER BY에서 공유한다. -->
     <sql id="feedIsPinnedExpr">
         <choose>
             <when test="followingIds != null and followingIds.size() > 0">
                 (p.user_id IN
                 <foreach item="fid" collection="followingIds" open="(" separator="," close=")">#{fid}</foreach>
-                AND p.created_at &gt;= NOW() - INTERVAL 30 MINUTE)
+                AND p.created_at &gt;= #{asOf} - INTERVAL 30 MINUTE)
             </when>
             <otherwise>FALSE</otherwise>
         </choose>
     </sql>
+
+    <!-- 피드 고정 기준시각용 DB 현재시각. 첫 페이지에서 한 번 읽어 커서에 싣는다. -->
+    <select id="selectDbNow" resultType="java.time.LocalDateTime">
+        SELECT NOW()
+    </select>
 
     <!--
       공통 SELECT 컬럼 (피드 조회 2종 공유).

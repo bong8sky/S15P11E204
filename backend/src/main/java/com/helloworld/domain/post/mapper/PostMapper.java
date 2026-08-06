@@ -46,12 +46,15 @@ public interface PostMapper {
      * thumbnail_url·is_pinned는 이 SQL이 직접 내려주고(CARD_NEWS 등 null이면 첫 이미지 폴백),
      * tech_stacks/like_count/is_liked는 여기서 채우지 않는다(Service가 post_tags·Redis로 보완).
      *
-     * <p>고정 조건: {@code user_id IN (followingIds) AND created_at >= NOW() - INTERVAL 30 MINUTE}.
+     * <p>고정 조건: {@code user_id IN (followingIds) AND created_at >= #{asOf} - INTERVAL 30 MINUTE}.
      * followingIds가 비면 is_pinned는 항상 false → 순수 최신순(팔로우해도 피드가 붕괴하지 않는다).
+     * asOf는 첫 페이지에서 고정한 기준시각(커서에 실려 다음 페이지가 재사용) — NOW() 재계산 시
+     * 30분 경계를 넘긴 글이 재등장하는 중복을 막는다.
      *
      * @param cursorPinned    직전 마지막 항목의 is_pinned (첫 페이지는 null)
      * @param cursorCreatedAt 직전 마지막 항목의 created_at (첫 페이지는 null)
      * @param cursorPostId    직전 마지막 항목의 post_id (첫 페이지는 null → 커서 조건 미적용)
+     * @param asOf            고정 판정 기준시각 (첫 페이지는 selectDbNow(), 이후는 커서의 asOf)
      * @param limit           가져올 개수 (has_next 판단 위해 보통 size+1)
      * @param viewerId        로그인 사용자 id (본인 글 제외용)
      * @param postType        유형 필터 (PROJECT/CARD_NEWS, null이면 전체)
@@ -60,10 +63,14 @@ public interface PostMapper {
     List<FeedItemResponse> selectPublicFeed(@Param("cursorPinned") Boolean cursorPinned,
                                             @Param("cursorCreatedAt") LocalDateTime cursorCreatedAt,
                                             @Param("cursorPostId") Long cursorPostId,
+                                            @Param("asOf") LocalDateTime asOf,
                                             @Param("limit") int limit,
                                             @Param("viewerId") Long viewerId,
                                             @Param("postType") String postType,
                                             @Param("followingIds") List<Long> followingIds);
+
+    /** 피드 고정 기준시각 고정용 DB 현재시각(NOW()). 첫 페이지에서 한 번 읽어 커서에 싣는다. */
+    LocalDateTime selectDbNow();
 
     /** 여러 게시물의 이미지(post_medias, IMAGE)를 post_id·display_order 순으로 배치 조회. */
     List<PostMedia> selectPostImages(@Param("postIds") List<Long> postIds);
