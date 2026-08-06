@@ -9,6 +9,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 
@@ -30,6 +32,10 @@ import java.util.List;
  * "알림은 실패해도 된다"는 규칙이 호출부 개수만큼 반복된다.
  * 그래서 그 약속은 {@code NotificationServiceTest}가 직접 검증한다 —
  * 매퍼가 터져도, push가 터져도 이 클래스의 notify* 는 정상 반환해야 한다.
+ *
+ * <p><b>예외를 삼키는 것만으로는 부족하다.</b> 호출자가 트랜잭션 안이면(댓글이 그렇다)
+ * 알림 INSERT가 데드락을 만났을 때 MySQL이 트랜잭션을 통째로 되돌려 본 기능까지 사라진다 —
+ * 예외를 삼켜도 이미 늦다. 그래서 트랜잭션 안에서 부르면 <b>커밋 후로 미룬다</b>({@code create} 참고).
  *
  * <p>조회는 사용자가 직접 요청한 동작이라 실패를 숨기지 않는다(그대로 500이 나간다).
  * 읽음 처리는 예외를 던지지 않는데, 그 이유는 {@link #markAsRead}에 적었다.
@@ -75,8 +81,12 @@ public class NotificationService {
     /**
      * 내 게시물에 댓글이 달렸다.
      *
-     * <p>댓글 기능은 아직 구현되지 않았다. 댓글 작성 API가 만들어질 때 이 메서드를 호출하면
-     * 알림 조회·읽음·실시간 push가 그대로 동작한다 — 알림 쪽은 더 손댈 것이 없다.
+     * <p>{@code CommentService.createComment()}가 호출한다. 그쪽은 {@code @Transactional}이라
+     * 이 알림은 <b>커밋된 뒤에</b> 만들어진다({@link #create} 참고).
+     *
+     * <p>좋아요·팔로우와 달리 <b>중복이 걸러지지 않는다</b> — 댓글마다 {@code targetCommentId}가
+     * 달라서 같은 사람이 댓글을 5개 쓰면 알림도 5건이다. 의도한 동작이다.
+     * 댓글은 토글이 아니라 각각이 별개 사건이라 "몇 번 눌렀든 한 줄"이 성립하지 않는다.
      *
      * @param recipientId 게시물 작성자
      * @param actorId     댓글 쓴 사람
@@ -128,17 +138,45 @@ public class NotificationService {
     }
 
     /**
-     * 실제 생성. 자기 자신에게 가는 알림은 만들지 않는다.
+     * 알림 생성 진입점. 자기 자신에게 가는 알림은 만들지 않고,
+     * <b>호출자가 트랜잭션 안이면 커밋된 뒤로 미룬다.</b>
      *
      * <p>자기 알림을 걸러내는 이유: 내 글에 내가 좋아요를 누르면 "내가 내 글을 좋아합니다"가
      * 알림으로 온다. 팔로우는 자기 자신을 팔로우할 수 없어(CANNOT_FOLLOW_SELF) 여기 오지 않지만,
      * 좋아요·댓글은 자기 것에 할 수 있다.
+     *
+     * <p><b>커밋 후로 미루는 이유</b> — 호출자의 트랜잭션 안에서 알림을 만들면
+     * "알림 실패가 본 기능을 깨지 않는다"는 이 클래스의 약속이 성립하지 않는다.
+     * <ul>
+     *   <li>알림 INSERT가 데드락을 만나면 <b>MySQL이 트랜잭션 전체를 되돌린다</b>.
+     *       예외를 삼켜도 이미 롤백된 뒤라 <b>댓글 자체가 사라진다</b>.
+     *       (댓글은 좋아요·팔로우와 달리 {@code @Transactional} 안에서 알림을 부른다)</li>
+     *   <li>실시간 push는 네트워크 I/O다. 커밋 전에 하면 호출자가 잡은 행 락
+     *       (예: {@code posts.comment_count} UPDATE)을 쥔 채로 기다리게 된다.</li>
+     *   <li>커밋 전에 보내면 <b>롤백된 일도 알림으로 나간다</b> — 없는 댓글의 알림이 뜬다.</li>
+     * </ul>
+     * 트랜잭션이 없으면(팔로우·좋아요) 그대로 즉시 만든다.
      */
     private void create(Long recipientId, Long actorId, String type,
                         Long targetPostId, Long targetCommentId) {
         if (recipientId == null || actorId == null || recipientId.equals(actorId)) {
             return;
         }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    doCreate(recipientId, actorId, type, targetPostId, targetCommentId);
+                }
+            });
+            return;
+        }
+        doCreate(recipientId, actorId, type, targetPostId, targetCommentId);
+    }
+
+    /** 실제 생성. 여기서는 어떤 예외도 밖으로 내보내지 않는다 */
+    private void doCreate(Long recipientId, Long actorId, String type,
+                          Long targetPostId, Long targetCommentId) {
         try {
             Notification notification = Notification.builder()
                     .recipientId(recipientId)

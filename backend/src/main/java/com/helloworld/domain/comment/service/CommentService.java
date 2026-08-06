@@ -8,6 +8,7 @@ import com.helloworld.domain.comment.entity.Comment;
 import com.helloworld.domain.comment.mapper.CommentMapper;
 import com.helloworld.domain.like.service.CommentLikeQueryService;
 import com.helloworld.domain.like.service.CommentLikeQueryService.CommentLikeStatus;
+import com.helloworld.domain.notification.service.NotificationService;
 import com.helloworld.global.common.PageResponse;
 import com.helloworld.global.exception.BusinessException;
 import com.helloworld.global.exception.ErrorCode;
@@ -38,6 +39,7 @@ public class CommentService {
 
     private final CommentMapper commentMapper;
     private final CommentLikeQueryService commentLikeQueryService; // 목록 좋아요 표시(Redis 읽기 전용, 순환참조 회피)
+    private final NotificationService notificationService;          // 댓글 알림(실패를 삼키고 커밋 후에 보낸다)
 
     /**
      * 댓글 생성.
@@ -49,9 +51,22 @@ public class CommentService {
     @Transactional
     public CommentCreateResponse createComment(Long userId, Long postId, CommentCreateRequest request) {
         // 없는 게시물에 댓글이 달리면 FK 오류(500)가 난다 → 그 전에 404로 명확히 알려준다.
-        if (!commentMapper.existsPost(postId)) {
+        // 작성자 id는 댓글 알림을 받을 사람이다. 존재 확인을 겸하므로 조회가 늘지 않는다.
+        Long postAuthorId = commentMapper.selectPostAuthorId(postId);
+        if (postAuthorId == null) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
+
+        // ⚠️ 순서 주의 — 카운트 UPDATE가 INSERT보다 먼저다. 뒤집으면 동시 댓글이 유실된다.
+        //
+        // comments INSERT는 FK 검사로 posts 행에 공유(S) 락을 잡는다. 그 뒤 같은 트랜잭션이
+        // comment_count UPDATE로 같은 행의 배타(X) 락을 요구하면, 동시 요청끼리 서로 S를 든 채
+        // X를 기다려 데드락이 난다. 8명이 같은 게시물에 동시에 댓글을 달았을 때 7건이 500으로
+        // 실패하고 1건만 저장됐다(좋아요에서 같은 형태를 겪었다).
+        // 가장 강한 락을 먼저 잡으면(X 선점) 뒤 요청은 대기만 하고 전부 성공한다.
+        //
+        // 목록 화면이 매번 COUNT(*)를 돌리지 않도록 게시물에 캐시된 카운트를 갱신한다.
+        commentMapper.addPostCommentCount(postId, 1);
 
         Comment comment = Comment.builder()
                 .postId(postId)
@@ -60,8 +75,10 @@ public class CommentService {
                 .build();
         commentMapper.insertComment(comment);
 
-        // 목록 화면이 매번 COUNT(*)를 돌리지 않도록 게시물에 캐시된 카운트를 갱신한다.
-        commentMapper.addPostCommentCount(postId, 1);
+        // 게시물 작성자에게 알림. 알림 쪽이 자기 알림(내 글에 내 댓글)을 걸러내고,
+        // 실패를 삼키며, 이 트랜잭션이 커밋된 뒤에 실행되도록 스스로 미룬다.
+        // → 알림 때문에 댓글 작성이 실패하거나 느려지지 않는다. (NotificationService 주석 참고)
+        notificationService.notifyPostComment(postAuthorId, userId, postId, comment.getCommentId());
 
         return CommentCreateResponse.of(comment.getCommentId());
     }
@@ -85,8 +102,13 @@ public class CommentService {
         Comment comment = getActiveCommentOrThrow(commentId);
         validateOwner(comment, userId);
 
-        commentMapper.softDeleteComment(commentId);
-        commentMapper.addPostCommentCount(comment.getPostId(), -1);
+        // ⚠️ 실제로 지워진 경우에만 카운트를 줄인다.
+        // 같은 댓글에 삭제 요청이 동시에 두 번 오면 둘 다 위 검사(살아 있음)를 통과한다.
+        // UPDATE의 is_deleted = FALSE 조건 덕에 실제 삭제는 한 번뿐인데, 카운트를 무조건 줄이면
+        // 2가 빠져 화면의 댓글 수가 실제보다 적어진다. (GREATEST(...,0)은 음수만 막는다)
+        if (commentMapper.softDeleteComment(commentId) > 0) {
+            commentMapper.addPostCommentCount(comment.getPostId(), -1);
+        }
     }
 
     /**
@@ -123,19 +145,10 @@ public class CommentService {
         return PageResponse.of(items, page, size, totalCount);
     }
 
-    /**
-     * comments.like_count 증감. 댓글 좋아요 도메인(CommentLikeService.syncToRdb)이 SQS Worker
-     * 트랜잭션 안에서 호출한다. posts.comment_count 갱신과 동일한 비정규화 카운트 캐시 패턴이다.
-     */
-    @Transactional
-    public void increaseLikeCount(Long commentId) {
-        commentMapper.addCommentLikeCount(commentId, 1);
-    }
-
-    @Transactional
-    public void decreaseLikeCount(Long commentId) {
-        commentMapper.addCommentLikeCount(commentId, -1);
-    }
+    // comments.like_count 를 갱신하던 increaseLikeCount / decreaseLikeCount 는 제거했다.
+    // 이유는 CommentLikeService.syncToRdb 주석에 적었다 — 그 컬럼을 읽는 쿼리가 하나도 없고
+    // (좋아요 수는 Redis 정본에서 온다), 갱신하면 comment_likes INSERT의 FK 공유 락과 물려
+    // 데드락이 난다. 게시물 좋아요에서 같은 이유로 이미 제거한 패턴이다.
 
     /* ===================== 내부 헬퍼 ===================== */
 
