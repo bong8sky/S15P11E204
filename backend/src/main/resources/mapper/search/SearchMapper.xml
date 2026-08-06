@@ -59,6 +59,13 @@
         </association>
     </resultMap>
 
+    <!-- 기술스택 검색 전용: 공용 매핑에 matched_stacks(GROUP_CONCAT된 매칭 태그명)를 List로 얹는다. -->
+    <resultMap id="techStackSearchResultMap" type="com.helloworld.domain.search.dto.response.PostSearchResponse"
+               extends="postSearchResultMap">
+        <result property="matchedStacks" column="matched_stacks"
+                typeHandler="com.helloworld.global.mybatis.CsvStringListTypeHandler"/>
+    </resultMap>
+
     <!-- 공통 SELECT 컬럼 (게시물 검색 2종 공유). content 앞 100자만 미리보기로. -->
     <sql id="postSearchColumns">
         p.post_id            AS post_id,
@@ -86,10 +93,14 @@
         LIMIT #{limit}
     </select>
 
-    <!-- 기술스택 검색: tags(TECH) 부분일치 → post_tags → posts (중복 게시물 DISTINCT) -->
-    <select id="searchPostsByTechStack" resultMap="postSearchResultMap">
-        SELECT DISTINCT
-        <include refid="postSearchColumns"/>
+    <!-- 기술스택 검색: tags(TECH) 부분일치 → post_tags → posts.
+         GROUP BY post_id로 게시물 단위 집계(중복 제거 겸용)하고, 매칭된 태그명을 GROUP_CONCAT으로 모아
+         matched_stacks로 내려준다. GROUP BY p.post_id만으로 나머지 컬럼은 함수 종속(post_id=PK,
+         users는 PK 조인)으로 ONLY_FULL_GROUP_BY를 만족한다. -->
+    <select id="searchPostsByTechStack" resultMap="techStackSearchResultMap">
+        SELECT
+        <include refid="postSearchColumns"/>,
+        GROUP_CONCAT(DISTINCT t.tag_name ORDER BY t.tag_name SEPARATOR ',') AS matched_stacks
         FROM posts p
         JOIN users u ON u.user_id = p.user_id
         JOIN post_tags pt ON pt.post_id = p.post_id
@@ -100,6 +111,7 @@
         <if test="cursor != null">
             AND p.post_id &lt; #{cursor}
         </if>
+        GROUP BY p.post_id
         ORDER BY p.post_id DESC
         LIMIT #{limit}
     </select>
