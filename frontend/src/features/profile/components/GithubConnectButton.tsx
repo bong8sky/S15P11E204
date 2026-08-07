@@ -11,6 +11,10 @@
  * 구체적 hex는 GitHub이 공개하지 않는다. 배경은 GitHub UI의 기본 전경색 계열인
  * #1F2328을 쓰고, 마크는 규정대로 순백으로 둔다.
  *
+ * 다크 모드에서는 이 배경이 우리 표면색(#1c1e22)과 거의 같아 버튼 윤곽이 사라진다.
+ * 배경을 바꾸면 브랜드 색을 건드리는 셈이라, 대신 흰 테두리를 얇게 둘러 경계만 만든다
+ * (라이트에서는 투명 테두리라 크기가 동일하다).
+ *
  * 지금 쓰는 곳은 프로필 화면(GithubSummary의 미연동 안내) 한 곳이다 — 온보딩 단계로
  * 있던 /settings/github 화면이 없어지면서 두 번째 사용처가 사라졌다. 버튼 자체는 브랜드
  * 가이드를 지켜야 하는 덩어리라 그대로 컴포넌트로 남긴다.
@@ -29,7 +33,7 @@ export default function GithubConnectButton({
     <button
       type="button"
       onClick={onClick}
-      className={`inline-flex min-h-[46px] items-center justify-center gap-2.5 rounded-md bg-[#1F2328] px-4 py-2 text-[14px] font-medium text-white transition-colors hover:bg-[#32383F] ${className}`}
+      className={`inline-flex min-h-[46px] items-center justify-center gap-2.5 rounded-md border border-transparent bg-[#1F2328] px-4 py-2 text-[14px] font-medium text-white transition-colors hover:bg-[#32383F] dark:border-white/25 ${className}`}
     >
       {/* 공식 Invertocat 마크 — public/icons.svg의 github-icon과 같은 path.
           fill을 currentColor로 두어 버튼 글자색(흰색)을 그대로 따른다. */}

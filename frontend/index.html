@@ -19,6 +19,27 @@
     />
   </head>
   <body>
+    <!--
+      테마를 **첫 페인트 전에** 적용한다. React가 붙은 뒤에 적용하면 밝은 화면이 한 번
+      그려졌다 어두워지는 깜빡임(FOUC)이 보인다 — 다크를 쓰는 사람에게는 매 진입마다 눈에 띈다.
+      판정 규칙은 src/hooks/useTheme.ts의 readInitialTheme과 같아야 한다(저장값 → OS 설정).
+    -->
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('hw-theme')
+          var theme =
+            saved === 'light' || saved === 'dark'
+              ? saved
+              : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light'
+          document.documentElement.setAttribute('data-theme', theme)
+        } catch (e) {
+          document.documentElement.setAttribute('data-theme', 'light')
+        }
+      })()
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

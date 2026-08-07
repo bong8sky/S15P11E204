@@ -8,6 +8,7 @@ import { formatUnreadCount } from '@/features/chat/format'
 import PostComposerModal from '@/features/feed/components/PostComposerModal'
 import SearchBar from '@/features/search/components/SearchBar'
 import { BrandMark, Home, Bell, Send, Heart, User, SquarePlus, LogOut } from './icons'
+import ThemeToggle from './ThemeToggle'
 
 /**
  * 로그인 후 화면들의 공통 셸 — 시안(front.zip handoff AppShell) 이식.
@@ -239,6 +240,9 @@ export default function AppLayout() {
           작성
         </button>
       </nav>
+
+      {/* 테마 토글 — 시안대로 우하단 플로팅. 셸 안이라 모바일 탭바 위로 띄운다. */}
+      <ThemeToggle aboveTabBar />
 
       {isComposerOpen && <PostComposerModal onClose={() => setComposerOpen(false)} />}
     </div>

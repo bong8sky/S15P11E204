@@ -37,12 +37,18 @@ function GoogleLoginButton() {
     <button
       type="button"
       onClick={handleClick}
-      // 구글 공식 배포 에셋(signin-assets의 Light·Square)에서 실측한 값으로 맞췄다:
-      // 배경 white / 테두리 #747775 / 모서리 4px / 글자 #1F1F1F / 로고 20px.
-      // 구글은 규격(색·로고·여백)만 지키면 직접 만든 버튼도 허용하므로, SVG를 그대로
+      // 구글 공식 배포 에셋(signin-assets)에서 실측한 값으로 맞췄다. 구글은 라이트·다크
+      // 두 변형을 따로 배포하고 각각의 색을 고정한다:
+      //   Light — 배경 white / 테두리 #747775 / 글자 #1F1F1F
+      //   Dark  — 배경 #131314 / 테두리 #8E918F / 글자 #E3E3E3
+      // 모서리 4px, 로고 20px은 공통. 라이트 변형은 어두운 배경에서도 규정상 허용되지만
+      // 다크 화면에서 홀로 하얗게 튀어서, 구글이 그 용도로 배포하는 다크 변형을 쓴다.
+      //
+      // 구글은 규격(색·로고·여백)만 지키면 직접 만든 버튼도 허용하므로, 공식 SVG를 그대로
       // 쓰는 대신 이 방식을 택했다 — 공식 SVG는 문구가 path로 박혀 있어 영어 고정이고
       // 180×40 고정이라 폭을 채우면 로고와 글자가 늘어난다.
-      className="flex min-h-[46px] items-center justify-center gap-2.5 rounded border border-[#747775] bg-white px-3 py-2 text-[14px] font-medium text-[#1F1F1F] transition-colors hover:bg-[#f7f8f8]"
+      // (로고 자체는 규정대로 원본 색을 그대로 둔다 — 두 변형 모두 같은 4색 마크다.)
+      className="flex min-h-[46px] items-center justify-center gap-2.5 rounded border border-[#747775] bg-white px-3 py-2 text-[14px] font-medium text-[#1F1F1F] transition-colors hover:bg-[#f7f8f8] dark:border-[#8E918F] dark:bg-[#131314] dark:text-[#E3E3E3] dark:hover:bg-[#1e1f20]"
     >
       <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden>
         <path

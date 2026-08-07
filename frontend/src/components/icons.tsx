@@ -32,7 +32,13 @@ type NavIconProps = IconProps & { active?: boolean }
  * 선 색만 바뀌는 표시는 아이콘이 작아질수록(탭바 22px) 켜졌는지 알아보기 어려웠다.
  */
 const activeFill = (active: boolean | undefined) =>
-  active ? { fill: 'var(--color-brand)', stroke: 'var(--color-brand-strong)' } : undefined
+  active
+    ? // 속성(fill="...")이 아니라 **style**로 준다. SVG 프레젠테이션 속성에 들어간 var()는
+      // CSS 선언만큼 안정적으로 해석되지 않아서, 테마 전환으로 변수가 보간되는 동안
+      // 값이 잠깐 무효가 되고 fill이 SVG 기본값(검정)으로 떨어졌다 — 토글할 때마다
+      // 활성 아이콘이 검게 번쩍였다. style은 정식 CSS 선언이라 보간을 그대로 따라간다.
+      { style: { fill: 'var(--color-brand)', stroke: 'var(--color-brand-strong)' } }
+    : undefined
 
 /** 브랜드 마크 — 패키지 큐브 + 브랜드 컬러 도트. */
 export function BrandMark({ size, ...rest }: IconProps) {
@@ -107,6 +113,32 @@ export function LogOut(p: IconProps) {
       <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
       <polyline points="16 17 21 12 16 7" />
       <line x1="21" x2="9" y1="12" y2="12" />
+    </svg>
+  )
+}
+
+/** 다크 → 라이트 전환 버튼용 (시안 icons.tsx Sun). */
+export function Sun(p: IconProps) {
+  return (
+    <svg {...base(p.size, p, 1.75)}>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2" />
+      <path d="M12 20v2" />
+      <path d="m4.93 4.93 1.41 1.41" />
+      <path d="m17.66 17.66 1.41 1.41" />
+      <path d="M2 12h2" />
+      <path d="M20 12h2" />
+      <path d="m6.34 17.66-1.41 1.41" />
+      <path d="m19.07 4.93-1.41 1.41" />
+    </svg>
+  )
+}
+
+/** 라이트 → 다크 전환 버튼용 (시안 icons.tsx Moon). */
+export function Moon(p: IconProps) {
+  return (
+    <svg {...base(p.size, p)}>
+      <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
     </svg>
   )
 }
