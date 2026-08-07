@@ -3,7 +3,9 @@ package com.helloworld.domain.user.controller;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import com.helloworld.domain.tag.dto.response.TagResponse;
 import com.helloworld.domain.user.dto.response.UserResponse;
+import com.helloworld.domain.user.service.ProfileService;
 import com.helloworld.domain.user.service.UserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -11,6 +13,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.util.List;
 
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
@@ -39,17 +43,19 @@ class UserControllerTest {
 
     private MockMvc mockMvc;
     private UserService userService;
+    private ProfileService profileService;
 
     @BeforeEach
     void setUp() {
         userService = mock(UserService.class);
+        profileService = mock(ProfileService.class);
 
         // application.yml의 jackson 설정과 동일하게 맞춘 컨버터를 꽂는다(실제 응답과 같은 JSON을 위해).
         ObjectMapper objectMapper = new ObjectMapper();
         objectMapper.setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
         objectMapper.setSerializationInclusion(JsonInclude.Include.NON_NULL);
 
-        mockMvc = MockMvcBuilders.standaloneSetup(new UserController(userService))
+        mockMvc = MockMvcBuilders.standaloneSetup(new UserController(userService, profileService))
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .build();
     }
@@ -87,5 +93,32 @@ class UserControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.user_id").value(32))
                 .andExpect(jsonPath("$.data.introduce").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("GET /{id}/interests: 관심 태그가 있으면 TagResponse 배열로 내려온다")
+    void getUserInterests_returnsTagList() throws Exception {
+        given(profileService.getInterests(32L)).willReturn(List.of(
+                TagResponse.builder().tagId(3L).tagType("TECH").tagName("React").build(),
+                TagResponse.builder().tagId(7L).tagType("TECH").tagName("MySQL").build()));
+
+        mockMvc.perform(get("/api/users/{id}/interests", 32L))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUCCESS"))
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].tag_id").value(3))
+                .andExpect(jsonPath("$.data[0].tag_name").value("React"))
+                .andExpect(jsonPath("$.data[1].tag_type").value("TECH"));
+    }
+
+    @Test
+    @DisplayName("GET /{id}/interests: 선택한 태그가 없으면 빈 배열이다 (오류 아님)")
+    void getUserInterests_emptyWhenNone() throws Exception {
+        given(profileService.getInterests(32L)).willReturn(List.of());
+
+        mockMvc.perform(get("/api/users/{id}/interests", 32L))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isArray())
+                .andExpect(jsonPath("$.data.length()").value(0));
     }
 }

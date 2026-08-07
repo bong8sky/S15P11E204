@@ -1,5 +1,6 @@
 package com.helloworld.domain.user.mapper;
 
+import com.helloworld.domain.tag.entity.Tag;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -32,4 +33,7 @@ public interface ProfileMapper {
     /** 관심사(user_interests) 일괄 저장 */
     int insertUserInterests(@Param("userId") Long userId,
                             @Param("tagIds") List<Long> tagIds);
+
+    /** 사용자의 관심 태그를 tags 마스터와 조인해 조회. 없으면 빈 목록. */
+    List<Tag> selectInterestTags(@Param("userId") Long userId);
 }

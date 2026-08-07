@@ -48,4 +48,13 @@
         </foreach>
     </insert>
 
+    <!-- 사용자의 관심 태그 조회 (user_interests ⨝ tags). 없으면 빈 결과 -->
+    <select id="selectInterestTags" resultType="com.helloworld.domain.tag.entity.Tag">
+        SELECT t.tag_id, t.tag_type, t.tag_name
+        FROM user_interests ui
+        JOIN tags t ON t.tag_id = ui.tag_id
+        WHERE ui.user_id = #{userId}
+        ORDER BY t.tag_id
+    </select>
+
 </mapper>

@@ -1,5 +1,6 @@
 package com.helloworld.domain.user.service;
 
+import com.helloworld.domain.tag.dto.response.TagResponse;
 import com.helloworld.domain.user.dto.request.ProfileCreateRequest;
 import com.helloworld.domain.user.dto.response.ProfileResponse;
 import com.helloworld.domain.user.mapper.ProfileMapper;
@@ -55,6 +56,17 @@ public class ProfileService {
         }
 
         return ProfileResponse.of(userId);
+    }
+
+    /**
+     * 사용자의 관심 태그 목록을 조회한다. 편집 화면이 기존 선택을 복원하는 데 쓴다.
+     * 본인 여부는 보지 않는다(타인 프로필에서도 조회). 항목이 없으면 빈 목록.
+     */
+    @Transactional(readOnly = true)
+    public List<TagResponse> getInterests(Long userId) {
+        return profileMapper.selectInterestTags(userId).stream()
+                .map(TagResponse::from)
+                .toList();
     }
 
     /** 관심사(user_interests)를 요청 값으로 교체한다. 중복 tag_id는 제거. */

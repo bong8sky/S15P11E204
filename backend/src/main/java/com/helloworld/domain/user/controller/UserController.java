@@ -1,7 +1,9 @@
 package com.helloworld.domain.user.controller;
 
+import com.helloworld.domain.tag.dto.response.TagResponse;
 import com.helloworld.domain.user.dto.request.UserCreateRequest;
 import com.helloworld.domain.user.dto.response.UserResponse;
+import com.helloworld.domain.user.service.ProfileService;
 import com.helloworld.domain.user.service.UserService;
 import com.helloworld.global.common.ApiResponse;
 import jakarta.validation.Valid;
@@ -10,6 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -25,6 +28,7 @@ import java.util.Map;
 public class UserController {
 
     private final UserService userService;
+    private final ProfileService profileService;
 
     /** 회원 가입 */
     @PostMapping
@@ -41,6 +45,14 @@ public class UserController {
     public ResponseEntity<ApiResponse<UserResponse>> getUser(
             @PathVariable("user_id") Long userId) {
         UserResponse data = userService.getUser(userId);
+        return ResponseEntity.ok(ApiResponse.success(data));
+    }
+
+    /** 사용자의 관심 태그 조회 (편집 화면 복원용). 인증 필요, 본인 여부는 보지 않음. 없으면 빈 배열. */
+    @GetMapping("/{user_id}/interests")
+    public ResponseEntity<ApiResponse<List<TagResponse>>> getUserInterests(
+            @PathVariable("user_id") Long userId) {
+        List<TagResponse> data = profileService.getInterests(userId);
         return ResponseEntity.ok(ApiResponse.success(data));
     }
 
