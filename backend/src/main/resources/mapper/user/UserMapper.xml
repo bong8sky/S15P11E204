@@ -44,6 +44,13 @@
         )
     </select>
 
+    <!-- 비밀번호 재설정: 해시된 새 비밀번호로 갱신 -->
+    <update id="updatePassword">
+        UPDATE users
+        SET password = #{password}, updated_at = NOW()
+        WHERE user_id = #{userId}
+    </update>
+
     <!-- useGeneratedKeys로 생성된 PK를 user.userId에 채워준다 -->
     <insert id="insertUser" useGeneratedKeys="true" keyProperty="userId">
         INSERT INTO users (
