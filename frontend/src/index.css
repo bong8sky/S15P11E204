@@ -25,6 +25,10 @@
   /* 표면 */
   --color-surface: #ffffff;
   --color-surface-muted: #f6f6f8;
+  /* 시안 neutral-200 — 페이지 배경(surface-muted)보다 한 단계 진한 채움색.
+     아바타 이니셜 폴백처럼 "배경 위에 얹힌 면"에 쓴다. surface-muted로 칠하면
+     페이지 배경과 같은 색이라 아바타가 통째로 사라져 보인다. */
+  --color-surface-sunken: #eeeff2;
 
   /* 선 */
   --color-line: #d9dade;
@@ -82,8 +86,42 @@
 }
 .hw-cell { animation: hw-cell 0.46s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
 
+/*
+ * 작성 모달 탭 전환(프로젝트 ↔ 카드뉴스) — 새 패널이 옆에서 밀려들어오며 나타난다.
+ * 모달 셸이 고정 높이라 헤더·푸터는 이 애니메이션 동안 제자리에 그대로 있는다
+ * (높이가 auto면 패널 내용에 따라 모달이 커졌다 작아지며 헤더가 위아래로 튄다).
+ */
+@keyframes hw-swap-right {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes hw-swap-left {
+  from { opacity: 0; transform: translateX(-16px); }
+  to { opacity: 1; transform: none; }
+}
+.hw-swap-right { animation: hw-swap-right 0.24s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+.hw-swap-left { animation: hw-swap-left 0.24s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+
+/* 알림 행 등장 — 시안 hw-nrow (위에서 내려오는 스태거, delay는 컴포넌트가 계산) */
+@keyframes hw-nrow {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+.hw-nrow { animation: hw-nrow 0.5s cubic-bezier(0.2, 0.85, 0.28, 1) both; }
+
+/*
+ * 대화 목록 행 등장 — 알림 목록(hw-nrow)의 가로 버전. 왼쪽에서 밀려들어온다.
+ * 시안에는 없는 연출이라 수치는 hw-nrow(0.5s/12px)를 가로로 옮겨 맞췄다.
+ * transform만 쓴다 — 목록 높이가 변하지 않아야 스크롤 위치 계산에 끼어들지 않는다.
+ */
+@keyframes hw-lrow {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: none; }
+}
+.hw-lrow { animation: hw-lrow 0.42s cubic-bezier(0.2, 0.85, 0.28, 1) both; }
+
 @media (prefers-reduced-motion: reduce) {
-  .hw-mfade, .hw-mrise, .hw-cell { animation: none; }
+  .hw-mfade, .hw-mrise, .hw-cell, .hw-swap-right, .hw-swap-left, .hw-nrow, .hw-lrow { animation: none; }
 }
 
 /* 다크 모드는 시안 확정 후 추가한다. @theme 값을 미디어쿼리로 재정의하는 방식. */

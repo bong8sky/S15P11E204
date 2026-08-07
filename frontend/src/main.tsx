@@ -16,6 +16,10 @@ import {
 } from '@/socket/stompClient'
 import { getChatUnreadCount } from '@/features/chat/api'
 import { handleChatRoomUpdateEvent, resyncDmBadge } from '@/features/chat/hooks'
+import {
+  handleNotificationPushEvent,
+  resyncNotificationBadge,
+} from '@/features/notification/hooks'
 import { getUserProfile } from '@/features/profile/api'
 import ToastContainer from '@/components/ToastContainer'
 import './index.css'
@@ -45,6 +49,7 @@ useAuthStore.subscribe((state, prevState) => {
       .catch(() => {
         // 실패해도 뱃지가 0으로 남을 뿐 — 다음 로그인·새로고침 때 다시 시도된다.
       })
+    resyncNotificationBadge()
     const myUserId = state.userId
     if (myUserId !== null) {
       // prefetch라 실패해도 조용히 넘어간다 — 캐시가 비면 기존 폴백 문구로 돌아갈 뿐이다.
@@ -56,6 +61,7 @@ useAuthStore.subscribe((state, prevState) => {
   } else if (!state.accessToken && prevState.accessToken) {
     disconnectStomp()
     useBadgeStore.getState().setDmUnreadCount(0)
+    useBadgeStore.getState().setNotificationUnreadCount(0)
   }
 })
 
@@ -72,12 +78,15 @@ const queryClient = new QueryClient({
 
 /**
  * 개인 큐(/user/queue/updates) 콜백 등록 — 앱 전역 1회, 컴포넌트 트리 밖(CLAUDE.md
- * "개인 큐 핸들링은 socket/에 두고 각 feature가 콜백을 등록한다" 규칙). 지금은 채팅만
- * 이 큐를 쓴다(feature/be-chat-personal-queue, develop 머지 완료) — 알림이 붙으면
- * 같은 큐에 다른 payload가 섞여 오므로, 그때도 여기 등록만 하나 더 늘리면 된다.
+ * "개인 큐 핸들링은 socket/에 두고 각 feature가 콜백을 등록한다" 규칙).
+ *
+ * 채팅(type=CHAT_MESSAGE)과 알림(type=NOTIFICATION)이 이 큐를 같이 쓴다. 각 핸들러가
+ * 자기 type이 아니면 그냥 돌아가므로, 여기서 미리 분기하지 않고 둘 다 넘긴다 —
+ * type 판정이 각 feature 안에 한 곳씩만 있게 된다.
  */
 onPersonalMessage((payload) => {
   handleChatRoomUpdateEvent(queryClient, payload, useAuthStore.getState().userId)
+  handleNotificationPushEvent(queryClient, payload)
 })
 
 /**
@@ -87,7 +96,10 @@ onPersonalMessage((payload) => {
  * 유실분을 흡수한다. 위 로그인 경계의 seed와 겹칠 수 있지만 같은 값을 맞추는 것뿐이라 무해하다.
  */
 onStompStatusChange((status) => {
-  if (status === 'connected') resyncDmBadge(queryClient)
+  if (status !== 'connected') return
+  resyncDmBadge(queryClient)
+  // 알림 뱃지도 같은 이유로 다시 맞춘다(끊겨 있던 동안 온 알림은 재전송되지 않는다).
+  resyncNotificationBadge()
 })
 
 /**

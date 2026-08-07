@@ -49,6 +49,16 @@ export default function AppLayout() {
   const { mutate: logout, isPending: isLoggingOut } = useLogout()
   const socketStatus = useStompConnectionStatus()
   const dmUnreadCount = useBadgeStore((state) => state.dmUnreadCount)
+  const notificationUnreadCount = useBadgeStore(
+    (state) => state.notificationUnreadCount,
+  )
+  /** 타일별 뱃지 숫자 — 뱃지가 붙는 곳이 늘어도 렌더 쪽 분기는 이 함수 하나로 끝난다. */
+  const badgeCountOf = (to: string) =>
+    to === '/chat'
+      ? dmUnreadCount
+      : to === '/notifications'
+        ? notificationUnreadCount
+        : 0
 
   return (
     <div className="min-h-svh">
@@ -86,12 +96,12 @@ export default function AppLayout() {
                 <>
                   <span className="relative inline-flex flex-none">
                     <Icon />
-                    {to === '/chat' && dmUnreadCount > 0 && (
+                    {badgeCountOf(to) > 0 && (
                       <span
                         aria-hidden
                         className="bg-brand-hover absolute -top-[5px] -right-[7px] flex h-[17px] min-w-[17px] items-center justify-center rounded-full px-1 font-mono text-[9.5px] leading-none text-white tabular-nums"
                       >
-                        {formatUnreadCount(dmUnreadCount)}
+                        {formatUnreadCount(badgeCountOf(to))}
                       </span>
                     )}
                   </span>
@@ -176,12 +186,12 @@ export default function AppLayout() {
               <>
                 <span className="relative inline-flex">
                   <Icon />
-                  {to === '/chat' && dmUnreadCount > 0 && (
+                  {badgeCountOf(to) > 0 && (
                     <span
                       aria-hidden
                       className="bg-brand-hover absolute -top-[3px] -right-[7px] flex h-[15px] min-w-[15px] items-center justify-center rounded-full px-1 font-mono text-[9px] leading-none text-white tabular-nums"
                     >
-                      {formatUnreadCount(dmUnreadCount)}
+                      {formatUnreadCount(badgeCountOf(to))}
                     </span>
                   )}
                 </span>

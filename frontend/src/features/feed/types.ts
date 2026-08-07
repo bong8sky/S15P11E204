@@ -98,9 +98,22 @@ export interface FeedItem {
   created_at: string
 }
 
-/** 커서 페이지네이션 — 마지막 페이지면 next_cursor 키가 생략된다(non_null). */
+/**
+ * 커서 페이지네이션 — 마지막 페이지면 next_cursor 키가 생략된다(non_null).
+ *
+ * ⚠️ 메인 피드의 커서만 **불투명 base64 토큰(문자열)**이다. 팔로우한 유저의 최근 30분 글을
+ * 상단에 고정하면서 정렬 키가 (is_pinned, created_at, post_id) 3개가 됐고, 숫자 하나로는
+ * 다음 위치를 집을 수 없어 서버가 셋을 묶어 인코딩해 내려준다
+ * (백엔드 feature/be-feed-pinned-follow의 FeedCursor).
+ *
+ * **해석하지 말고 다음 요청 cursor로 그대로 돌려보낼 것.** 값을 쪼개거나 숫자로 비교하는
+ * 순간 깨진다(서버는 못 읽는 커서에 400 COMMON_INVALID_PARAM을 준다).
+ *
+ * 좋아요 목록·좋아요 누른 사람 목록 등 다른 커서는 여전히 숫자다(아래 LikedPostsResponse
+ * 등) — 이 타입만 문자열이고, 공용으로 묶지 않는다.
+ */
 export interface FeedPageInfo {
-  next_cursor?: number | null
+  next_cursor?: string | null
   has_next: boolean
 }
 

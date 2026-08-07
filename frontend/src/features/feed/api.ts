@@ -36,7 +36,8 @@ export async function createPost(request: PostCreateRequest) {
  * (experiment/fe-post-read 연동 실험에서 확인된 계약 공백).
  */
 export async function getPosts(params: {
-  cursor?: number
+  /** 불투명 토큰(문자열) — 직전 응답의 page_info.next_cursor를 그대로 넣는다 (types.ts 주석 참고). */
+  cursor?: string
   size: number
   post_type?: PostType
 }) {

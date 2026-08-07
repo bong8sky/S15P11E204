@@ -61,7 +61,9 @@ export default function PostCard({ post }: { post: FeedItem }) {
 
       {cover &&
         (post.post_type === 'PROJECT' ? (
-          // 프로젝트 플레이트 — 시안 .plate: 6px 표면색 테두리 + 1px 헤어라인, hover 리프트
+          // 프로젝트 플레이트 — 시안 .plate: 6px 표면색 테두리 + 1px 헤어라인, hover 리프트.
+          // 비율은 카드뉴스와 같은 1:1이다(시안 PostThumb도 aspect-ratio 1/1) — 유형이 다르다고
+          // 대표컷 크기가 달라지면 피드를 훑을 때 리듬이 끊긴다.
           <Link
             to={`/posts/${post.post_id}`}
             aria-label={`${title ?? '프로젝트'} 상세 열기`}
@@ -71,15 +73,17 @@ export default function PostCard({ post }: { post: FeedItem }) {
               src={cover}
               alt=""
               loading="lazy"
-              className="bg-surface-muted aspect-video w-full object-cover"
+              className="bg-surface-muted aspect-square w-full object-cover"
             />
           </Link>
         ) : (
-          // 카드뉴스 — 정사각 대표컷 + CARD NEWS 모노 라벨 (시안 CardDeck 축약형, .plate 테두리 동일)
+          // 카드뉴스 — 정사각 대표컷 (시안 CardDeck 축약형, .plate 테두리·hover 리프트 동일).
+          // 좌측 상단 CARD NEWS 배지는 두지 않는다 — 검은 반투명 배지가 첫 장 위를 덮어
+          // 정작 봐야 할 카드 내용을 가린다(시안은 라벨이 카드 그림 안에 들어 있다).
           <Link
             to={`/posts/${post.post_id}`}
             aria-label={`${title ?? '카드뉴스'} 열기`}
-            className="border-surface outline-line relative mt-[22px] block overflow-hidden rounded-[10px] border-[6px] outline-1 transition-[transform,box-shadow] duration-[180ms] ease-out hover:-translate-y-0.5 hover:shadow-md"
+            className="border-surface outline-line mt-[22px] block overflow-hidden rounded-[10px] border-[6px] outline-1 transition-[transform,box-shadow] duration-[180ms] ease-out hover:-translate-y-0.5 hover:shadow-md"
           >
             <img
               src={cover}
@@ -87,9 +91,6 @@ export default function PostCard({ post }: { post: FeedItem }) {
               loading="lazy"
               className="bg-surface-muted aspect-square w-full object-cover"
             />
-            <span className="absolute top-3 left-3 rounded-sm bg-black/45 px-1.5 py-0.5 font-mono text-[11px] tracking-[0.14em] text-white">
-              CARD NEWS
-            </span>
           </Link>
         ))}
 
