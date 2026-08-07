@@ -115,7 +115,7 @@ export default function NotificationList({
                       <span className="font-semibold">{text.target}</span>
                       <span className="text-ink/[.84]">{text.post}</span>
                     </span>
-                    <span className="text-ink/[.56] font-mono text-[11px] tracking-[0.02em] tabular-nums">
+                    <span className="text-ink/[.56] text-[11px] tracking-[0.02em] tabular-nums">
                       {formatRelativeTime(item.created_at)}
                     </span>
                   </span>

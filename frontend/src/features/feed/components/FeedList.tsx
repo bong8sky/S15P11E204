@@ -172,7 +172,7 @@ export default function FeedList() {
           {/* 시안: 다음 페이지는 텍스트가 아니라 스켈레톤 카드를 append */}
           {isFetchingNextPage && <PostCardSkeleton />}
           {!hasNextPage && (
-            <p className="text-ink/[.55] pt-10 text-center font-mono text-[12.5px] tracking-[0.05em]">
+            <p className="text-ink/[.55] pt-10 text-center text-[12.5px] tracking-[0.05em]">
               — 새로운 소식을 모두 확인했어요 —
             </p>
           )}

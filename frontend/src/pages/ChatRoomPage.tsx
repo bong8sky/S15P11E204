@@ -266,7 +266,7 @@ export default function ChatRoomPage() {
               {room ? roomDisplayName(room) : `채팅방 #${roomId}`}
             </p>
             {room?.room_type === 'GROUP' && (
-              <p className="text-ink/[.58] font-mono text-[11px] tracking-[0.02em]">
+              <p className="text-ink/[.58] text-[11px] tracking-[0.02em]">
                 참여자 {room.counterparts.length + 1}명
               </p>
             )}
@@ -384,7 +384,7 @@ export default function ChatRoomPage() {
                           </div>
                         )}
                         {/* 시안 — 시각은 말풍선 밖 아래 (mono 10.5) */}
-                        <p className="text-ink/[.56] mt-[5px] font-mono text-[10.5px] tabular-nums">
+                        <p className="text-ink/[.56] mt-[5px] text-[10.5px] tabular-nums">
                           {formatTimeLabel(message.sent_at)}
                         </p>
                       </div>

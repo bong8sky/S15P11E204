@@ -20,6 +20,20 @@ const base = (size: number | undefined, rest: SVGProps<SVGSVGElement>, strokeWid
   ...rest,
 })
 
+/** 레일·탭바 아이콘 — 현재 위치면 채워진다. */
+type NavIconProps = IconProps & { active?: boolean }
+
+/**
+ * 활성 항목 아이콘의 채움. 값은 시안 icons.tsx의 `User`가 쓰던 그대로다 —
+ * 면은 accent(--color-brand), 선은 accent-700(--color-brand-strong).
+ *
+ * 시안은 이 처리를 프로필 타일 하나에만 걸지만 우리는 **레일·탭바 전 항목**에 건다
+ * (2026-08-08 결정). 예전엔 반대로 프로필의 채움을 빼서 통일했는데(2026-08-05),
+ * 선 색만 바뀌는 표시는 아이콘이 작아질수록(탭바 22px) 켜졌는지 알아보기 어려웠다.
+ */
+const activeFill = (active: boolean | undefined) =>
+  active ? { fill: 'var(--color-brand)', stroke: 'var(--color-brand-strong)' } : undefined
+
 /** 브랜드 마크 — 패키지 큐브 + 브랜드 컬러 도트. */
 export function BrandMark({ size, ...rest }: IconProps) {
   return (
@@ -32,55 +46,51 @@ export function BrandMark({ size, ...rest }: IconProps) {
   )
 }
 
-export function Home(p: IconProps) {
+export function Home({ active, size, ...rest }: NavIconProps) {
   return (
-    <svg {...base(p.size, p)}>
+    <svg {...base(size, rest)} {...activeFill(active)}>
       <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
       <polyline points="9 22 9 12 15 12 15 22" />
     </svg>
   )
 }
 
-export function Bell(p: IconProps) {
+export function Bell({ active, size, ...rest }: NavIconProps) {
   return (
-    <svg {...base(p.size, p)}>
+    <svg {...base(size, rest)} {...activeFill(active)}>
       <path d="M10.268 21a2 2 0 0 0 3.464 0" />
       <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" />
     </svg>
   )
 }
 
-export function Send(p: IconProps) {
+export function Send({ active, size, ...rest }: NavIconProps) {
   return (
-    <svg {...base(p.size, p)}>
+    <svg {...base(size, rest)} {...activeFill(active)}>
       <path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" />
       <path d="m21.854 2.147-10.94 10.939" />
     </svg>
   )
 }
 
-export function Heart(p: IconProps) {
+export function Heart({ active, size, ...rest }: NavIconProps) {
   return (
-    <svg {...base(p.size, p, 1.8)}>
+    <svg {...base(size, rest, 1.8)} {...activeFill(active)}>
       <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
     </svg>
   )
 }
 
-/**
- * 시안은 활성 시 이 아이콘만 주황으로 채웠지만(fill), 다른 타일은 전부 스트로크 색만
- * 바뀌어서 통일성을 위해 채움을 뺐다 (2026-08-05 결정) — 활성 색은 부모 타일의
- * text-brand-strong을 다른 아이콘과 똑같이 물려받는다.
- */
-export function User(p: IconProps) {
+export function User({ active, size, ...rest }: NavIconProps) {
   return (
-    <svg {...base(p.size, p)}>
+    <svg {...base(size, rest)} {...activeFill(active)}>
       <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
       <circle cx="12" cy="7" r="4" />
     </svg>
   )
 }
 
+/** 게시글 작성 — 라우트가 아니라 모달이라 활성 표시를 하지 않는다(채움 없음). */
 export function SquarePlus(p: IconProps) {
   return (
     <svg {...base(p.size, p)}>

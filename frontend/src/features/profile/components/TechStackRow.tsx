@@ -58,7 +58,7 @@ export default function TechStackRow({
   // 잡는다 — 데이터가 빠르면 시안과 같은 시각에, 늦으면 도착 직후에 같은 리듬으로 흐른다.
   const delayOf = (i: number) => 170 + i * 95
   const chipBase =
-    'font-mono inline-flex items-center rounded-full px-3 py-[5px] text-[11px] tracking-[0.04em]'
+    'inline-flex items-center rounded-full px-3 py-[5px] text-[11px] tracking-[0.04em]'
 
   return (
     <ul className="flex list-none flex-wrap items-center gap-1.5 p-0">

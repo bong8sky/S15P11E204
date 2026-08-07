@@ -50,8 +50,28 @@ const tileIn = (i: number) =>
 /** 인트로가 끝난 뒤의 `+N` 숫자 색 (명세 5.3). 램프의 도착점이기도 하다. */
 const REST_NUM_COLOR = 'color-mix(in srgb, var(--color-ink) 55%, var(--color-surface-muted))'
 
-/** 타일 배경/그림자 + 아이콘 fill·stroke. 호버 시 3px 떠오르고 아이콘 속이 채워진다. */
-function tileStyle(tier: AchievementTier, dark: boolean, on: boolean): { st: CSSProperties; ic: CSSProperties } {
+/**
+ * 호버 시 속을 채워도 되는 아이콘. **닫힌 실루엣 한 덩어리로 된 것만** 넣는다.
+ *
+ * 채움은 svg 전체에 fill을 거는 방식이라(아래 tileStyle의 ic.fill) 패스 모양을 탄다.
+ * 예컨대 trophy는 패스 6개 중 컵만 닫혀 있고 손잡이·받침·다리는 열린 선이라, 채우면
+ * 컵만 칠해지고 나머지는 윤곽선으로 남아 "덜 채워진" 것처럼 보인다. target은 반대로
+ * 동심원 셋이 전부 칠해져 링이 뭉개진다.
+ *
+ * 그래서 목록에 없는 아이콘(trophy·book·check·eye·target·send·cube·code)은 채우지 않고
+ * 선 색을 진하게 + 살짝 굵게 해서 호버를 표현한다. 연출은 갈리지만 깨져 보이진 않는다.
+ * 전부 채우려면 아이콘마다 solid 버전 패스를 따로 그려야 한다(Lucide엔 solid 세트가 없다).
+ */
+const FILLABLE_ICONS = new Set(['flame', 'bolt', 'star', 'heart', 'msg', 'moon', 'shield'])
+
+/** 타일 배경/그림자 + 아이콘 fill·stroke. 호버 시 3px 떠오르고 아이콘이 강조된다. */
+function tileStyle(
+  tier: AchievementTier,
+  dark: boolean,
+  on: boolean,
+  icon: string,
+): { st: CSSProperties; ic: CSSProperties } {
+  const fillable = FILLABLE_ICONS.has(icon)
   const c = PAL[tier][dark ? 1 : 0]
   return {
     st: {
@@ -65,8 +85,12 @@ function tileStyle(tier: AchievementTier, dark: boolean, on: boolean): { st: CSS
         : '0 3px 0 ' + c.sh + ', 0 6px 12px rgba(20,15,5,' + (dark ? '.42' : '.16') + '), inset 0 1px 0 rgba(255,255,255,' + (dark ? '.12' : '.65') + ')',
     },
     ic: {
-      fill: on ? c.fill : 'rgba(0,0,0,0)', stroke: on ? c.strOn : c.strOff,
-      transition: 'fill .34s cubic-bezier(.3,.8,.35,1), stroke .24s ease, transform .24s ease',
+      fill: on && fillable ? c.fill : 'rgba(0,0,0,0)',
+      stroke: on ? c.strOn : c.strOff,
+      // 못 채우는 아이콘은 선을 굵혀서 같은 "진해지는" 인상을 만든다.
+      strokeWidth: on && !fillable ? 2.3 : 1.9,
+      transition:
+        'fill .34s cubic-bezier(.3,.8,.35,1), stroke .24s ease, stroke-width .24s ease, transform .24s ease',
       transform: on ? 'scale(1.08)' : 'scale(1)',
     },
   }
@@ -94,7 +118,7 @@ function Tooltip({ a, dark, reduce }: { a: Achievement; dark: boolean; reduce: b
       <div role="tooltip" style={{ ...base, ...(reduce ? {} : { animation: 'hw-tip-in .18s cubic-bezier(.2,.85,.3,1) both' }) }}>
         <div style={{ fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 13, lineHeight: 1.4, letterSpacing: '-0.01em' }}>{a.name}</div>
         <div style={{ fontFamily: 'var(--font-sans)', fontSize: 11.5, lineHeight: 1.6, marginTop: 4, color: 'rgba(255,255,255,.92)', wordBreak: 'keep-all' }}>{a.detail}</div>
-        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 9.5, lineHeight: 1.5, letterSpacing: '0.06em', marginTop: 8, paddingTop: 7, borderTop: '1px solid rgba(255,255,255,.35)', color: 'rgba(255,255,255,.78)' }}>{a.progress}</div>
+        <div style={{ fontSize: 9.5, lineHeight: 1.5, letterSpacing: '0.06em', marginTop: 8, paddingTop: 7, borderTop: '1px solid rgba(255,255,255,.35)', color: 'rgba(255,255,255,.78)' }}>{a.progress}</div>
       </div>
     )
   }
@@ -138,7 +162,7 @@ function Tooltip({ a, dark, reduce }: { a: Achievement; dark: boolean; reduce: b
       }}>{gold ? '★ Gold' : '◆ Silver'}</div>
       <div style={titleSt}>{a.name}</div>
       <div style={{ position: 'relative', transform: 'translateZ(0)', backfaceVisibility: 'hidden', fontFamily: 'var(--font-sans)', fontSize: gold ? 12.5 : 12, lineHeight: gold ? 1.7 : 1.65, marginTop: gold ? 6 : 5, color: gold ? 'rgba(255,238,208,.9)' : 'rgba(236,242,248,.88)', wordBreak: 'keep-all' }}>{a.detail}</div>
-      <div style={{ position: 'relative', transform: 'translateZ(0)', backfaceVisibility: 'hidden', fontFamily: 'var(--font-mono)', fontSize: gold ? 10 : 9.5, lineHeight: 1.5, letterSpacing: '0.1em', marginTop: gold ? 9 : 8, paddingTop: gold ? 8 : 7, borderTop: '1px solid ' + (gold ? 'rgba(232,186,100,.34)' : 'rgba(197,208,220,.3)'), color: gold ? '#f0c473' : '#c9d4e0' }}>{a.progress}</div>
+      <div style={{ position: 'relative', transform: 'translateZ(0)', backfaceVisibility: 'hidden', fontSize: gold ? 10 : 9.5, lineHeight: 1.5, letterSpacing: '0.1em', marginTop: gold ? 9 : 8, paddingTop: gold ? 8 : 7, borderTop: '1px solid ' + (gold ? 'rgba(232,186,100,.34)' : 'rgba(197,208,220,.3)'), color: gold ? '#f0c473' : '#c9d4e0' }}>{a.progress}</div>
       {/* 말풍선 꼬리 — 타일을 가리키는 45° 회전 사각형 */}
       <div style={{ position: 'absolute', left: '50%', bottom: -6, width: gold ? 11 : 10, height: gold ? 11 : 10, marginLeft: gold ? -5.5 : -5, transform: 'rotate(45deg)', background: gold ? 'linear-gradient(135deg, #241708 0%, #180f06 100%)' : 'linear-gradient(135deg, #1b1f23 0%, #14171a 100%)', borderRight: '1px solid ' + (gold ? '#e2b155' : '#c3ccd6'), borderBottom: '1px solid ' + (gold ? '#e2b155' : '#c3ccd6') }} />
     </div>
@@ -287,7 +311,7 @@ export default function AchievementBadges({
     <div className="mt-[22px] flex max-w-[520px] flex-wrap items-center gap-2.5">
       {visible.map((a, i) => {
         const on = hover === i
-        const t = tileStyle(a.tier, dark, on)
+        const t = tileStyle(a.tier, dark, on, a.icon)
         return (
           <div
             // 한 축이 여러 티어를 보유할 수 있어 axis만으로는 키가 겹친다.
@@ -387,7 +411,7 @@ export default function AchievementBadges({
                   </div>
                 ))}
                 {hidden.length > hiddenRows.length && (
-                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10.5, lineHeight: 1.5, letterSpacing: '0.06em', marginTop: 5, paddingTop: 7, borderTop: '1px solid rgba(255,255,255,.22)', color: 'rgba(255,255,255,.68)' }}>
+                  <div style={{ fontSize: 10.5, lineHeight: 1.5, letterSpacing: '0.06em', marginTop: 5, paddingTop: 7, borderTop: '1px solid rgba(255,255,255,.22)', color: 'rgba(255,255,255,.68)' }}>
                     +{hidden.length - hiddenRows.length}
                   </div>
                 )}

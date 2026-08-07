@@ -92,10 +92,11 @@ export default function AppLayout() {
                 ].join(' ')
               }
             >
-              {() => (
+              {({ isActive }) => (
                 <>
                   <span className="relative inline-flex flex-none">
-                    <Icon />
+                    {/* 현재 위치면 아이콘이 주황으로 채워진다 (icons.tsx activeFill). */}
+                    <Icon active={isActive} />
                     {badgeCountOf(to) > 0 && (
                       <span
                         aria-hidden
@@ -110,7 +111,8 @@ export default function AppLayout() {
               )}
             </NavLink>
           ))}
-          {/* 게시물 작성은 URL 없이 모달로 연다 (작성 중 내용이 뒤로가기로 날아가지 않게) */}
+          {/* 게시물 작성은 URL 없이 모달로 연다 (작성 중 내용이 뒤로가기로 날아가지 않게).
+              다른 타일과 달리 활성 채움을 하지 않는다 — 머무는 자리가 아니라 여는 동작이다. */}
           <button
             type="button"
             onClick={() => setComposerOpen(true)}
@@ -182,10 +184,10 @@ export default function AppLayout() {
               ].join(' ')
             }
           >
-            {() => (
+            {({ isActive }) => (
               <>
                 <span className="relative inline-flex">
-                  <Icon />
+                  <Icon active={isActive} />
                   {badgeCountOf(to) > 0 && (
                     <span
                       aria-hidden

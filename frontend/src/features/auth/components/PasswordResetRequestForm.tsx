@@ -146,7 +146,7 @@ export default function PasswordResetRequestForm() {
         <p className="text-ink-muted mt-5 text-center text-[13.5px]">
           메일을 못 받으셨나요?{' '}
           {resendLeft > 0 ? (
-            <span className="text-ink-subtle font-mono tabular-nums">
+            <span className="text-ink-subtle tabular-nums">
               {resendLeft}초 후 다시 보내기
             </span>
           ) : (
