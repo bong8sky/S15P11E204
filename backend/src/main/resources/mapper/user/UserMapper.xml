@@ -8,7 +8,7 @@
     <!-- SELECT * 대신 필요한 컬럼 명시. DB snake_case ↔ Java camelCase 자동 매핑 -->
     <select id="selectById" resultType="com.helloworld.domain.user.entity.User">
         SELECT user_id, auth_provider, social_id, login_id, email,
-               nickname, profile_image_url, github_username,
+               nickname, profile_image_url, introduce, github_username,
                role, created_at, updated_at
         FROM users
         WHERE user_id = #{userId}
