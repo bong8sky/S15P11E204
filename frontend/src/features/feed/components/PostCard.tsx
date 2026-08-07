@@ -7,6 +7,39 @@ import LikeListModal from './LikeListModal'
 import type { FeedItem } from '../types'
 
 /**
+ * 대표컷 액자 — 시안 .plate: 1px 헤어라인 + 6px 표면색 매트, hover 리프트.
+ *
+ * 예전엔 `border-[6px] border-surface` + `outline-1 outline-line`이었는데, 테마를 전환하면
+ * **액자가 검정↔흰색으로 번쩍였다.** --color-surface가 보간되는 동안 border-color 선언이
+ * 무효가 되면서 초기값인 currentColor(= 글자색: 라이트 검정 / 다크 흰색)로 떨어지기
+ * 때문이다 — 사이드바 활성 아이콘이 검정으로 번쩍이던 것과 같은 원인이고, 초기값이
+ * 무엇이냐만 달랐다(index.css의 전환 목록 주석 참고).
+ *
+ * 그래서 같은 그림을 **배경색으로** 그린다. background-color의 초기값은 transparent라
+ * 같은 일이 벌어져도 부모 배경이 비칠 뿐 번쩍일 색이 없다.
+ * 바깥 1px = 헤어라인, 안쪽 6px = 표면색 매트. 반지름은 11 → 10 → 4로 줄여 예전
+ * border+outline 조합의 곡률(바깥 10px, 안쪽 10-6=4px)을 그대로 유지한다.
+ */
+function CoverPlate({ to, label, cover }: { to: string; label: string; cover: string }) {
+  return (
+    <Link
+      to={to}
+      aria-label={label}
+      className="bg-line mt-[22px] block rounded-[11px] p-px transition-[transform,box-shadow] duration-[180ms] ease-out hover:-translate-y-0.5 hover:shadow-md"
+    >
+      <div className="bg-surface rounded-[10px] p-[6px]">
+        <img
+          src={cover}
+          alt=""
+          loading="lazy"
+          className="bg-surface-muted aspect-square w-full rounded-[4px] object-cover"
+        />
+      </div>
+    </Link>
+  )
+}
+
+/**
  * 피드 카드 — 시안(front.zip handoff FeedCard) 이식: 박스가 아니라 헤어라인으로 구분되는
  * 아티클. 작성자 행(48px 아바타) → 제목(27px) → 요약 → 비주얼 → 우하단 액션.
  * 수치(34/14px 패딩, 22px 비주얼 간격, 52/66% 텍스트 투명도)는 시안 값 그대로다.
@@ -59,40 +92,21 @@ export default function PostCard({ post }: { post: FeedItem }) {
         {excerpt || (title ? '' : '본문 미리보기가 없는 글입니다.')}
       </p>
 
-      {cover &&
-        (post.post_type === 'PROJECT' ? (
-          // 프로젝트 플레이트 — 시안 .plate: 6px 표면색 테두리 + 1px 헤어라인, hover 리프트.
-          // 비율은 카드뉴스와 같은 1:1이다(시안 PostThumb도 aspect-ratio 1/1) — 유형이 다르다고
-          // 대표컷 크기가 달라지면 피드를 훑을 때 리듬이 끊긴다.
-          <Link
-            to={`/posts/${post.post_id}`}
-            aria-label={`${title ?? '프로젝트'} 상세 열기`}
-            className="border-surface outline-line mt-[22px] block overflow-hidden rounded-[10px] border-[6px] outline-1 transition-[transform,box-shadow] duration-[180ms] ease-out hover:-translate-y-0.5 hover:shadow-md"
-          >
-            <img
-              src={cover}
-              alt=""
-              loading="lazy"
-              className="bg-surface-muted aspect-square w-full object-cover"
-            />
-          </Link>
-        ) : (
-          // 카드뉴스 — 정사각 대표컷 (시안 CardDeck 축약형, .plate 테두리·hover 리프트 동일).
-          // 좌측 상단 CARD NEWS 배지는 두지 않는다 — 검은 반투명 배지가 첫 장 위를 덮어
-          // 정작 봐야 할 카드 내용을 가린다(시안은 라벨이 카드 그림 안에 들어 있다).
-          <Link
-            to={`/posts/${post.post_id}`}
-            aria-label={`${title ?? '카드뉴스'} 열기`}
-            className="border-surface outline-line mt-[22px] block overflow-hidden rounded-[10px] border-[6px] outline-1 transition-[transform,box-shadow] duration-[180ms] ease-out hover:-translate-y-0.5 hover:shadow-md"
-          >
-            <img
-              src={cover}
-              alt=""
-              loading="lazy"
-              className="bg-surface-muted aspect-square w-full object-cover"
-            />
-          </Link>
-        ))}
+      {/* 프로젝트든 카드뉴스든 같은 1:1 액자다(시안 PostThumb) — 유형이 다르다고 대표컷
+          크기가 달라지면 피드를 훑을 때 리듬이 끊긴다. 카드뉴스 좌측 상단에 CARD NEWS
+          배지는 두지 않는다 — 검은 반투명 배지가 첫 장 위를 덮어 정작 봐야 할 카드 내용을
+          가린다(시안은 라벨이 카드 그림 안에 들어 있다). */}
+      {cover && (
+        <CoverPlate
+          to={`/posts/${post.post_id}`}
+          label={
+            post.post_type === 'PROJECT'
+              ? `${title ?? '프로젝트'} 상세 열기`
+              : `${title ?? '카드뉴스'} 열기`
+          }
+          cover={cover}
+        />
+      )}
 
       {/* 액션 — 시안대로 우하단 정렬. 좋아요·댓글 버튼은 카드 링크 밖이라 클릭이 새지 않는다. */}
       <div className="mt-[14px] flex items-center justify-end">
