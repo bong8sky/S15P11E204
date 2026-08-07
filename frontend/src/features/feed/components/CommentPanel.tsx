@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { getErrorMessage } from '@/api/errors'
 import Modal from '@/components/Modal'
 import UserAvatar from '@/components/UserAvatar'
@@ -73,48 +73,50 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
   return (
     <aside className="border-line flex min-h-0 flex-1 flex-col border-t md:w-[380px] md:flex-none md:border-t-0 md:border-l">
       {/*
-        본문(Markdown 원문)은 이 패널에 두지 않는다. 이 패널에 오는 목적은 대개 댓글인데
+        본문(Markdown 원문)을 이 패널에 펼쳐 두지 않는다. 여기 오는 목적은 대개 댓글인데
         본문이 위에 길게 깔려 있으면 열 때마다 스크롤로 그만큼을 지나쳐야 한다.
-        대신 작성자가 올릴 때 적은 요약을 '내용 요약' 버튼으로 펼쳐 본다.
-        왼쪽 무대(시연·이미지)가 이미 무엇에 대한 글인지 말해준다.
+        '내용 보기'로 접어 두고, 볼 사람만 펼친다. 무엇에 대한 글인지는 왼쪽 무대가 말해준다.
 
-        영역을 나눈 이유(요약 / 댓글 / 입력): 한 스크롤이면 요약을 펼쳤을 때 댓글이 아래로
-        밀리고, 댓글을 읽다가 입력창을 보려면 끝까지 내려야 한다. 각자 자기 안에서
-        스크롤하면 셋 다 화면에 남는다.
+        영역을 나눈 이유(내용 / 댓글 / 입력): 한 스크롤이면 댓글을 읽다가 입력창을 보려면
+        끝까지 내려야 한다. 갈라 두면 셋 다 화면에 남는다.
+
+        이 블록 자체에는 높이 제한을 두지 않는다. 여기에 걸면 아래 기술 스택·저장소 링크까지
+        갇혀서 펼쳐도 밀려 내려오지 않고 작은 창 안에서 스크롤된다. 긴 내용은 상자 안쪽에서만
+        스크롤한다.
       */}
-      <div className="border-line max-h-[42vh] flex-none overflow-y-auto border-b px-4 py-3">
-          <AiSummarySection post={post} />
+      <div className="border-line flex-none border-b px-4 py-3">
+        <AiSummarySection post={post}>
+          {post.tech_stacks.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {post.tech_stacks.map((tag) => (
+                <span
+                  key={tag}
+                  className="bg-surface-muted text-ink-muted rounded-full px-2.5 py-0.5 text-xs"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
 
-        {post.tech_stacks.length > 0 && (
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {post.tech_stacks.map((tag) => (
-              <span
-                key={tag}
-                className="bg-surface-muted text-ink-muted rounded-full px-2.5 py-0.5 text-xs"
-              >
-                {tag}
+          {/* 저장소 링크 — 작성 폼에서 받은 주소를 상세에서 되돌려준다.
+              배포 사이트로 가는 길은 상단바 '새 창에서 열기'가 이미 있어 여기엔 두지 않는다. */}
+          {post.github_url && (
+            <a
+              href={post.github_url}
+              target="_blank"
+              rel="noreferrer"
+              className="text-ink-muted hover:text-ink group mt-3 flex min-w-0 items-center gap-1.5 text-xs"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden className="shrink-0">
+                <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
+              </svg>
+              <span className="truncate font-mono group-hover:underline">
+                {post.github_url.replace(/^https?:\/\/(www\.)?github\.com\//, '')}
               </span>
-            ))}
-          </div>
-        )}
-
-        {/* 저장소 링크 — 작성 폼에서 받은 주소를 상세에서 되돌려준다.
-            배포 사이트로 가는 길은 상단바 '새 창에서 열기'가 이미 있어 여기엔 두지 않는다. */}
-        {post.github_url && (
-          <a
-            href={post.github_url}
-            target="_blank"
-            rel="noreferrer"
-            className="text-ink-muted hover:text-ink group mt-3 flex min-w-0 items-center gap-1.5 text-xs"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden className="shrink-0">
-              <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
-            </svg>
-            <span className="truncate font-mono group-hover:underline">
-              {post.github_url.replace(/^https?:\/\/(www\.)?github\.com\//, '')}
-            </span>
-          </a>
-        )}
+            </a>
+          )}
+        </AiSummarySection>
       </div>
 
       {/*
@@ -325,18 +327,25 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
 }
 
 /**
- * AI 요약 — 프로토타입의 4상태 버튼.
- * summary(서버 posts.ai_summary) 있음 → '요약 펼치기/접기' 토글 (생성 API 호출 없음)
- * 없음 → 'AI 요약' 클릭 시 생성 → 성공하면 상세 캐시에 저장돼 곧바로 '있음' 상태가 된다.
- */
-/**
- * 내용 보기 — 작성자가 게시물을 올릴 때 적은 요약(posts.ai_summary)을 주황 상자에 펼쳐 보인다.
- * 요약이 아직 없으면 같은 버튼이 생성 API를 부른다(그래서 라벨은 두 경우 모두 '내용 보기'다 —
- * 사용자에게는 "내용을 본다"는 한 가지 행동이고, 그게 만들어져 있느냐는 우리 사정이다).
+ * 내용 보기 — 게시물 내용을 접어 두고 버튼으로 펼친다.
  *
- * 기본은 접힘이다. 펼쳐 둔 채로 시작하면 본문을 걷어낸 의미가 없어진다.
+ * <p>펼치면 <b>요약(posts.ai_summary)이 있으면 요약을, 없으면 본문을</b> 보여준다.
+ * 요약은 저장소를 고른 프로젝트에만 생기므로 카드뉴스·저장소 없는 글은 늘 없는데,
+ * 그때 아무것도 안 그리면 작성자가 쓴 글이 어디에도 보이지 않는다(본문을 걷어냈으므로).
+ *
+ * <p>버튼은 <b>항상</b> 그린다. 글마다 있다 없다 하면 "이 글은 왜 없지"를 매번 판단해야 한다.
+ *
+ * <p>요약이 없고 저장소 주소가 있으면 상자 안에 요약 생성 버튼을 함께 둔다 —
+ * 서버는 github_url이 없는 게시물에 400을 주므로, 만들 수 없는 글에는 띄우지 않는다.
  */
-function AiSummarySection({ post }: { post: PostDetailResponse }) {
+function AiSummarySection({
+  post,
+  children,
+}: {
+  post: PostDetailResponse
+  /** 기술 스택·저장소 링크. 상자 밖(흰 영역)에 두되 펼칠 때 함께 내려앉는다. */
+  children?: ReactNode
+}) {
   const [isOpen, setOpen] = useState(false)
   const {
     mutate: generate,
@@ -350,43 +359,60 @@ function AiSummarySection({ post }: { post: PostDetailResponse }) {
     <div>
       <button
         type="button"
-        onClick={() => (summary ? setOpen((open) => !open) : generate())}
-        disabled={isGenerating}
-        aria-expanded={summary ? isOpen : undefined}
-        className="border-brand text-brand hover:bg-brand-subtle inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[13px] font-semibold transition-colors disabled:opacity-60"
+        onClick={() => setOpen((open) => !open)}
+        aria-expanded={isOpen}
+        className="border-brand text-brand hover:bg-brand-subtle inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[13px] font-semibold transition-colors"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
         </svg>
-        {isGenerating ? '요약 생성 중...' : summary && isOpen ? '내용 접기' : '내용 보기'}
+        {isOpen ? '내용 접기' : '내용 보기'}
       </button>
 
-      {isGenerateError && (
-        <p className="text-danger mt-2 text-xs">
-          {getErrorMessage(generateError, '내용을 불러오지 못했습니다.')}{' '}
-          <button type="button" onClick={() => generate()} className="underline">
-            다시 시도
-          </button>
-        </p>
-      )}
+      {isOpen && (
+        <div className="hw-drop">
+          {/*
+            시안(PostQuickView)의 요약 상자 — 테두리 + 브랜드색 5% 배경. 불투명 베이지보다
+            옅어서 "본문을 대신하는 영역"으로만 읽히고 버튼·태그보다 앞으로 튀지 않는다.
+            시안의 'AI SUMMARY' 라벨과 상자 안 '접기' 버튼은 두지 않는다 — 접기는 위 버튼이
+            같은 일을 한다.
 
-      {summary && isOpen && (
-        /*
-          시안(PostQuickView)의 요약 상자 — 테두리 + 브랜드색 5% 배경.
-          기존의 bg-brand-subtle(불투명 베이지)보다 옅어서, 패널 안에서 "본문을 대신하는
-          영역"으로만 읽히고 버튼·태그보다 앞으로 튀어나오지 않는다.
+            스크롤은 **상자 안쪽에만** 건다. 블록 전체에 걸면 아래 기술 스택·저장소 링크까지
+            갇혀 펼쳐도 밀려 내려오지 않는다.
+          */}
+          <div className="border-line bg-brand/[5%] mt-3 max-h-[38vh] overflow-y-auto rounded-lg border px-[15px] py-3.5">
+            <MarkdownContent>{summary || post.content}</MarkdownContent>
 
-          시안에 있던 'AI SUMMARY' 라벨과 상자 안 '접기' 버튼은 두지 않는다 —
-          내용은 작성자가 쓴 글이라 AI 딱지가 사실과 다르고, 접기는 바로 위 버튼이
-          같은 일을 한다(같은 동작을 두 곳에 두면 어느 쪽이 무엇을 접는지 헷갈린다).
-
-          펼칠 때는 hw-drop — 위에서 아래로 내려온다. 버튼이 위에 있으니 내용도 그 아래로
-          흘러나와야 어디서 나온 건지 눈이 따라간다(아래에서 떠오르면 방향이 어긋난다).
-        */
-        <div className="border-line bg-brand/[5%] hw-drop mt-3 rounded-lg border px-[15px] py-3.5">
-          <MarkdownContent>{summary}</MarkdownContent>
+            {!summary && post.github_url && (
+              <div className="border-line/70 mt-3 border-t pt-3">
+                <button
+                  type="button"
+                  onClick={() => generate()}
+                  disabled={isGenerating}
+                  className="text-brand-strong text-[12.5px] font-semibold hover:underline disabled:opacity-60"
+                >
+                  {isGenerating ? '요약 만드는 중...' : 'README로 요약 만들기'}
+                </button>
+                {isGenerateError && (
+                  <p className="text-danger mt-1.5 text-[12px]">
+                    {getErrorMessage(generateError, '요약을 만들지 못했습니다.')}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
+
+      {/*
+        기술 스택·저장소 링크는 접혀 있어도 늘 보인다 — 글을 열자마자 무슨 기술로 만들었는지
+        보이는 편이 낫다. 다만 위에서 상자가 펼쳐지면 그만큼 밀리는데 그냥 두면 툭 끊겨 보인다.
+        isOpen을 key로 걸어 토글마다 같은 hw-drop을 다시 재생시켜 함께 내려앉게 한다.
+      */}
+      <div key={String(isOpen)} className="hw-drop">
+        {children}
+      </div>
     </div>
   )
 }
+

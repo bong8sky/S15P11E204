@@ -56,11 +56,23 @@ export async function getGithubRepos() {
   return data.data.repos
 }
 
-/** GitHub 저장소 분석 → 요약 + 기술 스택 (시퀀스 다이어그램의 AI 분석 흐름). */
-export async function analyzeProject(request: AnalyzeProjectRequest) {
+/**
+ * GitHub 저장소 분석 → 기술 스택 + 본문 초안(readme).
+ *
+ * timeout을 따로 주는 이유: GitHub 왕복 2회 + LLM 호출이라 **5~15초** 걸린다.
+ * 공통 클라이언트의 기본 타임아웃이 이보다 짧으면 정상 요청이 취소된다.
+ *
+ * signal을 받는 이유: 저장소를 연달아 바꾸면 요청이 쌓이는데 **호출 한 번마다 과금된다.**
+ * 호출부가 이전 요청을 끊을 수 있어야 한다.
+ */
+export async function analyzeProject(
+  request: AnalyzeProjectRequest,
+  signal?: AbortSignal,
+) {
   const { data } = await apiClient.post<ApiResponse<AnalyzeProjectResponse>>(
     '/api/posts/analyze',
     request,
+    { timeout: 60_000, signal },
   )
   return data.data
 }

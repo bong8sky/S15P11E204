@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import {
   useInfiniteQuery,
   useMutation,
@@ -23,6 +24,7 @@ import {
   toggleLike,
 } from './api'
 import type {
+  AnalyzeProjectRequest,
   FeedItem,
   FeedResponse,
   LikedPostsResponse,
@@ -560,8 +562,18 @@ export function useGithubRepos() {
   })
 }
 
+/**
+ * 저장소 분석. 앞선 요청은 끊는다 — 저장소를 연달아 바꾸면 요청이 쌓이는데
+ * **호출 한 번마다 과금된다.** 끊긴 요청은 CanceledError로 떨어진다.
+ */
 export function useAnalyzeProject() {
+  const controllerRef = useRef<AbortController | null>(null)
   return useMutation({
-    mutationFn: analyzeProject,
+    mutationFn: (request: AnalyzeProjectRequest) => {
+      controllerRef.current?.abort()
+      const controller = new AbortController()
+      controllerRef.current = controller
+      return analyzeProject(request, controller.signal)
+    },
   })
 }
