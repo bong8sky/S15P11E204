@@ -38,8 +38,8 @@ import type { GithubRepo, PostType } from '../types'
  * 시안과 다른 점:
  * - 태그 자동완성(TAG_POOL 추천 목록·최대 5개): 시안은 하드코딩 배열이고 우리는
  *   GET /api/tags 연동이 아직 없다. 개수 상한도 제품 결정이라 이번 라운드는 제외.
- * - 유효성: 시안은 "프로젝트=저장소 URL 필수"지만 우리는 본문 필수 + 카드뉴스 이미지 1장
- *   이상이 확정 규칙이라 기존 판정을 유지한다.
+ * - 유효성: 시안은 "프로젝트=저장소 URL 필수"지만 우리는 본문 필수를 기본으로,
+ *   카드뉴스는 이미지 1장 이상, 프로젝트는 배포 URL·썸네일을 요구한다(canSubmit 참고).
  * - 탭 전환 시 폼 전체 초기화(+확인)는 우리 확정 사항이라 시안(값 유지)과 다르게 남긴다.
  */
 
@@ -121,9 +121,20 @@ export default function PostComposerModal({ onClose }: { onClose: () => void }) 
     thumbnail !== null ||
     images.length > 0
 
-  // 카드뉴스는 이미지가 본문이나 마찬가지라 최소 1장을 요구한다.
+  /**
+   * 게시 가능 조건 — 유형마다 "이게 없으면 게시물이 성립하지 않는" 것들.
+   *  - 카드뉴스: 이미지가 곧 본문이라 최소 1장.
+   *  - 프로젝트: 배포 URL과 썸네일. 배포 URL은 상세의 iframe 시연이, 썸네일은 피드 카드의
+   *    대표컷이 그 값에 걸려 있다. 비면 피드에서 글자만 있는 빈 카드가 되고 시연도 못 연다.
+   *
+   * 서버는 유형과 본문(+카드뉴스 이미지)만 요구하므로 이 둘은 **클라이언트 규칙**이다.
+   * 다른 경로로 만든 게시물에는 여전히 비어 있을 수 있어, 조회 화면의 폴백은 그대로 둔다.
+   */
   const canSubmit =
-    content.trim().length > 0 && (postType === 'PROJECT' || images.length > 0)
+    content.trim().length > 0 &&
+    (postType === 'PROJECT'
+      ? deployUrl.trim().length > 0 && thumbnail !== null
+      : images.length > 0)
 
   const requestClose = useCallback(() => {
     // 게시 진행 중엔 닫지 않는다 — 사용자 모르게 게시가 성공(유령 게시물)하거나
@@ -488,7 +499,7 @@ export default function PostComposerModal({ onClose }: { onClose: () => void }) 
 
                 <div className="flex min-w-0 flex-col">
                   <label htmlFor="deployUrl" className={labelClassName}>
-                    배포 URL (선택)
+                    배포 URL (필수)
                   </label>
                   <input
                     id="deployUrl"
@@ -499,11 +510,15 @@ export default function PostComposerModal({ onClose }: { onClose: () => void }) 
                     onChange={(e) => setDeployUrl(e.target.value)}
                     className={inputClassName}
                   />
-                  <p className={hintClassName}>iframe 라이브 데모용</p>
+                  {/* 안내 문구는 비워 두되 자리는 남긴다 — 없애면 아래 썸네일 블록이
+                      그만큼 올라붙어 두 입력의 간격이 다른 줄과 어긋난다. */}
+                  <p className={hintClassName} aria-hidden>
+                    &nbsp;
+                  </p>
                 </div>
 
                 <div className="flex min-w-0 flex-col">
-                  <span className={labelClassName}>썸네일 이미지 (선택)</span>
+                  <span className={labelClassName}>썸네일 이미지 (필수)</span>
                   {/* 카드뉴스 타일과 완전히 같은 형태 — 같은 3열 그리드의 한 칸, 정사각.
                       폭이 바뀌어도 두 탭의 미리보기 크기가 자동으로 일치한다.
                       비어 있어도 자리를 잡아둬서, 썸네일을 넣어도 모달이 커지지 않는다. */}
@@ -556,7 +571,7 @@ export default function PostComposerModal({ onClose }: { onClose: () => void }) 
                     </label>
                     <span className="text-ink/[.52] min-w-0 flex-1 truncate text-[11.5px]">
                       {thumbnail
-                        ? `${thumbnail.file.name} · 클릭하면 크게 볼 수 있어요`
+                        ? `${thumbnail.file.name} · 클릭하면 잘리는 범위를 볼 수 있어요`
                         : '피드 카드에 쓰일 대표 이미지'}
                     </span>
                   </div>
@@ -759,26 +774,98 @@ export default function PostComposerModal({ onClose }: { onClose: () => void }) 
 
       {zoomedImage && (
         // 모달 위 모달 — Modal이 스택을 추적해 ESC·포커스는 이쪽만 반응한다.
-        // 원본을 펼치지 않고 타일과 같은 정사각으로 잘라 크게만 보여준다 —
-        // 확인하려는 건 원본이 아니라 "잘리고 나서 어떻게 보이는가"라서.
         <Modal
           onClose={() => setZoomedImage(null)}
           label={`${zoomedImage.file.name} 미리보기`}
           bare
           className="max-w-[min(92vw,560px)] p-2"
         >
-          <div className="bg-surface-muted aspect-square overflow-hidden rounded-[10px]">
-            <img
-              src={zoomedImage.previewUrl}
-              alt={zoomedImage.file.name}
-              className="h-full w-full object-cover"
-            />
-          </div>
-          <p className="text-ink-subtle mt-2 px-1 pb-1 text-center text-[12px]">
-            {zoomedImage.file.name}
-          </p>
+          <ThumbnailPreview
+            image={zoomedImage}
+            // 피드 카드가 대표컷으로 쓰는 건 썸네일과 카드뉴스 첫 장뿐이다(PostCard.tsx).
+            // 나머지 장은 잘리지 않고 전체가 보이므로 잘림 안내를 띄우면 거짓말이 된다.
+            showCropGuide={zoomedImage === thumbnail || zoomedImage === images[0]}
+          />
         </Modal>
       )}
     </Modal>
+  )
+}
+
+/**
+ * 썸네일 확대 미리보기 — **원본 전체를 보여주고, 피드에서 잘려 나갈 부분을 어둡게 덮는다.**
+ *
+ * <p>전에는 타일과 똑같이 정사각으로 잘라서 크게만 보여줬다. 잘린 결과는 정확했지만
+ * 정작 <b>무엇이 잘려 나갔는지</b>를 볼 수 없어서, 확대해도 "이 사진을 써도 되는지"를
+ * 판단할 수 없었다. 대표컷을 고르는 일은 남는 영역만큼이나 잘리는 영역을 보고 정하는 일이다.
+ *
+ * <p>피드 카드는 대표컷을 1:1 object-cover로 자른다(PostCard.tsx) — 즉 가운데 정사각만
+ * 남고 긴 쪽의 양끝이 잘린다. 그 규칙을 그대로 계산해 밝은 영역으로 표시한다.
+ *
+ * <p>원본 비율을 컨테이너에 그대로 주는 이유: object-contain으로 여백을 만들면 이미지가
+ * 실제로 그려진 상자와 컨테이너가 어긋나서, 덮개 위치를 %로 잡을 기준이 사라진다.
+ * 컨테이너가 곧 이미지 상자면 % 계산이 언제나 정확하다.
+ */
+function ThumbnailPreview({
+  image,
+  showCropGuide,
+}: {
+  image: PickedImage
+  showCropGuide: boolean
+}) {
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null)
+
+  // 자를 영역은 짧은 변 기준의 가운데 정사각. 가로 사진이면 좌우가, 세로 사진이면 위아래가 잘린다.
+  const crop = (() => {
+    if (!size) return null
+    const { width, height } = size
+    if (width === height) return null // 이미 정사각이면 잘리는 게 없다 — 덮개를 그릴 이유도 없다
+    return width > height
+      ? { left: `${((width - height) / 2 / width) * 100}%`, top: '0%', size: `${(height / width) * 100}%`, vertical: false }
+      : { left: '0%', top: `${((height - width) / 2 / height) * 100}%`, size: `${(width / height) * 100}%`, vertical: true }
+  })()
+
+  return (
+    <>
+      <div
+        className="bg-surface-muted relative mx-auto overflow-hidden rounded-[10px]"
+        style={{
+          aspectRatio: size ? `${size.width} / ${size.height}` : '1 / 1',
+          maxHeight: '70vh',
+        }}
+      >
+        <img
+          src={image.previewUrl}
+          alt={image.file.name}
+          onLoad={(e) =>
+            setSize({
+              width: e.currentTarget.naturalWidth,
+              height: e.currentTarget.naturalHeight,
+            })
+          }
+          className="h-full w-full object-fill"
+        />
+        {showCropGuide && crop && (
+          // 잘리는 바깥쪽을 덮는다. 사각형 하나에 거대한 box-shadow를 씌우면 상자 네 개를
+          // 따로 배치하지 않고도 "바깥 전부"가 어두워진다(부모의 overflow-hidden이 잘라 준다).
+          <div
+            aria-hidden
+            className="pointer-events-none absolute rounded-[2px] ring-1 ring-white/70 ring-inset"
+            style={{
+              left: crop.left,
+              top: crop.top,
+              width: crop.vertical ? '100%' : crop.size,
+              height: crop.vertical ? crop.size : '100%',
+              boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.58)',
+            }}
+          />
+        )}
+      </div>
+      <p className="text-ink-subtle mt-2 px-1 pb-1 text-center text-[12px] break-keep">
+        {showCropGuide && crop
+          ? '밝은 영역만 피드 카드에 보입니다. 어두운 부분은 잘립니다.'
+          : image.file.name}
+      </p>
+    </>
   )
 }
