@@ -123,7 +123,13 @@ services:
       # OAuth App에 등록한 콜백 URL과 정확히 일치해야 한다(불일치 시 GitHub이 인가를 거절).
       OAUTH_GITHUB_REDIRECT_URI: ${OAUTH_GITHUB_REDIRECT_URI:-https://i15e204.p.ssafy.io/api/github/callback}
       # 연동 후 돌아갈 프론트 주소. 뒤에 /users/{userId} 가 붙는다.
+      # (비밀번호 재설정 메일 링크의 앞부분에도 재사용된다: {APP_FRONT_BASE_URL}/reset?token=...)
       APP_FRONT_BASE_URL: ${APP_FRONT_BASE_URL:-https://i15e204.p.ssafy.io}
+      # 비밀번호 재설정 메일(Gmail SMTP). 실제 값은 서버 .env 에서 주입(커밋 금지).
+      # MAIL_ENABLED=true 로 켤 때만 실제 발송(그 전엔 로그 출력). 켜면 USERNAME/APP_PASSWORD 필수.
+      MAIL_ENABLED: ${MAIL_ENABLED:-false}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_APP_PASSWORD: ${MAIL_APP_PASSWORD:-}
       # 잔디 동기화 배치(매일 03:00). 인스턴스를 여러 대로 늘리면 한 대만 true로 둔다.
       APP_GITHUB_SYNC_ENABLED: ${APP_GITHUB_SYNC_ENABLED:-true}
       # 팔로우 RDB 비동기 반영 (SQS via ElasticMQ). 큐는 앱이 자동 생성.

@@ -14,6 +14,21 @@ spring:
       max-file-size: 5MB
       max-request-size: 6MB    # 파일 5MB + multipart 부가 데이터 여유
 
+  # 비밀번호 재설정 메일 발송(Gmail SMTP). 자격증명은 코드·커밋에 두지 않고 환경변수로만 받는다.
+  #  - 로컬: application-local.yml / 배포: .env → docker-compose
+  #  - 값이 비어도 앱은 정상 기동한다(JavaMailSender는 send() 시점에만 연결). 실제 발송 전환은 app.mail.enabled.
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_APP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+
 
 # MyBatis 설정
 mybatis:
@@ -119,6 +134,11 @@ app:
   # github front-base-url과 같은 env(APP_FRONT_BASE_URL)를 재사용한다.
   frontend:
     base-url: ${APP_FRONT_BASE_URL:http://localhost:3000}
+
+  # 재설정 링크 전달 방식. false(기본)=로그 출력(LogResetLinkSender, 개발) / true=Gmail 실발송(GmailResetLinkSender).
+  # SQS enabled 플래그와 같은 방식. true로 켤 땐 MAIL_USERNAME/MAIL_APP_PASSWORD가 채워져 있어야 한다.
+  mail:
+    enabled: ${MAIL_ENABLED:false}
 
   github:
     sync:
