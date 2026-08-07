@@ -65,13 +65,10 @@ export default function ChatRoomList({ onToast }: { onToast: (message: string) =
 
   return (
     <div className="flex h-full flex-col">
-      {/* 시안 헤더 — 제목·건수·새 그룹 채팅 버튼 + 검색 (padding 18/18/14) */}
+      {/* 시안 헤더 — 제목·새 그룹 채팅 버튼 + 검색 (padding 18/18/14) */}
       <div className="border-line border-b px-[18px] pt-[18px] pb-3.5">
         <div className="flex items-center gap-2.5">
           <h1 className="text-ink text-[17px] font-bold tracking-[-0.01em]">최근 대화</h1>
-          <span className="text-ink/[.56] font-mono text-[11px] whitespace-nowrap tabular-nums">
-            {rooms.length}명
-          </span>
           <button
             type="button"
             aria-label="새 그룹 채팅"

@@ -51,6 +51,18 @@ const BUBBLE_BASE =
 const BUBBLE_CAP = 'max-w-[88%] md:max-w-[min(66%,460px)]'
 
 /**
+ * 우클릭 메뉴 크기의 상한(px)과 화면 가장자리 여백.
+ *
+ * 메뉴는 폭을 고정하지 않고 글자에 맞춰 줄어든다(w-max). 항목이 '메시지 삭제' 하나뿐이라
+ * 실제 폭은 140px 안쪽이고, 여기 값은 **화면 밖으로 나가지 않게 당길 때만** 쓰는 상한이다.
+ * 넉넉하면 가장자리에서 조금 더 당겨질 뿐이지만, 모자라면 메뉴가 잘린다.
+ * 항목이 늘거나 문구가 길어지면 이 값도 같이 올린다.
+ */
+const MENU_MAX_W = 150
+const MENU_MAX_H = 56
+const EDGE_GAP = 8
+
+/**
  * 채팅방 — 메시지 조회·전송·삭제·방 topic 실시간 구독까지 구현.
  * 레이아웃·말풍선·삭제 UX(우클릭 메뉴 → 확인 다이얼로그)는 시안 Chat.dc.html과 1:1.
  *
@@ -134,8 +146,10 @@ export default function ChatRoomPage() {
   function openMessageMenu(e: React.MouseEvent, messageId: number) {
     e.preventDefault()
     setMenu({
-      x: Math.min(e.clientX, window.innerWidth - 200),
-      y: Math.min(e.clientY, window.innerHeight - 90),
+      // 화면 밖으로 나가지 않게 눌린 지점을 당겨 온다. 상한값이라 실제 메뉴보다 넉넉해도
+      // 가장자리에서만 조금 더 당겨질 뿐 위치가 어긋나지 않는다 — 반대로 모자라면 잘린다.
+      x: Math.min(e.clientX, window.innerWidth - MENU_MAX_W - EDGE_GAP),
+      y: Math.min(e.clientY, window.innerHeight - MENU_MAX_H - EDGE_GAP),
       id: messageId,
     })
   }
@@ -479,7 +493,7 @@ export default function ChatRoomPage() {
           ref={menuRef}
           role="menu"
           aria-label="메시지 메뉴"
-          className="border-line bg-surface fixed z-[130] min-w-[176px] rounded-[10px] border p-1.5 shadow-lg"
+          className="border-line bg-surface hw-pop fixed z-[130] w-max rounded-[10px] border p-1.5 whitespace-nowrap shadow-lg"
           style={{ left: menu.x, top: menu.y }}
         >
           <button
@@ -489,7 +503,7 @@ export default function ChatRoomPage() {
               setConfirmDeleteId(menu.id)
               setMenu(null)
             }}
-            className="text-ink hover:bg-surface-muted flex min-h-10 w-full items-center gap-2.5 rounded-[6px] px-[11px] text-left text-[13.5px]"
+            className="text-ink hover:bg-surface-muted flex min-h-10 w-full items-center gap-2.5 rounded-[6px] px-[11px] text-left text-[13.5px] transition-colors duration-100"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" strokeWidth="1.75" {...ICON_PROPS} aria-hidden>
               <path d="M3 6h18" />
