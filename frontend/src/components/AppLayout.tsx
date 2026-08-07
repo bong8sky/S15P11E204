@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Link, NavLink, Outlet } from 'react-router-dom'
+import { Link, NavLink, Outlet, ScrollRestoration } from 'react-router-dom'
+import type { Location } from 'react-router-dom'
 import { useLogout } from '@/features/auth/hooks'
 import { useStompConnectionStatus } from '@/socket/stompClient'
 import { useBadgeStore } from '@/stores/useBadgeStore'
@@ -43,6 +44,27 @@ function TileLabel({ text }: { text: string }) {
 const TILE =
   'group relative ml-[14px] flex h-[52px] w-[52px] flex-none items-center justify-center rounded-[10px] transition-colors'
 
+/**
+ * 스크롤 위치를 저장·복원할 때 쓰는 키.
+ *
+ * 기본값(location.key)은 히스토리 항목마다 자리를 따로 기억한다. 그런데 이 앱의 일부
+ * 라우트는 **부모 화면 위에 얹히는 모달**이다(게시글 상세 = '/'의 자식, 팔로워 목록 =
+ * 프로필의 자식). 그런 경로로 이동할 때 기본 규칙을 따르면 "새 화면"으로 보고 뒤 화면을
+ * 맨 위로 올려 버려서, 모달을 닫으면 읽던 자리가 사라진다.
+ * 그래서 모달 경로는 부모 경로의 키를 그대로 쓰게 접어 준다.
+ *
+ * 나머지는 경로 자체를 키로 쓴다 — 같은 화면으로 돌아오면 마지막에 보던 자리를 되찾는다.
+ */
+function scrollRestorationKey(location: Location): string {
+  const { pathname } = location
+  // 게시글 상세는 피드 위에 뜨는 모달이다.
+  if (pathname.startsWith('/posts/')) return '/'
+  // 팔로워·팔로잉 목록은 프로필 위에 뜨는 모달이다.
+  const followList = pathname.match(/^(\/users\/[^/]+)\/(?:followers|following)$/)
+  if (followList) return followList[1]
+  return pathname
+}
+
 export default function AppLayout() {
   const [isComposerOpen, setComposerOpen] = useState(false)
   // 로그아웃은 셸에 둔다 (계정 설정 화면은 만들지 않기로 확정)
@@ -62,6 +84,12 @@ export default function AppLayout() {
 
   return (
     <div className="min-h-svh">
+      {/*
+        화면을 옮기면 스크롤을 맨 위로, 뒤로가기로 돌아오면 있던 자리로 되돌린다.
+        v7 데이터 라우터는 이걸 자동으로 해주지 않아서 직접 렌더해야 한다 — 없는 동안은
+        피드를 3000px 내려 읽다가 작성자 프로필로 들어가면 그 화면도 3000px 지점에서 시작했다.
+      */}
+      <ScrollRestoration getKey={scrollRestorationKey} />
       {/* 재연결 5회 실패 — 명세 문구 그대로. */}
       {socketStatus === 'failed' && (
         <div className="bg-danger fixed inset-x-0 top-0 z-[90] px-4 py-2 text-center text-sm text-white">

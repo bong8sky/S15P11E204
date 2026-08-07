@@ -468,7 +468,7 @@ export default function PostComposerModal({ onClose }: { onClose: () => void }) 
         입력창까지 같이 늘어난다. 대신 넘칠 수 있는 쪽(좌측 컬럼)만 자기 안에서 스크롤한다.
         1컬럼(모바일·태블릿)은 위아래로 길게 쌓이는 게 정상이라 이 영역이 그대로 스크롤된다.
       */}
-      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-5 py-4 xl:overflow-hidden xl:px-6 xl:py-[18px]">
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] px-5 py-4 xl:overflow-hidden xl:px-6 xl:py-[18px]">
         <form
           id="post-composer-form"
           onSubmit={handleSubmit}

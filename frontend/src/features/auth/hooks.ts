@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   checkEmailAvailability,
   login,
@@ -12,6 +13,30 @@ import {
 import type { SocialLoginRequest } from './types'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { getUserProfile } from '@/features/profile/api'
+
+/**
+ * 로그인 성공 후 돌아갈 곳. 라우트 가드가 쫓아내며 심어둔 state.from을 읽는다
+ * (RouteGuards의 Navigate ... state={{ from: location }}).
+ *
+ * **첫 렌더에 한 번만 고정한다.** LoginForm이 제출 직전에 state를 { redirectTo }로
+ * 갈아끼우기 때문에, 매번 다시 읽으면 그 뒤로는 from이 사라져 '/'가 된다 —
+ * 비밀번호를 한 번 틀리고 다시 제출하면 원래 가려던 곳 대신 피드로 튕겼고,
+ * 같은 이유로 구글 버튼(클릭 시점에 읽는다)도 목적지를 잃었다.
+ *
+ * pathname만 쓰면 쿼리스트링이 날아간다 — 공유받은 /search?keyword=react로 왔다가
+ * 로그인하면 빈 검색 화면이 뜬다. search·hash까지 붙여 원래 주소를 그대로 복원한다.
+ */
+export function useLoginRedirectTarget(): string {
+  const location = useLocation()
+  const [target] = useState(() => {
+    const from = (
+      location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null
+    )?.from
+    if (!from?.pathname) return '/'
+    return from.pathname + (from.search ?? '') + (from.hash ?? '')
+  })
+  return target
+}
 
 export function useLogin() {
   const signIn = useAuthStore((s) => s.signIn)

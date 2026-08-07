@@ -90,8 +90,11 @@ export default function FeedList() {
     isFetchingNextPage,
   } = useFeed(postType)
   const posts = data?.pages.flatMap((page) => page.feeds) ?? []
+  // isError를 enabled에서 빼는 것이 중요하다. 실패 후에도 센티널이 화면에 남는데,
+  // enabled가 다시 true가 되면 옵저버가 새로 만들어지고 **이미 뷰포트 안에 있는 타깃에
+  // 즉시 발화**하므로 실패 → 재요청 → 실패가 무한히 돈다. 재시도는 아래 버튼으로만 한다.
   const sentinelRef = useIntersectionObserver(fetchNextPage, {
-    enabled: hasNextPage && !isFetchingNextPage,
+    enabled: hasNextPage && !isFetchingNextPage && !isError,
   })
 
   return (
@@ -136,12 +139,17 @@ export default function FeedList() {
         />
       </div>
 
+      {/* 분기 순서에 이유가 있다: **가진 데이터가 우선**이다.
+          예전엔 isError를 먼저 봐서, 3페이지까지 읽은 뒤 4페이지만 실패해도 이미 읽은
+          카드 30장과 센티널이 통째로 사라지고 에러 한 줄만 남았다(TanStack Query는
+          실패해도 data를 유지한다). 전면 에러는 보여줄 게 하나도 없을 때만 띄우고,
+          목록이 있으면 목록을 계속 그린 뒤 아래에 인라인으로 알린다. */}
       {isPending ? (
         <div>
           <PostCardSkeleton />
           <PostCardSkeleton />
         </div>
-      ) : isError ? (
+      ) : isError && posts.length === 0 ? (
         <div className="py-16 text-center">
           <p className="text-danger text-sm">
             {getErrorMessage(error, '피드를 불러오지 못했습니다.')}
@@ -171,7 +179,22 @@ export default function FeedList() {
           <div ref={sentinelRef} aria-hidden className="h-px" />
           {/* 시안: 다음 페이지는 텍스트가 아니라 스켈레톤 카드를 append */}
           {isFetchingNextPage && <PostCardSkeleton />}
-          {!hasNextPage && (
+          {/* 목록은 그대로 두고 여기서만 알린다 — 읽던 자리와 스크롤 위치를 잃지 않는다. */}
+          {isError && (
+            <div className="py-6 text-center">
+              <p className="text-danger text-sm">
+                {getErrorMessage(error, '다음 게시물을 불러오지 못했습니다.')}
+              </p>
+              <button
+                type="button"
+                onClick={() => (hasNextPage ? fetchNextPage() : refetch())}
+                className="border-line hover:bg-surface-muted mt-3 rounded-lg border px-4 py-2 text-sm"
+              >
+                다시 시도
+              </button>
+            </div>
+          )}
+          {!hasNextPage && !isError && (
             <p className="text-ink/[.55] pt-10 text-center text-[12.5px] tracking-[0.05em]">
               — 새로운 소식을 모두 확인했어요 —
             </p>

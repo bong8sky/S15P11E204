@@ -16,6 +16,10 @@ function SignupForm() {
   const [errorMessage, setErrorMessage] = useState('')
   const [emailCheckResult, setEmailCheckResult] =
     useState<EmailCheckResult>('idle')
+  // **어떤 이메일을** 확인한 결과인지 같이 들고 있어야 한다. 확인 요청을 보낸 뒤 주소를
+  // 고치면 늦게 도착한 옛 응답이 새 주소 아래에 '사용 가능'으로 붙어, 확인하지 않은
+  // 이메일로 가입 버튼이 열렸다(서버 유일성 검사에서야 409로 막힌다).
+  const [checkedEmail, setCheckedEmail] = useState('')
   const navigate = useNavigate()
   const { mutate, isPending } = useSignup()
   const { mutate: checkEmail, isPending: isCheckingEmail } =
@@ -29,6 +33,7 @@ function SignupForm() {
   // 떠 있는 상태에서도 버튼이 눌려 중복 확인 버튼의 존재 이유가 사라진다.
   const canSubmit =
     emailCheckResult === 'available' &&
+    checkedEmail === email &&
     password.length >= MIN_PASSWORD_LENGTH &&
     password === passwordConfirm
 
@@ -36,8 +41,10 @@ function SignupForm() {
     setErrorMessage('')
     checkEmail(email, {
       // 중복이어도 200이라 성공 콜백으로 온다. 판정은 응답 body의 is_available.
-      onSuccess: (isAvailable) =>
-        setEmailCheckResult(isAvailable ? 'available' : 'duplicate'),
+      onSuccess: (isAvailable) => {
+        setCheckedEmail(email)
+        setEmailCheckResult(isAvailable ? 'available' : 'duplicate')
+      },
       // 여기로 오는 건 네트워크 끊김·서버 오류 등 진짜 실패뿐이다.
       onError: () => {
         setEmailCheckResult('idle')

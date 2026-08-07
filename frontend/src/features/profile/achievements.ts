@@ -177,6 +177,10 @@ export function expandAchievements(badges: BadgeResponse[]): Achievement[] {
     for (const entry of ladder) {
       if (byCode.has(entry.code)) continue
       if (badge.current_value < entry.threshold) continue
+      // 서버가 준 등급보다 **위**는 만들지 않는다. 백엔드가 임계값을 올리고 이 표를 안
+      // 고치면(예: LIKE_GOLD 200 → 500) 프론트가 옛 기준으로 골드를 스스로 만들어 붙여,
+      // 따지도 않은 배지가 프로필에 뜬다. 복원은 '서버 등급 아래를 되살리는 것'이 목적이다.
+      if (TIER_RANK[entry.tier] > TIER_RANK[badge.tier]) continue
       byCode.set(
         entry.code,
         toAchievement(

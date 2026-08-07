@@ -54,7 +54,7 @@ export default function SearchResultsAll({
       {users.length > 0 && (
         <Section
           title="사용자"
-          hasMore={users.length >= MAX_PREVIEW}
+          hasMore={users.length > MAX_PREVIEW}
           onMore={() => onMore('USER')}
         >
           {users.slice(0, MAX_PREVIEW).map((user) => (

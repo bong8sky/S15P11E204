@@ -375,19 +375,32 @@ export function useCreateComment(postId: number) {
         like_count: 0,
         is_liked: false,
       }
-      queryClient.setQueryData<InfiniteData<PostCommentsResponse>>(
-        ['posts', 'comments', postId],
-        (old) =>
-          old && {
-            ...old,
-            pages: old.pages.map((page, index) =>
-              // 작성순(오름차순) 목록이므로 이미 불러온 마지막 페이지 끝이 "방금 단 댓글" 자리다.
-              index === old.pages.length - 1
-                ? { ...page, items: [...page.items, optimistic] }
-                : page,
-            ),
-          },
-      )
+      // 낙관 삽입은 **마지막 페이지까지 다 받았을 때만** 한다.
+      //
+      // 이 목록은 커서가 아니라 page 번호 오프셋 페이징(getNextPageParam이 allPages.length)이라,
+      // 아직 안 받은 페이지가 남아 있으면 "캐시의 마지막 페이지"와 "서버의 마지막 페이지"가
+      // 다르다. 그 상태에서 끝에 심어 두면 나중에 뒤 페이지를 받을 때 서버가 같은 댓글을
+      // 다시 실어 주고, onSuccess가 임시 id를 서버 id로 바꿔 놓은 뒤라 comment_id까지 겹쳐
+      // 같은 댓글이 두 번 렌더되고 React key 경고가 났다.
+      // 안 심은 경우는 아래 onSuccess의 무효화로 서버 정본을 받아 수렴시킨다.
+      const isLastPageLoaded =
+        previousComments !== undefined &&
+        previousComments.pages.length >= (previousComments.pages[0]?.total_pages ?? 1)
+      if (isLastPageLoaded) {
+        queryClient.setQueryData<InfiniteData<PostCommentsResponse>>(
+          ['posts', 'comments', postId],
+          (old) =>
+            old && {
+              ...old,
+              pages: old.pages.map((page, index) =>
+                // 작성순(오름차순) 목록이라 마지막 페이지 끝이 "방금 단 댓글" 자리다.
+                index === old.pages.length - 1
+                  ? { ...page, items: [...page.items, optimistic] }
+                  : page,
+              ),
+            },
+        )
+      }
       queryClient.setQueriesData<InfiniteData<FeedResponse>>(
         { queryKey: ['posts', 'feed'] },
         (old) =>
@@ -399,7 +412,13 @@ export function useCreateComment(postId: number) {
         ['posts', 'detail', postId],
         (old) => old && { ...old, comment_count: old.comment_count + 1 },
       )
-      return { previousComments, previousFeed, previousDetail, optimisticId: optimistic.comment_id }
+      return {
+        previousComments,
+        previousFeed,
+        previousDetail,
+        optimisticId: optimistic.comment_id,
+        didInsertOptimistic: isLastPageLoaded,
+      }
     },
     onError: (_error, _content, context) => {
       if (!context) return
@@ -409,6 +428,12 @@ export function useCreateComment(postId: number) {
       queryClient.setQueryData(['posts', 'detail', postId], context.previousDetail)
     },
     onSuccess: (created, _content, context) => {
+      if (!context.didInsertOptimistic) {
+        // 낙관 삽입을 건너뛴 경우(뒤 페이지가 남아 있었다) — 서버 정본을 다시 받는다.
+        // 그래야 방금 단 댓글이 제자리(마지막 페이지)에 한 번만 나타난다.
+        void queryClient.invalidateQueries({ queryKey: ['posts', 'comments', postId] })
+        return
+      }
       queryClient.setQueryData<InfiniteData<PostCommentsResponse>>(
         ['posts', 'comments', postId],
         (old) =>
@@ -484,6 +509,14 @@ export function useDeleteComment(postId: number) {
       for (const [queryKey, data] of context.previousFeed)
         queryClient.setQueryData(queryKey, data)
       queryClient.setQueryData(['posts', 'detail', postId], context.previousDetail)
+    },
+    // 낙관적 제거 뒤에는 반드시 서버 정본으로 수렴시킨다.
+    // 이 목록은 page 번호 오프셋 페이징이라, 서버에서 한 건이 빠지면 **페이지 경계가 한 칸
+    // 밀린다.** 캐시만 고치고 무효화를 안 하면 다음 요청이 여전히 page=2를 달라 하고,
+    // 서버는 이미 줄어든 목록의 page=2를 주므로 그 사이 한 건이 화면에 영영 안 나타났다.
+    // (성공·실패 어느 쪽이든 다시 맞춰야 해서 onSettled에 둔다.)
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['posts', 'comments', postId] })
     },
   })
 }

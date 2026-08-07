@@ -22,6 +22,7 @@ import PostComposerModal from '@/features/feed/components/PostComposerModal'
 import { useGithubConnectResult } from '@/features/profile/useGithubConnectResult'
 // 섹션·구분선·타일 등장 키프레임(hw-secin / hw-lin / hw-cellgrow).
 import '@/features/profile/profile.css'
+import { toRouteId } from '@/hooks/routeId'
 
 /**
  * 프로필 — 시안(`프로필-화면-명세.md`, handoff ProfilePage) 골격 그대로.
@@ -50,7 +51,7 @@ export default function ProfilePage() {
   useGithubConnectResult()
   const { userId: rawUserId } = useParams()
   const myUserId = useAuthStore((state) => state.userId)
-  const userId = rawUserId === 'me' ? (myUserId ?? undefined) : Number(rawUserId)
+  const userId = rawUserId === 'me' ? (myUserId ?? undefined) : toRouteId(rawUserId)
   const isOwnProfile = myUserId !== null && userId === myUserId
 
   const { data: profile, isPending, isError } = useUserProfile(userId)

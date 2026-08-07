@@ -29,6 +29,9 @@ const TABS: { value: PostType | undefined; label: string }[] = [
   { value: 'CARD_NEWS', label: '카드뉴스' },
 ]
 
+/** 타일 등장 스태거의 상한(ms). 뒤 페이지 타일이 빈칸으로 오래 남지 않게 자른다. */
+const MAX_TILE_DELAY_MS = 400
+
 export default function LikedPostList() {
   const myUserId = useAuthStore((s) => s.userId)
   const [tab, setTab] = useState<PostType | undefined>(undefined)
@@ -53,9 +56,13 @@ export default function LikedPostList() {
 
   const confirmUnlike = () => {
     if (!unlikeTarget) return
-    toggleLike(unlikeTarget.post_id) // 낙관 제거 — 실패 시 useToggleLike가 되돌린다
+    // 토스트는 **결과가 온 뒤에** 띄운다. 성공 문구를 미리 띄우면 오프라인·서버 오류로
+    // 롤백돼 타일이 되살아난 화면에 '취소했어요'만 남아 취소된 줄로 오인한다.
+    toggleLike(unlikeTarget.post_id, {
+      onSuccess: () => showToast('success', '좋아요를 취소했어요.'),
+      onError: () => showToast('error', '좋아요 취소에 실패했습니다.'),
+    })
     setUnlikeTarget(null)
-    showToast('success', '좋아요를 취소했어요.')
   }
 
   const activeIndex = TABS.findIndex(({ value }) => value === tab)
@@ -151,8 +158,12 @@ export default function LikedPostList() {
             다시 시도
           </button>
         </div>
+      ) : visible.length === 0 && hasNextPage ? (
+        // 탭 필터 결과가 0건이지만 아직 받아올 페이지가 남은 상태 — "없음"이 아니라
+        // "아직 못 찾음"이다. 아래 센티널이 다음 페이지를 계속 받는 동안 로딩을 보여준다.
+        <p className="text-ink-subtle py-16 text-center text-sm">불러오는 중...</p>
       ) : visible.length === 0 ? (
-        // 빈 상태 — 시안 마크업(하트 원 아이콘 + 안내 + 피드 CTA). 탭 필터 결과 0도 같은 뷰.
+        // 빈 상태 — 시안 마크업(하트 원 아이콘 + 안내 + 피드 CTA). 끝까지 받았는데도 0건일 때만.
         <div className="flex flex-col items-center px-5 pt-[76px] pb-10 text-center">
           <span className="border-line-strong bg-surface text-ink/[.5] flex h-16 w-16 items-center justify-center rounded-full border">
             <svg
@@ -183,26 +194,29 @@ export default function LikedPostList() {
           </Link>
         </div>
       ) : (
-        <>
-          <div className="grid grid-cols-3 gap-1 pt-5">
-            {visible.map((item, index) => (
-              <LikedPostTile
-                key={item.like_id}
-                item={item}
-                index={index}
-                onUnlike={() => setUnlikeTarget(item)}
-              />
-            ))}
-          </div>
-          <div ref={sentinelRef} aria-hidden className="h-px" />
-          {isFetchingNextPage && (
-            <div className="grid grid-cols-3 gap-1 pt-1" aria-hidden>
-              {Array.from({ length: 3 }, (_, i) => (
-                <div key={i} className="bg-line/60 aspect-square animate-pulse" />
-              ))}
-            </div>
-          )}
-        </>
+        <div className="grid grid-cols-3 gap-1 pt-5">
+          {visible.map((item, index) => (
+            <LikedPostTile
+              key={item.like_id}
+              item={item}
+              index={index}
+              onUnlike={() => setUnlikeTarget(item)}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* 센티널은 **분기 밖**에 둔다. 탭 필터는 서버가 아니라 받아온 목록에서 거르는
+          클라이언트 필터라, 첫 페이지 20건이 전부 다른 종류면 이 탭의 결과가 0건이 된다.
+          예전엔 그때 빈 상태만 그리고 센티널을 통째로 안 그려서, 다음 페이지를 부를
+          트리거가 사라지고 실제로 존재하는 항목을 영영 못 받았다. */}
+      <div ref={sentinelRef} aria-hidden className="h-px" />
+      {isFetchingNextPage && (
+        <div className="grid grid-cols-3 gap-1 pt-1" aria-hidden>
+          {Array.from({ length: 3 }, (_, i) => (
+            <div key={i} className="bg-line/60 aspect-square animate-pulse" />
+          ))}
+        </div>
       )}
 
       {unlikeTarget && (
@@ -269,8 +283,13 @@ function LikedPostTile({
   onUnlike: () => void
 }) {
   const title = tileTitle(item)
-  const delay = Math.round(
-    Math.hypot(Math.floor(index / 3) - 1, (index % 3) - 1) * 108,
+  // 중심에서 퍼지는 스태거. index는 목록 전체의 절대 인덱스라 무한 스크롤로 뒤에 붙는
+  // 타일일수록 딜레이가 선형으로 커진다 — hw-cell이 `both`라 딜레이 동안 opacity 0으로
+  // 고정되므로 5페이지쯤 가면 새 타일이 3초 넘게 빈칸으로 남아 로드가 멈춘 것처럼 보였다.
+  // 연출은 첫 화면에서만 의미가 있으므로 상한을 둔다.
+  const delay = Math.min(
+    Math.round(Math.hypot(Math.floor(index / 3) - 1, (index % 3) - 1) * 108),
+    MAX_TILE_DELAY_MS,
   )
   return (
     <div className="hw-cell group relative" style={{ animationDelay: `${delay}ms` }}>

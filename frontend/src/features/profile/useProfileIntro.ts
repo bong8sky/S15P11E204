@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { badgeSplit } from './row-fit'
 
 /**
@@ -61,7 +61,11 @@ export function useProfileIntro(achievementCount: number) {
   // 태그 행 실측. 2px 이하 변화는 무시해야 ResizeObserver ↔ 리렌더 루프에 빠지지 않는다
   // (명세 3절 "폭 측정"). 첫 값은 옵저버를 기다리지 않고 동기로 읽는다 — 첫 페인트에서
   // 배지가 잘못된 개수로 그려졌다가 다시 접히는 걸 막는다.
-  useEffect(() => {
+  // useEffect가 아니라 useLayoutEffect다 — 주석대로 '첫 페인트에서 잘못된 개수로
+  // 그려지는 것'을 막으려면 측정이 페인트 **전에** 끝나야 한다. useEffect는 페인트
+  // 이후에 돌아서, 캐시가 있는 프로필을 다시 열면 rowW=0인 첫 프레임이 실제로 보였다
+  // (칩 0개 + '+N'만 떴다가 다음 프레임에 태그가 통째로 나타남).
+  useLayoutEffect(() => {
     const el = rowRef.current
     if (!el) return
     const read = () => {

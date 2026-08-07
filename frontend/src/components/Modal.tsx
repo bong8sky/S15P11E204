@@ -65,14 +65,19 @@ export default function Modal({
   }, [])
 
   // 모달이 떠 있는 동안 뒤 화면(body) 스크롤을 잠근다 — 모달 안만 스크롤되게.
-  // 스크롤바가 사라지며 본문이 옆으로 밀리는 것은 그 폭만큼 padding으로 보정한다.
+  //
+  // 잠그면 스크롤바가 사라지면서 본문이 옆으로 밀릴 수 있다. 보정량을 스크롤바 폭으로
+  // 미리 계산하지 않고 **잠근 전후의 실제 폭 차이**로 잰다 — index.css의
+  // `scrollbar-gutter: stable`이 자리를 계속 잡아 주는 환경에서는 잠가도 폭이 그대로라
+  // 보정이 필요 없는데, 폭을 미리 계산하면 없는 이동을 보정하다 오히려 반대로 밀린다.
   useEffect(() => {
     const { style } = document.body
     const prevOverflow = style.overflow
     const prevPaddingRight = style.paddingRight
-    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth
+    const widthBeforeLock = document.documentElement.clientWidth
     style.overflow = 'hidden'
-    if (scrollbarWidth > 0) style.paddingRight = `${scrollbarWidth}px`
+    const shift = document.documentElement.clientWidth - widthBeforeLock
+    if (shift > 0) style.paddingRight = `${shift}px`
     return () => {
       style.overflow = prevOverflow
       style.paddingRight = prevPaddingRight
@@ -105,7 +110,11 @@ export default function Modal({
         const last = focusables[focusables.length - 1]
         const active = document.activeElement
         if (e.shiftKey) {
-          if (active === first || !panel.contains(active)) {
+          // `active === panel`을 빠뜨리면 안 된다 — 모달은 열릴 때 tabIndex=-1 패널로
+          // 포커스를 옮기는데, 그 상태에서는 active가 first도 아니고 panel.contains(panel)이
+          // true라 두 조건이 다 거짓이 된다. preventDefault가 안 걸려 브라우저 기본 동작으로
+          // 뒤 화면의 포커서블로 빠져나갔다(열자마자 Shift+Tab 한 번이면 재현).
+          if (active === first || active === panel || !panel.contains(active)) {
             e.preventDefault()
             last.focus()
           }
@@ -121,8 +130,17 @@ export default function Modal({
 
   return (
     // 백드롭 틴트·블러와 등장 모션(hw-mfade/hw-mrise)은 시안 모달 값 그대로 (index.css).
+    //
+    // z-80의 근거 — 앱 전역 레이어 사다리는 이렇다:
+    //   30 피드 스티키 탭 · 40 헤더/저장 바 · 50 데스크톱 레일 · 60 모바일 탭바
+    //   70 레일 hover 라벨 · **80 모달** · 90 토스트·연결 실패 배너
+    // 예전엔 z-50이라 모바일 탭바(z-[60])가 백드롭 위에 그려졌다. Modal은 portal을 쓰지
+    // 않고 페이지 트리 안에 그대로 렌더되는데 중간 조상에 stacking context가 없어서
+    // 루트에서 60 > 50으로 비교됐고, 모달을 띄운 채 화면 아래를 누르면 백드롭이 아니라
+    // 탭바 링크가 눌려 페이지가 이동하며 작성 중이던 내용이 통째로 사라졌다.
+    // 토스트(90)보다는 아래에 둔다 — 모달 안에서 한 동작의 결과를 토스트가 알려야 한다.
     <div
-      className="hw-mfade fixed inset-0 z-50 flex items-center justify-center bg-[#0b0c0e]/[.58] p-4 backdrop-blur-[3px]"
+      className="hw-mfade fixed inset-0 z-80 flex items-center justify-center bg-[#0b0c0e]/[.58] p-4 backdrop-blur-[3px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onCloseRef.current()
       }}

@@ -12,6 +12,7 @@ import { formatDayLabel, formatTimeLabel, roomDisplayName } from '@/features/cha
 import { useStompConnectionStatus } from '@/socket/stompClient'
 import Modal from '@/components/Modal'
 import UserAvatar from '@/components/UserAvatar'
+import { toRouteId } from '@/hooks/routeId'
 
 const MAX_MESSAGE_LENGTH = 1000
 
@@ -58,6 +59,9 @@ const BUBBLE_CAP = 'max-w-[88%] md:max-w-[min(66%,460px)]'
  * 넉넉하면 가장자리에서 조금 더 당겨질 뿐이지만, 모자라면 메뉴가 잘린다.
  * 항목이 늘거나 문구가 길어지면 이 값도 같이 올린다.
  */
+/** 방 정보를 목록에서 찾을 때 추가로 받아올 페이지 수 상한(1페이지 20개). */
+const MAX_ROOM_LOOKUP_ROUNDS = 10
+
 const MENU_MAX_W = 150
 const MENU_MAX_H = 56
 const EDGE_GAP = 8
@@ -73,14 +77,45 @@ const EDGE_GAP = 8
  */
 export default function ChatRoomPage() {
   const { roomId: roomIdParam } = useParams()
-  const roomId = Number(roomIdParam)
+  // Number()는 'abc' → NaN, 'Infinity' → Infinity를 그대로 통과시킨다.
+  // 그대로 두면 /api/chat/rooms/NaN 같은 요청이 나가거나 로딩이 영영 끝나지 않는다.
+  const roomId = toRouteId(roomIdParam)
   const myUserId = useAuthStore((state) => state.userId)
   const socketStatus = useStompConnectionStatus()
 
-  // 방 헤더(상대 닉네임/그룹명)는 대화 목록 캐시에서 찾는다 — 별도 "방 상세 조회" API가 없다.
-  const { data: roomPages } = useChatRooms('')
+  /*
+   * 방 헤더(상대 닉네임/그룹명)는 대화 목록 캐시에서 찾는다 — 별도 "방 상세 조회" API가 없다.
+   *
+   * 목록은 20개씩 커서 페이징이라 **첫 페이지에만 의존하면 21번째 이후 방을 못 찾는다.**
+   * 그 상태로는 헤더가 '채팅방 #57', 받은 메시지 발신자가 전부 '알 수 없음', 새 메시지
+   * 구분선도 안 뜬다. /chat/57로 새로고침하거나 프로필의 '메시지 보내기'로 방금 만든
+   * 방(메시지가 없어 정렬 최하단)에 들어가면 바로 재현된다.
+   * 그래서 못 찾은 동안에는 다음 페이지를 이어서 받는다. 상한을 둬서 방이 아주 많은
+   * 계정에서 목록 전체를 긁는 일은 막는다(대개 최근 방이라 몇 페이지 안에 나온다).
+   */
+  const {
+    data: roomPages,
+    fetchNextPage: fetchMoreRooms,
+    hasNextPage: hasMoreRooms,
+    isFetchingNextPage: isFetchingMoreRooms,
+  } = useChatRooms('')
   const rooms = roomPages?.pages.flatMap((page) => page.rooms)
   const room = rooms?.find((r) => r.room_id === roomId)
+
+  const roomLookupRoundsRef = useRef(0)
+  useEffect(() => {
+    roomLookupRoundsRef.current = 0
+  }, [roomId])
+  useEffect(() => {
+    if (room || !hasMoreRooms || isFetchingMoreRooms) return
+    if (roomLookupRoundsRef.current >= MAX_ROOM_LOOKUP_ROUNDS) return
+    roomLookupRoundsRef.current += 1
+    void fetchMoreRooms()
+  }, [room, hasMoreRooms, isFetchingMoreRooms, fetchMoreRooms])
+
+  /** 아직 목록에서 찾는 중 — '알 수 없음' 대신 조용히 비워 둔다. */
+  const isResolvingRoom =
+    !room && (isFetchingMoreRooms || (hasMoreRooms && roomLookupRoundsRef.current < MAX_ROOM_LOOKUP_ROUNDS))
   // 메시지엔 sender_id만 오고 닉네임·프사가 없다 — 받은 메시지의 프사·이름 표시를 위해
   // 같은 방 응답의 counterparts(참여자 정보)로 조회 테이블을 만든다(API 추가 호출 없음).
   const senderById = new Map(room?.counterparts.map((c) => [c.user_id, c]))
@@ -126,6 +161,8 @@ export default function ChatRoomPage() {
   const [menu, setMenu] = useState<{ x: number; y: number; id: number } | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  /** 메뉴를 연 버튼 — 닫을 때 포커스를 되돌린다(우클릭으로 열었으면 없다). */
+  const menuTriggerRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     if (!menu) return
@@ -137,19 +174,40 @@ export default function ChatRoomPage() {
     }
     window.addEventListener('mousedown', onDown)
     window.addEventListener('keydown', onKey)
+
+    // 열리면 첫 항목으로 포커스를 옮기고, 닫히면 열었던 버튼으로 되돌린다.
+    // 이게 없으면 스크린리더 사용자는 메뉴가 열린 사실을 모르고, Tab을 누르면
+    // 포커스가 메뉴 밖으로 새어 나간다.
+    const trigger = menuTriggerRef.current
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+
     return () => {
       window.removeEventListener('mousedown', onDown)
       window.removeEventListener('keydown', onKey)
+      // 삭제 확인 모달이 이어서 열리는 경우엔 모달이 다시 포커스를 가져간다(Modal의 규칙).
+      if (trigger?.isConnected) trigger.focus()
     }
   }, [menu])
 
   function openMessageMenu(e: React.MouseEvent, messageId: number) {
     e.preventDefault()
+    menuTriggerRef.current = null
     setMenu({
       // 화면 밖으로 나가지 않게 눌린 지점을 당겨 온다. 상한값이라 실제 메뉴보다 넉넉해도
       // 가장자리에서만 조금 더 당겨질 뿐 위치가 어긋나지 않는다 — 반대로 모자라면 잘린다.
       x: Math.min(e.clientX, window.innerWidth - MENU_MAX_W - EDGE_GAP),
       y: Math.min(e.clientY, window.innerHeight - MENU_MAX_H - EDGE_GAP),
+      id: messageId,
+    })
+  }
+
+  /** 버튼(⋯)으로 메뉴를 열 때 — 좌표는 버튼 위치에서 뽑고, 닫힐 때 여기로 포커스를 되돌린다. */
+  function openMessageMenuFromTrigger(trigger: HTMLElement, messageId: number) {
+    menuTriggerRef.current = trigger
+    const rect = trigger.getBoundingClientRect()
+    setMenu({
+      x: Math.min(rect.left, window.innerWidth - MENU_MAX_W - EDGE_GAP),
+      y: Math.min(rect.bottom + 4, window.innerHeight - MENU_MAX_H - EDGE_GAP),
       id: messageId,
     })
   }
@@ -178,6 +236,11 @@ export default function ChatRoomPage() {
   const [unreadButtonDismissed, setUnreadButtonDismissed] = useState(false)
   useEffect(() => {
     setUnreadButtonDismissed(false)
+    // 스크롤 ref도 같이 되돌린다. 라우트 param만 바뀌므로 이 컴포넌트는 리마운트되지 않고,
+    // 스크롤 컨테이너 DOM도 재사용돼 scrollTop이 그대로 남는다. hasScrolledToBottom이
+    // 첫 방에서 true가 된 뒤 계속 true라, 방을 옮겨도 새 방의 최신 메시지로 안 내려갔다.
+    hasScrolledToBottom.current = false
+    prevScrollHeightRef.current = 0
   }, [roomId])
 
   function scrollToUnreadDivider() {
@@ -263,7 +326,7 @@ export default function ChatRoomPage() {
           )}
           <div className="flex min-w-0 flex-col gap-[3px]">
             <p className="text-ink truncate text-[15px] font-semibold tracking-[-0.01em]">
-              {room ? roomDisplayName(room) : `채팅방 #${roomId}`}
+              {room ? roomDisplayName(room) : isResolvingRoom ? '불러오는 중...' : `채팅방 #${roomId}`}
             </p>
             {room?.room_type === 'GROUP' && (
               <p className="text-ink/[.58] text-[11px] tracking-[0.02em]">
@@ -285,7 +348,7 @@ export default function ChatRoomPage() {
           </button>
         )}
 
-        <div ref={scrollRef} className="h-full overflow-y-auto px-4 pt-[18px] pb-[22px] md:px-5 md:pt-[22px] md:pb-[26px]">
+        <div ref={scrollRef} className="h-full overflow-y-auto [scrollbar-gutter:stable] px-4 pt-[18px] pb-[22px] md:px-5 md:pt-[22px] md:pb-[26px]">
           <div className="mx-auto w-full max-w-[760px]">
             {isPending && <p className="text-ink-muted text-center text-sm">불러오는 중...</p>}
 
@@ -332,11 +395,31 @@ export default function ChatRoomPage() {
                         <div className="bg-line h-px flex-1" />
                       </div>
                     )}
-                    <div className={`flex items-end gap-1 py-[3px] ${isMine ? 'justify-end' : 'justify-start'}`}>
+                    <div className={`group flex items-end gap-1 py-[3px] ${isMine ? 'justify-end' : 'justify-start'}`}>
                       {/* 안 읽은 사람 수 — 보낸 사람뿐 아니라 방에 있는 모두에게 똑같이 보인다.
                           말풍선 바깥, 화면 중앙 쪽에 둔다(내 메시지는 왼쪽, 받은 메시지는 오른쪽). */}
                       {isMine && notReadCount > 0 && (
                         <span className="text-ink-subtle mb-5 text-[10px]">{notReadCount}</span>
+                      )}
+                      {/* 메뉴 진입점. 시안은 우클릭만 두지만 그러면 **키보드만 쓰는 사용자는
+                          자기 메시지를 지울 방법이 아예 없다**(말풍선은 button도 아니고
+                          tabIndex도 없어 컨텍스트 메뉴 키도 닿지 않는다). 평소엔 보이지 않다가
+                          마우스를 올리거나 Tab으로 포커스가 오면 나타난다. */}
+                      {isMine && !message.is_deleted && (
+                        <button
+                          type="button"
+                          aria-label="메시지 메뉴 열기"
+                          aria-haspopup="menu"
+                          aria-expanded={menu?.id === message.message_id}
+                          onClick={(e) => openMessageMenuFromTrigger(e.currentTarget, message.message_id)}
+                          className="text-ink/[.45] hover:text-ink mb-5 flex h-6 w-6 flex-none items-center justify-center rounded-full opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                            <circle cx="5" cy="12" r="1.6" />
+                            <circle cx="12" cy="12" r="1.6" />
+                            <circle cx="19" cy="12" r="1.6" />
+                          </svg>
+                        </button>
                       )}
                       {/* 받은 메시지 — 카카오톡처럼 왼쪽에 둥근 프사 (행 상단 정렬) */}
                       {!isMine && (
@@ -355,7 +438,8 @@ export default function ChatRoomPage() {
                             구성이 달라지는 쪽이 더 어색하다는 판단. */}
                         {!isMine && (
                           <p className="text-ink/[.6] mb-1 text-[11.5px]">
-                            {senderById.get(message.sender_id)?.nickname ?? '알 수 없음'}
+                            {senderById.get(message.sender_id)?.nickname ??
+                              (isResolvingRoom ? '' : '알 수 없음')}
                           </p>
                         )}
                         {message.is_deleted ? (

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { useLogin } from '../hooks'
+import { useLogin, useLoginRedirectTarget } from '../hooks'
 import GoogleLoginButton from './GoogleLoginButton'
 import { getErrorMessage } from '@/api/errors'
 
@@ -69,9 +69,8 @@ function LoginForm() {
   const { mutate, isPending } = useLogin()
 
   // 가드가 쫓아내면서 붙여둔 쪽지. 로그인 후 원래 가려던 곳으로 돌려보낸다.
-  // (RouteGuards의 <Navigate ... state={{ from: location }} />)
-  const from =
-    (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? '/'
+  // 첫 렌더에 한 번 고정된다 — 아래 navigate가 state를 갈아끼워도 값이 유지된다.
+  const from = useLoginRedirectTarget()
 
   const canSubmit = email.length > 0 && password.length > 0
 

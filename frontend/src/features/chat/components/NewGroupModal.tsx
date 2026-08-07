@@ -112,7 +112,7 @@ export default function NewGroupModal({
       </div>
 
       {/* 본문 — 초대할 사람 카운트·선택 칩·검색·팔로잉 목록 (시안 padding 16/22/18) */}
-      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-[22px] pt-4 pb-[18px]">
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] px-[22px] pt-4 pb-[18px]">
         <div className="mb-[9px] flex items-baseline gap-[9px]">
           <span className="text-ink text-[13px] font-semibold tracking-[-0.01em]">초대할 사람</span>
           <span className="text-ink/[.55] text-[11px] tabular-nums">
