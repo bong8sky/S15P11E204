@@ -32,7 +32,8 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
   const { mutate: toggleLike, isPending: isToggling } = useToggleLike()
   const { mutate: submitComment } = useCreateComment(post.post_id)
   const showToast = useToastStore((state) => state.show)
-  const { mutate: toggleCommentLike, isPending: isTogglingComment } = useToggleCommentLike(
+  const { mutate: toggleCommentLike, isPending: isTogglingComment, variables: togglingCommentId } =
+    useToggleCommentLike(
     post.post_id,
   )
   const { mutate: removeComment } = useDeleteComment(post.post_id)
@@ -47,13 +48,16 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
     isPending: isCommentsPending,
     isError: isCommentsError,
     error: commentsError,
+    refetch: refetchComments,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
   } = usePostComments(post.post_id)
   const comments = data?.pages.flatMap((page) => page.items) ?? []
+  // isError를 enabled에서 빼야 한다 — 실패 후 센티널이 남은 채 enabled가 다시 켜지면
+  // 옵저버가 새로 만들어지며 뷰포트 안 타깃에 즉시 발화해 재요청 루프가 된다.
   const sentinelRef = useIntersectionObserver(fetchNextPage, {
-    enabled: hasNextPage && !isFetchingNextPage,
+    enabled: hasNextPage && !isFetchingNextPage && !isCommentsError,
   })
 
   const handleSubmit = (event: FormEvent) => {
@@ -127,7 +131,7 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
       */}
       {/* 위쪽 안쪽 여백을 두지 않는다 — 여백이 있으면 sticky 헤더가 그 위에 얹혀도
           1px 단위 반올림에서 틈이 생겨 댓글이 스쳐 보인다. 여백은 헤더가 직접 갖는다. */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-[18px] pb-3.5">
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] px-[18px] pb-3.5">
         {/*
           음수 가로 마진으로 스크롤 영역의 안쪽 여백 밖까지 배경을 넓힌다.
           여백 안에만 배경을 깔면 좌우 18px이 뚫린 채로 남아 스크롤할 때 그 틈으로
@@ -138,12 +142,22 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
         <div className="bg-surface border-line text-ink/[.52] sticky top-0 z-[2] -mx-[18px] border-b px-[18px] pt-3 pb-2 text-[12.5px] font-semibold tabular-nums">
           댓글 {post.comment_count}
         </div>
+        {/* 이미 받은 댓글이 있으면 실패해도 목록을 지우지 않는다(FeedList와 같은 규칙). */}
         {isCommentsPending ? (
           <p className="text-ink-subtle py-8 text-center text-sm">불러오는 중...</p>
-        ) : isCommentsError ? (
-          <p className="text-danger py-8 text-center text-sm">
-            {getErrorMessage(commentsError, '댓글을 불러오지 못했습니다.')}
-          </p>
+        ) : isCommentsError && comments.length === 0 ? (
+          <div className="py-8 text-center">
+            <p className="text-danger text-sm">
+              {getErrorMessage(commentsError, '댓글을 불러오지 못했습니다.')}
+            </p>
+            <button
+              type="button"
+              onClick={() => refetchComments()}
+              className="border-line hover:bg-surface-muted mt-3 rounded-lg border px-4 py-2 text-sm"
+            >
+              다시 시도
+            </button>
+          </div>
         ) : comments.length === 0 ? (
           <p className="text-ink-subtle py-8 text-center text-sm">
             아직 댓글이 없어요. 첫 댓글을 남겨보세요!
@@ -173,7 +187,7 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
                       <button
                         type="button"
                         onClick={() => toggleCommentLike(comment.comment_id)}
-                        disabled={isTogglingComment}
+                        disabled={isTogglingComment && togglingCommentId === comment.comment_id}
                         aria-pressed={comment.is_liked}
                         aria-label={comment.is_liked ? '댓글 좋아요 취소' : '댓글 좋아요'}
                         className={[
@@ -224,6 +238,20 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
           </ul>
         )}
         <div ref={sentinelRef} aria-hidden className="h-px" />
+        {isCommentsError && comments.length > 0 && (
+          <div className="py-4 text-center">
+            <p className="text-danger text-[13px]">
+              {getErrorMessage(commentsError, '다음 댓글을 불러오지 못했습니다.')}
+            </p>
+            <button
+              type="button"
+              onClick={() => (hasNextPage ? fetchNextPage() : refetchComments())}
+              className="border-line hover:bg-surface-muted mt-2 rounded-lg border px-3 py-1.5 text-[13px]"
+            >
+              다시 시도
+            </button>
+          </div>
+        )}
         {isFetchingNextPage && (
           <p className="text-ink-subtle py-3 text-center text-sm">더 불러오는 중...</p>
         )}
@@ -373,7 +401,7 @@ function AiSummarySection({
             스크롤은 **상자 안쪽에만** 건다. 블록 전체에 걸면 아래 기술 스택·저장소 링크까지
             갇혀 펼쳐도 밀려 내려오지 않는다.
           */}
-          <div className="border-line bg-brand/[5%] mt-3 max-h-[38vh] overflow-y-auto rounded-lg border px-[15px] py-3.5">
+          <div className="border-line bg-brand/[5%] mt-3 max-h-[38vh] overflow-y-auto [scrollbar-gutter:stable] rounded-lg border px-[15px] py-3.5">
             <MarkdownContent>{post.content}</MarkdownContent>
           </div>
         </div>

@@ -20,7 +20,27 @@ const LOAD_TIMEOUT_MS = 12_000
  * 그래서 실패 화면은 타임아웃(load 자체가 안 오는 경우)만 잡고, 차단으로 흰 화면이
  * 보이는 경우는 상단바의 '새 창에서 열기'가 우회로다.
  */
+/**
+ * 프레임에 띄워도 되는 주소인가.
+ *
+ * (1) http/https가 아니면 거른다 — javascript:·data: 같은 스킴이 iframe src나
+ *     window.open으로 그대로 넘어가면 안 된다.
+ * (2) 우리 오리진은 거른다 — 같은 출처가 되면 sandbox의 allow-same-origin과 맞물려
+ *     프레임이 부모 문서에 접근할 수 있게 되어 격리 전제가 무너진다.
+ * 값은 작성자가 입력한 deploy_url이라 서버 검증만 믿지 않는다.
+ */
+function isSafeDemoUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+    return parsed.origin !== window.location.origin
+  } catch {
+    return false
+  }
+}
+
 export default function DemoStage({ url, title }: { url: string; title: string }) {
+  const safe = isSafeDemoUrl(url)
   const [status, setStatus] = useState<'loading' | 'ok' | 'error'>('loading')
   // key를 바꿔 iframe을 다시 만든다 — src만 다시 넣으면 브라우저가 재시도하지 않을 수 있다.
   const [frameKey, setFrameKey] = useState(0)
@@ -97,7 +117,15 @@ export default function DemoStage({ url, title }: { url: string; title: string }
           </button>
         </div>
       )}
-      {status !== 'error' && (
+      {!safe && (
+        <div className="bg-surface-muted absolute inset-0 flex items-center justify-center p-6">
+          <p className="text-ink-muted text-center text-sm break-keep">
+            이 프로젝트의 배포 주소는 미리보기로 열 수 없어요.
+          </p>
+        </div>
+      )}
+
+      {safe && status !== 'error' && (
         <iframe
           key={frameKey}
           src={url}
@@ -142,7 +170,7 @@ export default function DemoStage({ url, title }: { url: string; title: string }
             </button>
             <button
               type="button"
-              onClick={() => window.open(url, '_blank', 'noopener')}
+              onClick={() => safe && window.open(url, '_blank', 'noopener')}
               className="bg-brand rounded-lg px-4 py-2 text-sm font-semibold text-white"
             >
               새 창에서 열기

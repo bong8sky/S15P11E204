@@ -20,21 +20,27 @@ export default function ToastContainer() {
   const toast = useToastStore((state) => state.toast)
   const dismiss = useToastStore((state) => state.dismiss)
 
-  if (!toast) return null
-
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[var(--hw-toast-bottom)] z-[90] flex justify-center px-4">
-      <button
-        // key로 문구가 바뀔 때 요소를 새로 만든다 — 같은 문구가 연달아 떠도 갱신이 보인다.
-        key={toast.id}
-        type="button"
-        role="status"
-        aria-live={toast.type === 'error' ? 'assertive' : 'polite'}
-        onClick={dismiss}
-        className="bg-ink text-surface pointer-events-auto max-w-[min(90vw,540px)] rounded-[10px] px-5 py-[11px] text-center text-[13.5px] break-keep shadow-lg"
-      >
-        {toast.message}
-      </button>
+    // 컨테이너는 **항상** 렌더한다. 토스트가 뜰 때 컨테이너째로 새로 만들면 라이브 리전이
+    // 내용과 동시에 생겨서 스크린리더가 변화를 못 잡는 경우가 있다 — 리전을 미리 만들어
+    // 두고 안쪽만 갈아끼워야 낭독된다.
+    <div
+      role="status"
+      aria-live={toast?.type === 'error' ? 'assertive' : 'polite'}
+      className="pointer-events-none fixed inset-x-0 bottom-[var(--hw-toast-bottom)] z-[90] flex justify-center px-4"
+    >
+      {toast && (
+        <button
+          // key로 문구가 바뀔 때 요소를 새로 만든다 — 같은 문구가 연달아 떠도 갱신이 보인다.
+          key={toast.id}
+          type="button"
+          aria-label={'알림 닫기: ' + toast.message}
+          onClick={dismiss}
+          className="bg-ink text-surface pointer-events-auto max-w-[min(90vw,540px)] rounded-[10px] px-5 py-[11px] text-center text-[13.5px] break-keep shadow-lg"
+        >
+          {toast.message}
+        </button>
+      )}
     </div>
   )
 }

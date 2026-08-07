@@ -16,6 +16,8 @@ import type {
   ChatMessage,
   ChatMessageListResponse,
   ChatRoomCounterpart,
+  ChatRoomListResponse,
+  ChatRoomSummary,
   ChatRoomUpdateEvent,
   PendingChatMessage,
   RoomDeletedEventFrame,
@@ -35,6 +37,11 @@ import type { QueryClient } from '@tanstack/react-query'
 
 /** 에코가 이 시간 안에 안 오면 실패로 본다. 명세에 정확한 값이 없어 임의로 정했다. */
 const SEND_ECHO_TIMEOUT_MS = 10_000
+/**
+ * 재연결 갭 복구의 최대 반복 조회 횟수(한 번에 20건이므로 최대 200건).
+ * 계약이 깨져 커서가 전진하지 않아도 서버를 무한히 때리지 않게 하는 안전핀이다.
+ */
+const GAP_RECOVERY_MAX_ROUNDS = 10
 const MAX_MESSAGE_LENGTH = 1000
 
 function generateClientMessageId(): string {
@@ -164,6 +171,72 @@ export function resyncDmBadge(queryClient: QueryClient) {
  * +1 방식이 유실·중복으로 어긋질 수 있는 부분은 resyncDmBadge()가 읽음 확인·재연결
  * 시점마다 서버 스냅샷으로 수렴시킨다.
  */
+/**
+ * 대화 목록 캐시에 "이 방에 새 메시지가 왔다"를 직접 반영한다.
+ *
+ * 예전엔 여기서 `invalidateQueries(['chat','room-list'])`를 불렀는데, 이 목록은
+ * **무한 쿼리**라 무효화 한 번에 **그때까지 로드한 모든 페이지**를 다시 받는다.
+ * 메시지가 올 때마다 도는 자리라, 목록을 3페이지까지 내려둔 채 대화하면
+ * 메시지 1건에 요청 3개가 나갔다(상대가 연달아 보내면 그만큼 곱해진다).
+ *
+ * 서버에 다시 묻지 않고 손에 있는 캐시를 고친다:
+ *   1) 그 방의 마지막 메시지 미리보기를 새 메시지로 교체
+ *   2) 안읽음 수는 서버가 준 절대값(unread_count)을 그대로 사용
+ *   3) 목록 정렬이 (마지막 메시지 id, room_id) 내림차순이므로 그 방을 맨 앞으로 이동
+ *
+ * 커서 페이징이라 항목을 페이지 사이에서 옮겨도 다음 요청이 어긋나지 않는다 —
+ * 다음 커서는 items가 아니라 서버가 준 page_info에서 나온다.
+ *
+ * 로드된 페이지에 그 방이 없으면(아직 스크롤로 도달하지 않은 방) 고칠 대상이 없으므로
+ * 무효화로 넘긴다 — 이 경우는 드물고, 어차피 화면에 안 보이는 방이다.
+ */
+function patchRoomListWithMessage(
+  queryClient: QueryClient,
+  event: ChatRoomUpdateEvent,
+) {
+  type RoomListCache = InfiniteData<ChatRoomListResponse, unknown>
+  const caches = queryClient.getQueriesData<RoomListCache>({
+    queryKey: ['chat', 'room-list'],
+  })
+
+  let patchedAny = false
+
+  for (const [key, cache] of caches) {
+    if (!cache || cache.pages.length === 0) continue
+    const target: ChatRoomSummary | undefined = cache.pages
+      .flatMap((page) => page.rooms)
+      .find((room) => room.room_id === event.room_id)
+    // 이 캐시(검색 키워드가 다른 목록 등)에 없는 방이면 건너뛴다.
+    if (!target) continue
+    patchedAny = true
+
+    const updated: ChatRoomSummary = {
+      ...target,
+      last_message: {
+        message_id: event.message.message_id,
+        sender_id: event.message.sender_id,
+        content: event.message.content,
+        is_deleted: event.message.is_deleted,
+        sent_at: event.message.sent_at,
+      },
+      unread_count: event.unread_count,
+    }
+
+    // 원래 자리에서 빼고 맨 앞으로 올린다(정렬이 마지막 메시지 내림차순이므로).
+    const pages = cache.pages.map((page) => ({
+      ...page,
+      rooms: page.rooms.filter((room) => room.room_id !== event.room_id),
+    }))
+    pages[0] = { ...pages[0], rooms: [updated, ...pages[0].rooms] }
+
+    queryClient.setQueryData<RoomListCache>(key, { ...cache, pages })
+  }
+
+  if (!patchedAny) {
+    queryClient.invalidateQueries({ queryKey: ['chat', 'room-list'] })
+  }
+}
+
 export function handleChatRoomUpdateEvent(
   queryClient: QueryClient,
   payload: unknown,
@@ -172,8 +245,8 @@ export function handleChatRoomUpdateEvent(
   const event = payload as ChatRoomUpdateEvent
   if (event.type !== 'CHAT_MESSAGE') return // 이 큐를 나중에 알림도 같이 쓰면 다른 type이 온다.
 
-  // 대화 목록의 마지막 메시지 미리보기·방별 안읽음 수 갱신.
-  queryClient.invalidateQueries({ queryKey: ['chat', 'room-list'] })
+  // 대화 목록의 마지막 메시지 미리보기·방별 안읽음 수 갱신 — 무효화가 아니라 캐시 직접 수정.
+  patchRoomListWithMessage(queryClient, event)
 
   // 그 방의 메시지 캐시에도 반영해 둔다 — payload의 message가 방 topic과 완전히 같은
   // DTO인 이유가 이 용도다(백엔드 주석: "두 경로의 메시지를 같은 코드로 다룬다").
@@ -363,14 +436,30 @@ export function useChatRoomLive(
   // 있었다 — 이제 진입 시점 스냅샷이 있어 그 문제가 해소된다.
   const [readPositions, setReadPositions] = useState<Map<number, number>>(new Map())
   const [pendingMessages, setPendingMessages] = useState<PendingChatMessage[]>([])
+  // 최신 목록을 updater 밖에서도 읽기 위한 거울(재전송 시 부수효과를 updater에 넣지 않으려고).
+  const pendingMessagesRef = useRef<PendingChatMessage[]>(pendingMessages)
+  pendingMessagesRef.current = pendingMessages
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   // clientMessageId -> 에코 타임아웃 타이머. 에코 도착·재전송·삭제 시 정리한다.
   const timeoutsRef = useRef(new Map<string, ReturnType<typeof setTimeout>>())
 
-  // 방을 옮기면(roomId가 바뀌면) 이전 방의 읽음 상태가 새 방에 새어 들어가지 않게 비운다
-  // — 이 컴포넌트는 방을 옮겨도 리마운트되지 않는다(라우트 param만 바뀜).
+  /**
+   * 방을 옮기면(roomId가 바뀌면) 이전 방에 속한 상태를 전부 비운다
+   * — 이 컴포넌트는 방을 옮겨도 리마운트되지 않는다(라우트 param만 바뀜).
+   *
+   * 읽음 상태뿐 아니라 **전송 대기 중인 메시지와 그 에코 타임아웃까지** 함께 비워야 한다.
+   * 예전엔 readPositions만 비워서, A방에서 전송 실패한 말풍선이 B방 대화창에 그대로
+   * 남았고 거기서 재전송을 누르면 publish가 **B방 destination으로 A방 내용을 발행**했다
+   * (publish는 현재 roomId로 만들어진다). 남은 타이머도 정리하지 않으면 B방에 있는
+   * 동안 A방 메시지가 'failed'로 바뀐다.
+   */
   useEffect(() => {
     setReadPositions(new Map())
+    setPendingMessages([])
+    setErrorMessage(null)
+    const timeouts = timeoutsRef.current
+    timeouts.forEach((timer) => clearTimeout(timer))
+    timeouts.clear()
   }, [roomId])
 
   // 이 방을 보는 동안은 개인 큐 push를 뱃지에 올리지 않도록 표시해 둔다
@@ -438,8 +527,10 @@ export function useChatRoomLive(
         )
       }
       appendMessagesToCache(queryClient, roomId, [frame])
-      // 대화 목록의 마지막 메시지 미리보기·안읽음 수도 갱신 대상이라 같이 무효화한다.
-      queryClient.invalidateQueries({ queryKey: ['chat', 'room-list'] })
+      // 대화 목록 갱신은 여기서 하지 않는다. 방 topic 프레임과 개인 큐 이벤트가 **같은
+      // 메시지에 대해 둘 다** 오므로(개인 큐는 다른 화면에 있는 사람용) 여기서도 손대면
+      // 메시지 1건에 목록 갱신이 두세 번 겹친다. 목록은 개인 큐 핸들러
+      // (handleChatRoomUpdateEvent → patchRoomListWithMessage) 한 곳에서만 맞춘다.
 
       // 상대가 보낸 메시지를 지금 방을 보고 있는 중에 실시간으로 받았다 = 바로 읽음.
       // 내가 보낸 메시지(에코)는 스스로 읽음 처리할 필요가 없으니 대상에서 뺀다.
@@ -518,17 +609,37 @@ export function useChatRoomLive(
     const lastMessage = lastPage?.messages[lastPage.messages.length - 1]
     if (!lastMessage) return // 아직 메시지를 한 번도 못 받았으면(초기 로드 전) 복구할 갭이 없다.
 
-    getChatMessages(roomId, { after: lastMessage.message_id })
-      .then((result) => {
+    /**
+     * has_next가 true면 **끊긴 동안 쌓인 게 한 페이지를 넘었다는 뜻**이라 이어서 더 받는다.
+     * 한 번만 조회하던 시절엔 활성 그룹방에서 수십 초만 끊겨도(한 응답이 20건 상한)
+     * 오래된 20건만 채워지고 나머지는 캐시에 안 들어왔다. 그 뒤 실시간 수신분은 마지막
+     * 페이지 뒤에 붙으므로 화면상 대화 중간이 빈 채로 이어졌고, 읽음 워터마크도 실제
+     * 최신보다 뒤처진 id로 발행됐다.
+     *
+     * 커서는 직전 응답의 newest_message_id다. 서버가 안 주면(빈 응답 등) 멈춘다.
+     * 반복 상한을 두는 이유: 커서가 전진하지 않는 계약 위반이 생겨도 무한 루프로
+     * 서버를 때리지 않게 하려는 안전핀이다. 상한에 걸린 나머지는 다음 재연결 때 이어받는다.
+     */
+    const recoverGap = async (afterMessageId: number) => {
+      let cursor = afterMessageId
+      let received = 0
+      for (let round = 0; round < GAP_RECOVERY_MAX_ROUNDS; round += 1) {
+        const result = await getChatMessages(roomId, { after: cursor })
         appendMessagesToCache(queryClient, roomId, result.messages)
-        if (result.messages.length > 0) {
-          queryClient.invalidateQueries({ queryKey: ['chat', 'room-list'] })
-        }
-      })
-      .catch(() => {
-        // 갭 복구 실패해도 앱은 계속 써야 한다 — 메시지 몇 개를 못 받는 정도로 감수한다.
-        // 다음 재연결 때 다시 시도되므로 별도 재시도 로직은 안 둔다.
-      })
+        received += result.messages.length
+        const nextCursor = result.page_info.newest_message_id
+        if (!result.page_info.has_next || nextCursor === null || nextCursor <= cursor) break
+        cursor = nextCursor
+      }
+      if (received > 0) {
+        queryClient.invalidateQueries({ queryKey: ['chat', 'room-list'] })
+      }
+    }
+
+    void recoverGap(lastMessage.message_id).catch(() => {
+      // 갭 복구 실패해도 앱은 계속 써야 한다 — 메시지 몇 개를 못 받는 정도로 감수한다.
+      // 다음 재연결 때 다시 시도되므로 별도 재시도 로직은 안 둔다.
+    })
   }, [socketStatus, queryClient, roomId])
 
   const publish = useCallback(
@@ -583,14 +694,19 @@ export function useChatRoomLive(
 
   const retryMessage = useCallback(
     (clientMessageId: string) => {
-      setPendingMessages((prev) => {
-        const target = prev.find((m) => m.client_message_id === clientMessageId)
-        if (!target) return prev
-        publish(clientMessageId, target.content)
-        return prev.map((m) =>
+      // updater는 순수해야 한다. 안에서 publish를 부르면 React가 updater를 두 번
+      // 실행하는 상황(StrictMode 개발 모드)에서 같은 client_message_id로 SEND가 두 번
+      // 나가고, 타이머 Map도 덮어써져 첫 타이머가 정리되지 않은 채 남는다.
+      const target = pendingMessagesRef.current.find(
+        (m) => m.client_message_id === clientMessageId,
+      )
+      if (!target) return
+      publish(clientMessageId, target.content)
+      setPendingMessages((prev) =>
+        prev.map((m) =>
           m.client_message_id === clientMessageId ? { ...m, status: 'pending' } : m,
-        )
-      })
+        ),
+      )
     },
     [publish],
   )

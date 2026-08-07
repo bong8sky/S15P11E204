@@ -29,7 +29,7 @@ export default function UserAvatar({
       aria-hidden
       className={`${className} border-line bg-surface-sunken text-ink flex shrink-0 items-center justify-center rounded-full border text-sm font-semibold`}
     >
-      {user.nickname?.charAt(0) ?? '?'}
+      {user.nickname?.trim().charAt(0) || '?'}
     </span>
   )
 }

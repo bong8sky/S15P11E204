@@ -167,7 +167,7 @@ export default function FollowListModal({ tab }: { tab: 'followers' | 'following
           flex-col + 행 flex-none: 행이 눌려 찌그러지지 않게(스크롤 컨테이너의 기본 축소 방지),
           그리고 빈 상태 문구를 m-auto 하나로 가운데 세우려고. */}
       <div
-        className="flex flex-none flex-col overflow-y-auto px-5 pt-1.5 pb-4"
+        className="flex flex-none flex-col overflow-y-auto [scrollbar-gutter:stable] px-5 pt-1.5 pb-4"
         style={{ height: `clamp(120px, calc(84vh - ${HEADER_HEIGHT}px), ${LIST_HEIGHT}px)` }}
       >
         {isPending && <p className="text-ink-muted m-auto text-sm">불러오는 중...</p>}

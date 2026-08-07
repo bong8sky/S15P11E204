@@ -68,7 +68,14 @@ function Section({
 function ProfileSettingsForm() {
   const myUserId = useAuthStore((state) => state.userId)
   const { data: profile } = useUserProfile(myUserId ?? undefined)
-  const { data: github } = useUserGithub(myUserId ?? undefined)
+  // 3상태다 — 객체(연동됨) / null(미연동) / undefined(조회 중이거나 실패).
+  // GithubSummary와 같은 계약이라 판정도 같은 방식으로 한다(hooks.ts 주석 참고).
+  const {
+    data: github,
+    isLoading: isGithubLoading,
+    isFetching: isGithubFetching,
+    refetch: refetchGithub,
+  } = useUserGithub(myUserId ?? undefined)
   // 마스터 목록은 **전체 타입**을 받는다. TECH만 받으면 서버가 돌려준 관심 태그 중
   // DOMAIN·POSITION(예: Backend, DevOps)을 이름으로 풀지 못해 칩이 통째로 사라졌다 —
   // "4 / 12"인데 칩은 하나만 뜨던 원인. 이 화면이 저장하는 값(interest_tag_ids)과
@@ -110,14 +117,24 @@ function ProfileSettingsForm() {
 
   // 프로필이 로딩되면 현재 값으로 폼을 딱 한 번만 채운다. 매번 반영하면, 저장 중
   // 백그라운드 refetch가 편집 중이던 입력을 덮어써버릴 수 있다.
+  /** 이번에 고른 파일을 이미 업로드했다면 그 URL — 저장 재시도 시 중복 업로드를 막는다. */
+  const uploadedImageUrlRef = useRef<string | undefined>(undefined)
   const hasInitialized = useRef(false)
   useEffect(() => {
     if (hasInitialized.current || !profile) return
+    // 사용자가 이미 입력을 시작했으면 주입하지 않는다. cold cache로 들어와 곧바로
+    // 타이핑하면 수백 ms 뒤 도착한 응답이 그 입력을 서버 값으로 덮어썼다 —
+    // isDirty는 true로 남아 '저장하지 않은 변경' 표시만 뜬 채 옛 값을 저장하게 된다.
+    if (isDirty) {
+      hasInitialized.current = true
+      return
+    }
     hasInitialized.current = true
     setNickname(profile.nickname ?? '')
     setIntroduce(profile.introduce ?? '')
     setExistingImageUrl(profile.profile_image_url)
-  }, [profile])
+    // isDirty가 deps에 있어도 hasInitialized 가드 때문에 주입은 한 번뿐이다.
+  }, [profile, isDirty])
 
   /**
    * 관심 태그 복원 — 프로필과 **별개 쿼리**라 도착 시점이 달라 초기화도 따로 한다.
@@ -171,6 +188,7 @@ function ProfileSettingsForm() {
     }
     setErrorMessage('')
     setImageFile(file)
+    uploadedImageUrlRef.current = undefined // 다른 파일이므로 이전 업로드 결과는 못 쓴다
     setDirty(true)
     setNewImagePreviewUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev)
@@ -185,6 +203,7 @@ function ProfileSettingsForm() {
    */
   function resetAvatar() {
     setImageFile(null)
+    uploadedImageUrlRef.current = undefined
     setNewImagePreviewUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev)
       return null
@@ -339,14 +358,22 @@ function ProfileSettingsForm() {
 
     let profileImageUrl: string | undefined
     if (imageFile) {
-      setIsUploading(true)
-      try {
-        profileImageUrl = await uploadFile(imageFile)
-      } catch (error) {
-        setErrorMessage(getErrorMessage(error, '이미지 업로드에 실패했습니다.'))
-        return
-      } finally {
-        setIsUploading(false)
+      // 이미 올린 파일이면 다시 올리지 않는다. 저장이 닉네임 중복 등으로 실패한 뒤
+      // 재시도하면 같은 이미지가 또 업로드돼, 아무 레코드도 가리키지 않는 고아 파일이
+      // 스토리지에 쌓였다(프로필이 참조하는 건 마지막 것 하나뿐이다).
+      if (uploadedImageUrlRef.current) {
+        profileImageUrl = uploadedImageUrlRef.current
+      } else {
+        setIsUploading(true)
+        try {
+          profileImageUrl = await uploadFile(imageFile)
+          uploadedImageUrlRef.current = profileImageUrl
+        } catch (error) {
+          setErrorMessage(getErrorMessage(error, '이미지 업로드에 실패했습니다.'))
+          return
+        } finally {
+          setIsUploading(false)
+        }
       }
     } else if (existingImageUrl === '') {
       // "기본값으로"를 눌러 비운 상태 — 빈 문자열을 보내야 서버 값이 실제로 지워진다.
@@ -503,7 +530,7 @@ function ProfileSettingsForm() {
                 )}
               </div>
               <p className="text-ink/[.55] text-[12.5px] leading-[1.6] break-keep">
-                정사각형 PNG·JPG, 2MB 이하. 없으면 이름 첫 글자로 표시돼요.
+                JPG·PNG·WebP·GIF, 5MB 이하. 정사각형을 권장해요. 없으면 이름 첫 글자로 표시돼요.
               </p>
             </div>
           </div>
@@ -658,7 +685,21 @@ function ProfileSettingsForm() {
               <path d="M9 18c-4.51 2-5-2-7-2" />
             </svg>
             <div className="min-w-0 flex-1">
-              {github ? (
+              {/* undefined를 '연동되지 않음'으로 접으면 안 된다. 조회가 실패한 계정은 대개
+                  연동돼 있는데 "연동하세요"가 뜨고, 그 화면에서는 **연동 해제 버튼에 닿을
+                  방법이 아예 없어진다.** 그래서 null(미연동)과 별개로 다룬다. */}
+              {github === undefined ? (
+                <>
+                  <p className="text-ink text-[13.5px]">
+                    {isGithubLoading ? '연동 상태를 확인하는 중...' : '연동 상태를 불러오지 못했어요.'}
+                  </p>
+                  <p className="text-ink/[.55] mt-[3px] text-[12px]">
+                    {isGithubLoading
+                      ? '잠시만 기다려 주세요.'
+                      : '잠시 후 다시 시도해 주세요.'}
+                  </p>
+                </>
+              ) : github ? (
                 <>
                   <p className="text-ink truncate font-mono text-[13px]">
                     github.com/{github.github_login}
@@ -689,20 +730,33 @@ function ProfileSettingsForm() {
                 </>
               )}
             </div>
-            {/* 시안의 알약 버튼 — 연동됨이면 흐린 테두리 '연동 해제', 아니면 주황 테두리 '연동하기'. */}
-            <button
-              type="button"
-              onClick={() => requestGithubAction(github ? 'disconnect' : 'connect')}
-              disabled={isDisconnecting}
-              className={[
-                'min-h-9 flex-none rounded-full border px-[15px] text-[13px] transition-colors disabled:opacity-45',
-                github
-                  ? 'border-line text-ink/[.62] hover:bg-ink/[.07]'
-                  : 'border-brand text-brand-strong hover:bg-brand/10',
-              ].join(' ')}
-            >
-              {github ? (isDisconnecting ? '해제하는 중...' : '연동 해제') : '연동하기'}
-            </button>
+            {/* 시안의 알약 버튼 — 연동됨이면 흐린 테두리 '연동 해제', 아니면 주황 테두리 '연동하기'.
+                상태를 모르는 동안(undefined)에는 연동/해제 중 무엇을 눌러야 할지 알 수 없으므로
+                '다시 시도'로 바꿔 조회부터 끝내게 한다. */}
+            {github === undefined ? (
+              <button
+                type="button"
+                onClick={() => void refetchGithub()}
+                disabled={isGithubFetching}
+                className="border-line text-ink/[.62] hover:bg-ink/[.07] min-h-9 flex-none rounded-full border px-[15px] text-[13px] transition-colors disabled:opacity-45"
+              >
+                {isGithubFetching ? '확인 중...' : '다시 시도'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => requestGithubAction(github ? 'disconnect' : 'connect')}
+                disabled={isDisconnecting}
+                className={[
+                  'min-h-9 flex-none rounded-full border px-[15px] text-[13px] transition-colors disabled:opacity-45',
+                  github
+                    ? 'border-line text-ink/[.62] hover:bg-ink/[.07]'
+                    : 'border-brand text-brand-strong hover:bg-brand/10',
+                ].join(' ')}
+              >
+                {github ? (isDisconnecting ? '해제하는 중...' : '연동 해제') : '연동하기'}
+              </button>
+            )}
           </div>
         </Section>
 

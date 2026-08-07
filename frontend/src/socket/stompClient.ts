@@ -87,9 +87,13 @@ function scheduleReconnect() {
     return
   }
   setStatus('reconnecting')
+  // 앞서 잡아둔 타이머가 남아 있으면 버린다 — onStompError와 onWebSocketClose가 잇달아
+  // 오면 예약이 겹쳐 같은 시각에 connectStomp가 두 번 불릴 수 있다.
+  if (reconnectTimer) clearTimeout(reconnectTimer)
   const delay = INITIAL_RECONNECT_DELAY_MS * 2 ** reconnectAttempt // 1s→2s→4s→8s→16s
   reconnectAttempt += 1
   reconnectTimer = setTimeout(() => {
+    reconnectTimer = null
     // 재시도 시점의 "현재" 토큰을 다시 읽는다(명세: 검증 실패 시 토큰 재발급 후 재시도) —
     // 처음 연결할 때 쓴 토큰을 그대로 재사용하면, 그게 만료된 게 원인이었을 경우
     // 5번 다 똑같은 이유로 실패한다. api/client.ts의 401 인터셉터가 그 사이 다른
@@ -113,7 +117,21 @@ export function connectStomp(accessToken: string) {
 
   setStatus(reconnectAttempt > 0 ? 'reconnecting' : 'connecting')
 
-  client = new Client({
+  /*
+   * 아래 콜백들은 **자기를 만든 클라이언트가 아직 현역일 때만** 동작해야 한다.
+   *
+   * deactivate()는 즉시 끝나지 않아서, 정리한 옛 연결의 onWebSocketClose가 새 연결을
+   * 만든 뒤에 도착할 수 있다. 그때 콜백이 전역 `client`를 그냥 null로 밀면 방금 만든
+   * 멀쩡한 클라이언트의 참조가 사라진다 — 소켓은 살아서 구독을 계속 받는데 코드는
+   * 그 존재를 모르니, 다음 connectStomp가 `if (client) return` 가드를 통과해 연결이
+   * 하나 더 생기고 개인 큐가 이중으로 구독된다(같은 알림이 두 번 뜬다).
+   * 지역 변수로 자기 인스턴스를 붙잡아 두고 매 콜백 첫 줄에서 대조한다.
+   */
+  let self: Client | null = null
+
+  const isStale = () => client !== self
+
+  self = new Client({
     brokerURL: socketUrl(),
     // STOMP CONNECT 프레임 헤더로 인증한다 — HTTP Authorization 헤더가 아니다.
     // 핸드셰이크(HTTP Upgrade) 요청 자체엔 브라우저가 커스텀 헤더를 못 붙이기 때문.
@@ -121,19 +139,33 @@ export function connectStomp(accessToken: string) {
     // 내장 재연결(고정 딜레이) 대신 지수 백오프를 직접 제어하려고 끈다.
     reconnectDelay: 0,
     onConnect: () => {
+      if (isStale()) return
       reconnectAttempt = 0
       setStatus('connected')
       subscribePersonalQueue()
       subscribeErrorQueue()
     },
     onStompError: () => {
-      // CONNECT 검증 실패(토큰 만료 등). 재발급은 이 모듈의 책임이 아니라서(순환 의존
-      // 방지 — api/client.ts가 이미 재발급을 담당) 여기서는 연결만 정리한다. 다음
-      // connectStomp() 호출(재발급 성공 후 등) 때 새 토큰으로 다시 시도된다.
-      client?.deactivate()
+      if (isStale()) return
+      /*
+       * CONNECT 검증 실패(토큰 만료 등). 재발급은 이 모듈의 책임이 아니다
+       * (순환 의존 방지 — api/client.ts가 재발급을 담당).
+       *
+       * 예전엔 여기서 연결만 정리하고 "다음 connectStomp 호출 때 다시 시도된다"고
+       * 적어 뒀는데, **그 호출을 하는 곳이 없었다.** 로그인 경계(main.tsx)는 토큰이
+       * null→값으로 바뀔 때만 연결하므로, 이미 로그인된 상태에서 토큰이 만료돼
+       * CONNECT가 거절되면 재발급이 끝나도 소켓은 영영 끊긴 채였고 새로고침 말고는
+       * 복구할 방법이 없었다. 그래서 여기서도 재연결 스케줄에 태운다 — 재시도 시점에
+       * 스토어에서 최신 토큰을 다시 읽으므로(scheduleReconnect) 그 사이 재발급이
+       * 끝났으면 새 토큰으로 붙는다.
+       */
+      void self?.deactivate()
       client = null
+      scheduleReconnect()
     },
     onWebSocketClose: () => {
+      // 이미 교체된 옛 인스턴스의 뒤늦은 close는 무시한다(위 isStale 주석 참고).
+      if (isStale()) return
       // status가 'idle'이면 disconnectStomp()로 의도된 종료 — 재연결 안 한다.
       if (status === 'idle') return
       // ⚠️ 버그 수정: 여기서 client를 비워주지 않으면, 잠시 뒤 scheduleReconnect가
@@ -146,6 +178,7 @@ export function connectStomp(accessToken: string) {
     },
   })
 
+  client = self
   client.activate()
 }
 

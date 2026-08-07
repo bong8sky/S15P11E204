@@ -107,7 +107,7 @@ export default function ChatRoomList({ onToast }: { onToast: (message: string) =
         </div>
       </div>
 
-      <div className="flex-1 overflow-x-hidden overflow-y-auto">
+      <div className="flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]">
         {isPending && <p className="text-ink-muted p-4 text-sm">불러오는 중...</p>}
 
         {!isPending && rooms.length === 0 && debouncedKeyword && (

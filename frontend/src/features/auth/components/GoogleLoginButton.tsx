@@ -1,4 +1,4 @@
-import { useLocation } from 'react-router-dom'
+import { useLoginRedirectTarget } from '../hooks'
 
 const GOOGLE_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth'
 const REDIRECT_PATH = '/oauth/callback/google'
@@ -15,11 +15,10 @@ export const OAUTH_FROM_KEY = 'oauth:google:from'
  * 갔다 오는 전체 페이지 이동이라 React Router의 location.state로는 못 들고 다닌다.
  */
 function GoogleLoginButton() {
-  const location = useLocation()
+  // 로그인 폼과 같은 값을 쓴다 — 클릭 시점에 다시 읽으면 폼이 갈아끼운 state 때문에 목적지를 잃는다.
+  const from = useLoginRedirectTarget()
 
   function handleClick() {
-    const from =
-      (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? '/'
     const nonce = crypto.randomUUID()
     sessionStorage.setItem(OAUTH_NONCE_KEY, nonce)
     sessionStorage.setItem(OAUTH_FROM_KEY, from)

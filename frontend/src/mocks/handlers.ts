@@ -1276,8 +1276,11 @@ export const handlers = [
     const authHeader = request.headers.get('Authorization')
     const url = new URL(request.url)
     const keyword = (url.searchParams.get('keyword') ?? '').trim().toLowerCase()
-    const beforeLastMessageId = Number(url.searchParams.get('beforeLastMessageId')) || null
-    const beforeRoomId = Number(url.searchParams.get('beforeRoomId')) || null
+    // 쿼리 파라미터는 snake_case다 — 앱이 그렇게 보낸다(features/chat/api.ts getChatRooms).
+    // camelCase로 읽던 동안은 커서가 항상 null이라 아래 필터가 통째로 죽은 코드였고,
+    // 목 모드에서 대화 목록 무한 스크롤이 같은 첫 페이지만 반복해 돌려줬다.
+    const beforeLastMessageId = Number(url.searchParams.get('before_last_message_id')) || null
+    const beforeRoomId = Number(url.searchParams.get('before_room_id')) || null
     const size = Number(url.searchParams.get('size')) || 20
 
     const myRoomEntries = [...mockChatRooms.entries()]
@@ -1600,7 +1603,11 @@ export const handlers = [
       data: {
         feeds,
         page_info: {
-          next_cursor: feeds.length > 0 ? feeds[feeds.length - 1].post_id : null,
+          // 실계약에서 메인 피드 커서만 **불투명 문자열**이다(types.ts FeedPageInfo 주석).
+          // 목이 숫자(post_id)를 내리면 목 모드에서만 통하는 계약이 되어, 커서를 문자열로
+          // 다루는 코드(길이·인코딩 가정)가 실서버에서 깨져도 목에선 안 드러난다.
+          next_cursor:
+            feeds.length > 0 ? String(feeds[feeds.length - 1].post_id) : null,
           has_next: filtered.length > size,
         },
       },
@@ -2340,20 +2347,17 @@ export const handlers = [
     if (viewerId !== null) upsertSearchHistory(viewerId, keyword, type)
 
     if (type === 'ALL') {
-      const users = searchUsersMock(keyword)
-      const posts = searchPostsMock(keyword)
-      const stacks = searchStacksMock(keyword)
+      // 실계약(be-search 실측)은 래퍼도 has_more도 없는 **평면 배열 3개**다.
+      // 예전 목은 노션 임시 명세의 `results.{users,posts,stacks}` 모양이라, 목 모드로
+      // 검색하면 SearchResultsAll이 users를 undefined로 읽어 화면이 통째로 죽었다.
+      // 자르지도 않는다 — 상위 3건 커트와 '더보기' 판정은 프론트가 한다(types.ts 주석).
       return HttpResponse.json({
         status: 'SUCCESS',
         message: '검색 성공',
         data: {
-          keyword,
-          type,
-          results: {
-            users: { items: users.slice(0, 3), has_more: users.length > 3 },
-            posts: { items: posts.slice(0, 3), has_more: posts.length > 3 },
-            stacks: { items: stacks.slice(0, 3), has_more: stacks.length > 3 },
-          },
+          users: searchUsersMock(keyword),
+          posts: searchPostsMock(keyword),
+          tech_stack_posts: searchStacksMock(keyword),
         },
       })
     }
@@ -2374,21 +2378,18 @@ export const handlers = [
     const filtered =
       cursorId === null ? source : source.filter((item) => idOf(item) < cursorId)
     const items = filtered.slice(0, limit)
-    const groupKey = type === 'USER' ? 'users' : type === 'POST' ? 'posts' : 'stacks'
+    const hasNext = filtered.length > limit
+    // 실계약은 `{ items, has_next, next_cursor }` 평면이고, next_cursor는 더 없으면
+    // 키 자체가 빠진다(non_null 생략) — 앱 타입도 optional이다(SearchTabResponse).
     return HttpResponse.json({
       status: 'SUCCESS',
       message: '검색 성공',
       data: {
-        keyword,
-        type,
-        results: {
-          [groupKey]: {
-            items,
-            next_cursor:
-              items.length > 0 ? String(idOf(items[items.length - 1])) : null,
-            has_next: filtered.length > limit,
-          },
-        },
+        items,
+        has_next: hasNext,
+        ...(hasNext && items.length > 0
+          ? { next_cursor: String(idOf(items[items.length - 1])) }
+          : {}),
       },
     })
   }),
@@ -2405,41 +2406,28 @@ export const handlers = [
     }
     const limitParam = Number(new URL(request.url).searchParams.get('limit'))
     const limit = limitParam > 0 ? Math.min(limitParam, 20) : 10
+    // 실계약은 배열 그 자체이고 필드명도 search_id / search_type이다.
+    // `{ recent: [...] }`로 감싸 두던 동안은 RecentSearchList가 객체를 순회하려다
+    // TypeError를 냈고, 검색바가 있는 **모든 화면**이 렌더에 실패했다.
+    // 저장 구조는 그대로 두고(history_id/type) 응답 경계에서만 계약 이름으로 옮긴다.
     return HttpResponse.json({
       status: 'SUCCESS',
       message: '최근 검색어 조회 성공',
-      data: { recent: (mockSearchHistory.get(viewerId) ?? []).slice(0, limit) },
-    })
-  }),
-
-  // ── 검색 기록 저장/갱신 — 결과 클릭 신호를 기록 순위에 반영 ──
-  http.post('/api/search/history', async ({ request }) => {
-    const viewerId = getViewerId(request)
-    if (viewerId === null) {
-      return HttpResponse.json(
-        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
-        { status: 401 },
-      )
-    }
-    const body = (await request.json()) as { keyword?: string; type?: string } | null
-    const keyword = body?.keyword?.trim()
-    const type = body?.type
-    if (!keyword || !type || !SEARCH_TYPES.includes(type as MockSearchType)) {
-      return HttpResponse.json(
-        { status: 'FAIL', code: 'COMMON_INVALID_PARAM', message: '잘못된 요청입니다.' },
-        { status: 400 },
-      )
-    }
-    upsertSearchHistory(viewerId, keyword, type as MockSearchType)
-    return HttpResponse.json({
-      status: 'SUCCESS',
-      message: '검색 기록이 갱신되었습니다.',
-      data: null,
+      data: (mockSearchHistory.get(viewerId) ?? []).slice(0, limit).map((h) => ({
+        search_id: h.history_id,
+        keyword: h.keyword,
+        search_type: h.type,
+        searched_at: h.searched_at,
+      })),
     })
   }),
 
   // ── 검색 기록 삭제 (개별) — 204 No Content ──
-  http.delete('/api/search/history/:historyId', ({ request, params }) => {
+  // 경로는 /recent다. 앱은 /api/search/recent/:id를 부르는데(features/search/api.ts,
+  // 'SearchController 확인 — /history는 존재한 적 없다') 목만 /history에 걸려 있어서,
+  // 목 모드에서 ✕를 누르면 핸들러를 못 만나 실서버로 bypass되고 가짜 JWT라 401 →
+  // 재발급도 401 → clearAuth로 로그인 화면까지 튕겼다.
+  http.delete('/api/search/recent/:searchId', ({ request, params }) => {
     const viewerId = getViewerId(request)
     if (viewerId === null) {
       return HttpResponse.json(
@@ -2447,7 +2435,7 @@ export const handlers = [
         { status: 401 },
       )
     }
-    const historyId = Number(params.historyId)
+    const historyId = Number(params.searchId)
     const list = mockSearchHistory.get(viewerId) ?? []
     const index = list.findIndex((h) => h.history_id === historyId)
     if (index === -1) {
@@ -2463,7 +2451,7 @@ export const handlers = [
   }),
 
   // ── 검색 기록 삭제 (전체) — 204 No Content ──
-  http.delete('/api/search/history', ({ request }) => {
+  http.delete('/api/search/recent', ({ request }) => {
     const viewerId = getViewerId(request)
     if (viewerId === null) {
       return HttpResponse.json(

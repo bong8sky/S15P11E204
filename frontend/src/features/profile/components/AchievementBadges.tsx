@@ -209,9 +209,18 @@ export default function AchievementBadges({
   // 카운트업이 실제로 돌았는가. 업적이 1350ms 뒤에 도착하면 인트로는 카운트업을 건너뛰므로
   // (useProfileIntro 주석) 그때는 연출 없이 최종 "+N"을 바로 그린다.
   const counted = moreN >= 2
-  const moreShown = counted ? Math.max(1, Math.min(moreN, rest)) : rest
   // 인트로 연출(색 램프·링·팝)을 적용할지 — 인트로가 끝나면 상시 스타일로 넘어간다(명세 5.3).
   const counting = intro && counted && !reduce
+  /**
+   * 화면에 찍는 숫자. **연출이 도는 동안만** 카운트업 값(moreN)을 쓰고, 끝나면 실제로
+   * 접힌 개수(rest)로 돌아간다.
+   *
+   * 예전엔 '한 번이라도 돌았나(counted)'로 갈라서 연출이 끝난 뒤에도 moreN에 머물렀다.
+   * moreN은 카운트업이 돌던 시점의 rest에서 얼어붙는데 연출은 한 번만 도므로, 창을 좁혀
+   * 접히는 개수가 늘면(5 → 7) 화면은 계속 '+5'였다. 바로 아래 aria-label은 rest를 써서
+   * 스크린리더만 '7개 더 보기'라고 읽는 어긋남까지 있었다.
+   */
+  const moreShown = counting ? Math.max(1, Math.min(moreN, rest)) : rest
 
   const cProg = rest > 1 ? Math.min(1, (moreShown - 1) / (rest - 1)) : 1
   const cRamp = Math.pow(cProg, 1.15)

@@ -58,12 +58,25 @@ export const router = createBrowserRouter([
        */
       { path: '/oauth/callback/google', element: <OAuthCallbackPage /> },
 
+      /*
+       * 비밀번호 재설정도 중립지대다.
+       *
+       * PublicOnlyRoute 안에 있을 때 문제가 있었다: 이 화면은 ?token= 유무로 "재설정 요청"과
+       * "새 비밀번호 확정"을 가르는데, 가드는 accessToken이 있으면 쿼리스트링을 보지 않고
+       * 무조건 redirectTo(기본 '/')로 보낸다. 새로고침 시 bootstrapAuth가 HttpOnly refresh
+       * 쿠키로 silent refresh에 성공하면 로그인 세션이 살아 있는 셈이라, 메일로 받은
+       * /password/reset?token=... 링크가 아무 안내 없이 피드로 튕기고 주소창의 token도
+       * 사라졌다. 사용자는 링크가 깨진 줄 알고 재발송만 반복하게 된다.
+       *
+       * ProtectedRoute도 아니다 — 비밀번호를 잊은 사람이 오는 화면이라 미인증이 정상이다.
+       */
+      { path: '/password/reset', element: <PasswordResetPage /> },
+
       {
         element: <PublicOnlyRoute />,
         children: [
           { path: '/login', element: <LoginPage /> },
           { path: '/signup', element: <SignupPage /> },
-          { path: '/password/reset', element: <PasswordResetPage /> },
         ],
       },
 

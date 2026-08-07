@@ -62,6 +62,15 @@ useAuthStore.subscribe((state, prevState) => {
     disconnectStomp()
     useBadgeStore.getState().setDmUnreadCount(0)
     useBadgeStore.getState().setNotificationUnreadCount(0)
+    // 로그아웃하면 서버 캐시도 통째로 버린다. 안 그러면 **다음에 로그인한 사람에게 이전
+    // 사용자의 데이터가 그대로 보인다** — queryClient는 모듈 싱글턴이고 로그인/로그아웃이
+    // 전부 SPA 내비게이션이라 새로고침이 없으며, 캐시 키 중에는 사용자 id가 안 들어간 것이
+    // 많다(['posts','feed',type] · ['chat','room-list',keyword] · ['notifications','list',filter]).
+    // staleTime이 30초라 그 안에 계정을 바꿔 로그인하면 요청조차 나가지 않고 옛 화면이 뜬다.
+    //
+    // 이 자리에 두는 이유: 명시적 로그아웃(useLogout)과 재발급 실패로 인한 강제 로그아웃
+    // (api/client.ts의 clearAuth)이 둘 다 이 경계를 지난다.
+    queryClient.clear()
   }
 })
 

@@ -41,19 +41,27 @@ export function useNotifications(filter: NotificationFilter) {
 
 type ListCache = InfiniteData<NotificationListResponse, number | undefined>
 
-/** 열려 있는 모든 필터의 목록 캐시에 같은 변환을 적용한다(전체·읽지 않음 두 벌이 있다). */
+/**
+ * 열려 있는 모든 필터의 목록 캐시를 손본다(전체·읽지 않음 두 벌이 있다).
+ * 변환 함수는 그 캐시가 어느 필터의 것인지 함께 받는다 — 같은 사건이라도
+ * '전체'는 표시만 바꾸고 '읽지 않음'은 목록에서 빼야 하기 때문.
+ */
 function updateListCaches(
   queryClient: QueryClient,
-  update: (page: NotificationListResponse) => NotificationListResponse,
+  update: (
+    page: NotificationListResponse,
+    filter: NotificationFilter,
+  ) => NotificationListResponse,
 ) {
   const snapshot = queryClient.getQueriesData<ListCache>({
     queryKey: ['notifications', 'list'],
   })
   for (const [key, cache] of snapshot) {
     if (!cache) continue
+    const filter = key[2] as NotificationFilter
     queryClient.setQueryData<ListCache>(key, {
       ...cache,
-      pages: cache.pages.map(update),
+      pages: cache.pages.map((page) => update(page, filter)),
     })
   }
   return snapshot
@@ -76,14 +84,26 @@ export function useMarkNotificationRead() {
 
       // 두 필터('전체'·'읽지 않음')가 각각 캐시를 갖는다 — 열려 있는 쪽만 고치면
       // 탭을 옮겼을 때 옛 상태가 그대로 보인다. 있는 캐시를 모두 손본다.
-      const snapshot = updateListCaches(queryClient, (page) => ({
-        ...page,
-        items: page.items.map((item) =>
-          item.notification_id === notificationId
-            ? { ...item, is_read: true }
-            : item,
-        ),
-      }))
+      // '전체'는 읽음 표시만 바꾸고, '읽지 않음'은 목록에서 뺀다 — 그래야 서버에
+      // 다시 물어보지 않아도 두 탭이 다 맞는다. 커서 페이징이라 로컬에서 한 건을 빼도
+      // 페이지 경계가 어긋나지 않는다(오프셋 페이징인 댓글 목록과 다른 점).
+      const snapshot = updateListCaches(queryClient, (page, filter) =>
+        filter === 'UNREAD'
+          ? {
+              ...page,
+              items: page.items.filter(
+                (item) => item.notification_id !== notificationId,
+              ),
+            }
+          : {
+              ...page,
+              items: page.items.map((item) =>
+                item.notification_id === notificationId
+                  ? { ...item, is_read: true }
+                  : item,
+              ),
+            },
+      )
 
       // 레일 뱃지도 같이 내린다(뱃지 감소는 로컬 반영 — CLAUDE.md "뱃지 동기화").
       const prevCount = useBadgeStore.getState().notificationUnreadCount
@@ -99,10 +119,7 @@ export function useMarkNotificationRead() {
         useBadgeStore.getState().setNotificationUnreadCount(context.prevCount)
       }
     },
-    onSettled: () => {
-      // '읽지 않음' 목록에서는 읽은 항목이 빠져야 하므로 서버에 다시 물어본다.
-      queryClient.invalidateQueries({ queryKey: ['notifications'] })
-    },
+
   })
 }
 

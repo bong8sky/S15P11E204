@@ -1,5 +1,6 @@
 import { useParams } from 'react-router-dom'
 import PostDetailModal from '@/features/feed/components/PostDetailModal'
+import { toRouteId } from '@/hooks/routeId'
 
 /**
  * 게시글 상세 (좌: 라이브 데모 체험 / 우: 본문·AI 요약·댓글).
@@ -9,5 +10,5 @@ import PostDetailModal from '@/features/feed/components/PostDetailModal'
  */
 export default function PostDetailPage() {
   const { postId } = useParams()
-  return <PostDetailModal postId={Number(postId)} />
+  return <PostDetailModal postId={toRouteId(postId)} />
 }

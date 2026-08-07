@@ -75,16 +75,23 @@ apiClient.interceptors.response.use(
 
     config._retried = true
 
+    // try 범위는 **재발급까지만**이다. 예전엔 재시도(`await apiClient(config)`)까지 같은
+    // try 안에 있어서, 재발급은 성공했는데 재시도가 404·5xx·네트워크 오류로 실패해도
+    // 같은 catch로 들어와 세션을 끊어 버렸다 — 삭제된 글을 열었을 뿐인데 이유 없이
+    // 로그아웃되고, 화면에는 그 404가 아니라 처음의 401 메시지가 떴다.
     try {
       // 동시에 401을 맞은 다른 요청들도 여기서 같은 Promise를 기다린다.
       await refreshAccessToken()
-      // 요청 인터셉터가 새 토큰으로 Authorization을 다시 붙인다.
-      return await apiClient(config)
     } catch {
       // 재발급 실패 = 세션이 끝난 것. 토큰을 비우면 라우트 가드가 로그인 화면으로 보낸다.
       useAuthStore.getState().clearAuth()
       return Promise.reject(error)
     }
+
+    // 재시도는 try 밖에서 한다. 여기서 나는 실패는 그 요청의 진짜 에러이므로
+    // 원래 401로 덮지 않고 호출부까지 그대로 전달한다(_retried가 찍혀 있어 재진입도 없다).
+    // 요청 인터셉터가 새 토큰으로 Authorization을 다시 붙인다.
+    return apiClient(config)
   },
 )
 

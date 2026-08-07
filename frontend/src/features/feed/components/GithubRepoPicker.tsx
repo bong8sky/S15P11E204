@@ -39,7 +39,7 @@ export default function GithubRepoPicker({
   return (
     // 목록 높이는 작성 모달 좌측 컬럼에 들어가는 크기로 맞춘다 — 더 길면 컬럼이 넘쳐
     // 목록을 펼칠 때마다 좌측에 스크롤이 생긴다.
-    <ul className="border-line max-h-48 overflow-y-auto rounded-lg border">
+    <ul className="border-line max-h-48 overflow-y-auto [scrollbar-gutter:stable] rounded-lg border">
       {repos.map((repo) => (
         <li key={repo.repo_id}>
           <button
