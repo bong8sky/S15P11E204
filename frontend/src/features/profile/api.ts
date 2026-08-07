@@ -119,6 +119,14 @@ export async function getGithubAuthorizeUrl() {
 }
 
 /**
+ * GitHub 연동 해제. 서버가 저장해 둔 액세스 토큰과 잔디·통계 데이터를 함께 지운다.
+ * 다시 연동하면 스케줄러가 1년치를 새로 받아오므로 되돌릴 수 있는 동작이다.
+ */
+export async function disconnectGithub() {
+  await apiClient.delete<ApiResponse<null>>('/api/github/connect')
+}
+
+/**
  * userId의 GitHub 미연동(404 GITHUB_NOT_CONNECTED)이면 에러로 던지지 않고 null을
  * 돌려준다 — 프로필 화면에서는 "연동 안 함"이 오류가 아니라 정상적인 상태라서다.
  */

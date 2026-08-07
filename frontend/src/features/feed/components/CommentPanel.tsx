@@ -4,6 +4,7 @@ import { getErrorMessage } from '@/api/errors'
 import Modal from '@/components/Modal'
 import UserAvatar from '@/components/UserAvatar'
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
+import { useToastStore } from '@/stores/useToastStore'
 import { formatRelativeTime } from '../format'
 import {
   useCreateComment,
@@ -30,6 +31,7 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
   const [confirmDeleteCommentId, setConfirmDeleteCommentId] = useState<number | null>(null)
   const { mutate: toggleLike, isPending: isToggling } = useToggleLike()
   const { mutate: submitComment } = useCreateComment(post.post_id)
+  const showToast = useToastStore((state) => state.show)
   const { mutate: toggleCommentLike, isPending: isTogglingComment } = useToggleCommentLike(
     post.post_id,
   )
@@ -62,6 +64,7 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
     setDraft('')
     setSubmitError(null)
     submitComment(content, {
+      onSuccess: () => showToast('success', '댓글을 등록했어요.'),
       onError: () => {
         setDraft((current) => current || content)
         setSubmitError('댓글 등록에 실패했습니다. 다시 등록해주세요.')

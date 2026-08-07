@@ -178,7 +178,9 @@ function ProfileView({
           />
         ) : (
           // 시안은 이니셜 아바타만 있다 — 우리는 이미지 업로드가 있으므로 없을 때의 폴백으로 쓴다.
-          <div className="border-line bg-brand-subtle text-brand-strong flex h-[76px] w-[76px] flex-none items-center justify-center rounded-full border text-[30px] font-bold md:h-24 md:w-24 md:text-[38px]">
+          // 색은 시안(accent-100/accent-700)이 아니라 공용 UserAvatar의 중립색을 따른다 —
+          // 이니셜 폴백은 서비스 전체에서 한 가지 색이어야 한다(주황 틴트 금지, 78cbd44).
+          <div className="border-line bg-surface-sunken text-ink flex h-[76px] w-[76px] flex-none items-center justify-center rounded-full border text-[30px] font-bold md:h-24 md:w-24 md:text-[38px]">
             {avatarInitial}
           </div>
         )}
@@ -196,7 +198,7 @@ function ProfileView({
             {isOwnProfile && (
               <Link
                 to="/settings/profile"
-                className="border-line text-ink hover:bg-ink/5 inline-flex min-h-[38px] items-center rounded-md border px-4 text-[13.5px] transition-colors"
+                className="border-line text-ink hover:bg-ink/[.07] active:bg-ink/[.14] inline-flex min-h-[38px] items-center rounded-md border px-4 text-[13.5px] font-bold transition-colors"
               >
                 프로필 편집
               </Link>

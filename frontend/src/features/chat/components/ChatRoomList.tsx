@@ -211,7 +211,10 @@ export default function ChatRoomList({ onToast }: { onToast: (message: string) =
       {isGroupModalOpen && (
         <NewGroupModal
           onClose={() => setGroupModalOpen(false)}
-          onCreated={() => onToast('대화가 시작되었어요')}
+          // 시안 문구는 "그룹 채팅을 만들었어요 — N명 초대"인데, 이 모달은 1명만 고르면
+          // 1:1(DIRECT)로 동작해 그대로 쓸 수 없다. 인원으로 문장을 가르는 대신 두 경우를
+          // 다 덮는 "대화가 시작되었어요"에 시안의 인원 꼬리를 붙여 한 문장으로 쓴다.
+          onCreated={(memberCount) => onToast(`대화가 시작되었어요 — ${memberCount}명 초대`)}
         />
       )}
     </div>

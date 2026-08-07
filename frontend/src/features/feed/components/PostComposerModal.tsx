@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { getErrorMessage } from '@/api/errors'
 import { IMAGE_ACCEPT, validateImageFile } from '@/api/files'
 import Modal from '@/components/Modal'
+import { useToastStore } from '@/stores/useToastStore'
 import { useAnalyzeProject, useSubmitPost } from '../hooks'
 import type { UploadTarget } from '../hooks'
 import GithubRepoPicker from './GithubRepoPicker'
@@ -80,6 +81,9 @@ function sanitizeTags(tags: string[]): string[] {
 }
 
 export default function PostComposerModal({ onClose }: { onClose: () => void }) {
+  // 게시 완료 알림은 전역 토스트로 띄운다 — 모달이 닫히며 사라지는 자리라
+  // 여기서 직접 그리면 문구를 볼 새도 없이 언마운트된다.
+  const showToast = useToastStore((state) => state.show)
   const [postType, setPostType] = useState<PostType>('PROJECT')
   // 탭 전환 방향 — 새 패널이 어느 쪽에서 밀려들어올지 정한다 (프로젝트→카드뉴스면 오른쪽에서).
   const [swapDirection, setSwapDirection] = useState<'left' | 'right'>('right')
@@ -372,7 +376,13 @@ export default function PostComposerModal({ onClose }: { onClose: () => void }) 
             onUploaded: markUploaded,
           },
       {
-        onSuccess: () => onClose(),
+        onSuccess: () => {
+          showToast(
+            'success',
+            postType === 'CARD_NEWS' ? '카드뉴스를 게시했어요.' : '프로젝트를 게시했어요.',
+          )
+          onClose()
+        },
         onError: (error) =>
           setErrorMessage(getErrorMessage(error, '게시물 등록에 실패했습니다.')),
       },

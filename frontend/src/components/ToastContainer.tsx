@@ -1,8 +1,19 @@
 import { useToastStore } from '@/stores/useToastStore'
 
 /**
- * 앱 전역 1개 — main.tsx에 마운트해서 어느 화면에서든(셸 안팎 무관) 뜨게 한다.
- * 클릭하면 자동 소멸을 기다리지 않고 바로 닫힌다.
+ * 앱 전역 토스트 — main.tsx에 1개만 마운트해서 어느 화면에서든(셸 안팎 무관) 뜬다.
+ *
+ * 생김새는 시안(handoff components/Toast) 그대로다: 하단 중앙, neutral-900 배경 +
+ * neutral-100 글씨(우리 토큰으로 ink/surface), 13.5px, radius 10, shadow-lg.
+ * **성공/실패로 색을 바꾸지 않는다** — 시안 토스트는 한 가지 모양뿐이고, 주황 칩을
+ * 화면 위쪽에 띄우던 예전 방식은 브랜드색을 알림색으로 오해하게 만들었다.
+ * type은 색이 아니라 aria-live 강도(실패는 assertive)로만 쓴다.
+ *
+ * 세로 위치는 `--hw-toast-bottom`으로 정한다(index.css에 기본값: 모바일 86px = 하단
+ * 탭바 위, 데스크톱 36px = 시안 기본값). 하단 고정 바가 있는 화면(프로필 편집의 저장 바)은
+ * 그 변수만 올려서 바를 피한다 — 토스트가 전역이라 페이지가 직접 위치를 넘길 수 없다.
+ *
+ * 클릭하면 자동 소멸(3.5초)을 기다리지 않고 바로 닫힌다.
  */
 export default function ToastContainer() {
   const toasts = useToastStore((state) => state.toasts)
@@ -11,16 +22,15 @@ export default function ToastContainer() {
   if (toasts.length === 0) return null
 
   return (
-    <div className="fixed inset-x-0 top-4 z-50 flex flex-col items-center gap-2 px-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[var(--hw-toast-bottom)] z-[90] flex flex-col items-center gap-2 px-4">
       {toasts.map((toast) => (
         <button
           key={toast.id}
           type="button"
           role="status"
+          aria-live={toast.type === 'error' ? 'assertive' : 'polite'}
           onClick={() => dismiss(toast.id)}
-          className={`w-full max-w-sm rounded-lg px-4 py-3 text-left text-sm font-medium text-white shadow-lg transition-colors ${
-            toast.type === 'success' ? 'bg-brand hover:bg-brand-hover' : 'bg-danger hover:opacity-90'
-          }`}
+          className="bg-ink text-surface pointer-events-auto max-w-[min(90vw,540px)] rounded-[10px] px-5 py-[11px] text-center text-[13.5px] break-keep shadow-lg"
         >
           {toast.message}
         </button>

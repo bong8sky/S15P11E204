@@ -1,7 +1,6 @@
 import { Outlet, useMatch } from 'react-router-dom'
 import ChatRoomList from '@/features/chat/components/ChatRoomList'
-import Toast from '@/components/Toast'
-import { useToast } from '@/hooks/useToast'
+import { useToastStore } from '@/stores/useToastStore'
 
 /**
  * 채팅 화면 레이아웃 — 시안 Chat.dc.html의 2패널 그리드.
@@ -11,9 +10,9 @@ import { useToast } from '@/hooks/useToast'
  */
 export default function ChatListPage() {
   const isInRoom = useMatch('/chat/:roomId') !== null
-  // 토스트는 레이아웃 레벨에 둔다 — 모달(NewGroupModal)이 닫히고 방으로 이동한 뒤에도
-  // 보여야 하고, 모바일에선 목록 패널이 hidden이라 그 안에 두면 안 보인다.
-  const { toast, showToast } = useToast()
+  // 토스트는 전역 1개(ToastContainer)라 라우트가 바뀌어도 살아남는다 — 모달이 닫히고
+  // 방으로 이동한 뒤에도 보여야 해서 예전엔 이 레이아웃이 직접 들고 있었다.
+  const showToast = useToastStore((state) => state.show)
 
   return (
     <div className="border-line bg-surface-muted mx-auto flex h-[calc(100svh-116px)] max-w-[1320px] md:h-[calc(100svh-66px)] min-[1500px]:border-r">
@@ -23,7 +22,7 @@ export default function ChatListPage() {
           isInRoom ? 'hidden md:block' : '',
         ].join(' ')}
       >
-        <ChatRoomList onToast={showToast} />
+        <ChatRoomList onToast={(message) => showToast('success', message)} />
       </aside>
       <main
         className={[
@@ -33,7 +32,6 @@ export default function ChatListPage() {
       >
         <Outlet />
       </main>
-      <Toast message={toast} />
     </div>
   )
 }

@@ -2,9 +2,8 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getErrorMessage } from '@/api/errors'
 import Modal from '@/components/Modal'
-import Toast from '@/components/Toast'
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
-import { useToast } from '@/hooks/useToast'
+import { useToastStore } from '@/stores/useToastStore'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { splitContent, toExcerpt } from '../format'
 import { useLikedPosts, useToggleLike } from '../hooks'
@@ -34,7 +33,7 @@ export default function LikedPostList() {
   const myUserId = useAuthStore((s) => s.userId)
   const [tab, setTab] = useState<PostType | undefined>(undefined)
   const [unlikeTarget, setUnlikeTarget] = useState<LikedPostItem | null>(null)
-  const { toast, showToast } = useToast()
+  const showToast = useToastStore((state) => state.show)
   const { mutate: toggleLike } = useToggleLike()
   const {
     data,
@@ -56,7 +55,7 @@ export default function LikedPostList() {
     if (!unlikeTarget) return
     toggleLike(unlikeTarget.post_id) // 낙관 제거 — 실패 시 useToggleLike가 되돌린다
     setUnlikeTarget(null)
-    showToast('좋아요를 취소했어요.')
+    showToast('success', '좋아요를 취소했어요.')
   }
 
   const activeIndex = TABS.findIndex(({ value }) => value === tab)
@@ -238,8 +237,6 @@ export default function LikedPostList() {
         </Modal>
       )}
 
-      {/* 취소 토스트 — 채팅과 두 번째 사용처가 되어 공용(components/Toast)으로 승격했다. */}
-      <Toast message={toast} />
     </main>
   )
 }
