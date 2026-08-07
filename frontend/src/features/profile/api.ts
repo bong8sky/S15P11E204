@@ -2,6 +2,7 @@ import axios from 'axios'
 import { apiClient } from '@/api/client'
 import type { ApiErrorResponse, ApiResponse } from '@/api/types'
 import type {
+  BadgeResponse,
   CreateProfileRequest,
   CreateProfileResponse,
   FollowerCountResponse,
@@ -89,6 +90,17 @@ export async function getUserPosts(
   const { data } = await apiClient.get<ApiResponse<ProfilePostListResponse>>(
     `/api/users/${userId}/posts`,
     { params },
+  )
+  return data.data
+}
+
+/**
+ * 프로필 업적 배지 — 축별 최고 등급 하나씩, 최대 4개.
+ * 활동이 없으면 빈 배열이 정상이라 별도 분기가 필요 없다.
+ */
+export async function getUserBadges(userId: number) {
+  const { data } = await apiClient.get<ApiResponse<BadgeResponse[]>>(
+    `/api/users/${userId}/badges`,
   )
   return data.data
 }
