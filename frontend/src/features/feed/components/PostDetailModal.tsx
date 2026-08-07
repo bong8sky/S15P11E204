@@ -14,8 +14,8 @@ import type { PostDetailResponse } from '../types'
 /**
  * 게시글 상세 모달 — 좌: 체험(라이브 데모 iframe / 카드뉴스 캐러셀), 우: 본문·AI 요약·댓글.
  *
- * FeedPage의 자식 라우트로 열린다 (URL: /posts/:postId). 뒤로가기로 닫히고, 직접
- * 진입(공유 링크)이면 히스토리가 없어 닫기를 피드 이동으로 처리한다.
+ * FeedPage의 자식 라우트로 열린다 (URL: /posts/:postId). 닫으면 부모 경로(/)로 돌아간다 —
+ * 뒤로가기로 닫지 않는 이유는 close() 주석 참고(체험 iframe이 히스토리를 쌓는다).
  *
  * 상단바 버튼: 새 창에서 열기 · 전체 화면 · 닫기. 프로토타입에 있던 '댓글 패널 접기'는
  * 전체 화면과 "댓글 숨김 + 모달 크기 차이"뿐이라 헷갈려서 뺐다 (2026-08-03 합의).
@@ -28,12 +28,21 @@ export default function PostDetailModal({ postId }: { postId: number }) {
   const [zen, setZen] = useState(false)
   const showPanel = !zen
 
+  /**
+   * 닫기(X · Esc · 배경 클릭).
+   *
+   * <p><b>뒤로가기로 닫지 않는다.</b> 예전엔 {@code navigate(-1)}이었는데, 좌측 체험
+   * 영역의 iframe 안에서 링크를 누르면 그 이동이 <b>브라우저 히스토리에 쌓인다</b>
+   * (하위 프레임 이동도 최상위 세션 히스토리에 들어간다). 그래서 뒤로가기는 모달을
+   * 닫는 대신 iframe이 쌓아둔 항목을 하나씩 되돌렸고, 데모를 조작한 횟수만큼
+   * X를 눌러야 닫히는 상태였다.
+   *
+   * <p>대신 부모 경로로 직접 이동한다. 이 모달은 {@code /} (FeedPage)의 자식 라우트라
+   * (router.tsx) 배경은 언제나 피드이고, 부모 라우트는 그대로 마운트된 채라 목록 스크롤
+   * 위치도 유지된다. 히스토리를 몇 칸 되돌려야 하는지 셀 필요가 없어 <b>항상 한 번에</b> 닫힌다.
+   */
   const close = () => {
-    // 데이터 라우터는 history.state.idx로 히스토리 위치를 추적한다 — 0이면 직접 진입이라
-    // 돌아갈 곳이 없다. 그 외에는 뒤로가기로 닫아 진입한 화면(피드·검색·프로필)이 유지된다.
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
-    if (idx > 0) navigate(-1)
-    else navigate('/', { replace: true })
+    navigate('/', { replace: true })
   }
 
   const modalSize = zen
