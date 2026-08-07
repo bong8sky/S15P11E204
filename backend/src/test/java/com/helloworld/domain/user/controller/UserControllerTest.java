@@ -134,4 +134,18 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.data").isArray())
                 .andExpect(jsonPath("$.data.length()").value(0));
     }
+
+    @Test
+    @DisplayName("GET /{id}/interests: 태그 이름의 특수문자·이모지·따옴표가 JSON에 손실 없이 실린다")
+    void getUserInterests_specialCharsAndEmoji_serializeLosslessly() throws Exception {
+        // 이모지(멀티바이트), JSON에서 이스케이프가 필요한 문자("), HTML 유사 토큰(<>&)이
+        // 직렬화·역직렬화를 거쳐도 원문 그대로 보존되는지 확인한다.
+        String tricky = "C++ & Go <React/> 🦀🚀 \"따옴표\"";
+        given(profileService.getInterests(32L)).willReturn(List.of(
+                TagResponse.builder().tagId(1L).tagType("TECH").tagName(tricky).build()));
+
+        mockMvc.perform(get("/api/users/{id}/interests", 32L))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].tag_name").value(tricky));
+    }
 }
