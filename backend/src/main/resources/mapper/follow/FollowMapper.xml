@@ -12,7 +12,7 @@
 
     <!-- id 목록으로 프로필 조회 (Redis 목록의 id에 붙일 nickname/profile_image_url) -->
     <select id="selectUsersByIds" resultType="com.helloworld.domain.follow.domain.FollowUserRow">
-        SELECT user_id, nickname, profile_image_url
+        SELECT user_id, nickname, profile_image_url, introduce
         FROM users
         WHERE user_id IN
         <foreach collection="ids" item="id" open="(" separator="," close=")">

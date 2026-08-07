@@ -204,7 +204,8 @@ public class FollowService {
             }
             boolean isFollowing = i < flags.size() && Boolean.TRUE.equals(flags.get(i));
             content.add(FollowUserResponse.of(
-                    row.getUserId(), row.getNickname(), row.getProfileImageUrl(), isFollowing));
+                    row.getUserId(), row.getNickname(), row.getProfileImageUrl(),
+                    row.getIntroduce(), isFollowing));
         }
 
         Long nextCursor = hasNext ? page.get(page.size() - 1).score() : null;

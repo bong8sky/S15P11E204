@@ -16,4 +16,5 @@ public class FollowUserRow {
     private Long userId;
     private String nickname;
     private String profileImageUrl;
+    private String introduce;      // 목록 각 행의 한줄소개
 }
