@@ -15,6 +15,17 @@ spring:
 jwt:
   secret: local-dev-secret-please-change-this-to-a-long-random-string
 
+# 비밀번호 재설정 메일(Gmail SMTP).
+#  - 로컬 개발은 보통 발송 없이(app.mail.enabled=false, 기본) 링크를 로그로 확인하면 된다.
+#  - 실제 발송을 테스트하려면 아래를 채우고 app.mail.enabled=true 로.
+#    username=Gmail 주소, password=앱 비밀번호 16자리(2FA 켠 뒤 발급, 공백 제거).
+spring.mail:
+  username: your-demo@gmail.com
+  password: your-16-char-app-password
+app:
+  mail:
+    enabled: false
+
 # AWS SQS
 # 로컬은 ElasticMQ 사용(무료, SQS 호환):
 #   docker run -d --name helloworld-elasticmq -p 9324:9324 -p 9325:9325 softwaremill/elasticmq-native
