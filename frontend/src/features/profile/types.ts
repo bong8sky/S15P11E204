@@ -29,6 +29,22 @@ export interface CreateProfileRequest {
   nickname?: string
   introduce?: string
   profile_image_url?: string
+  /**
+   * 관심 태그(기술스택·포지션·도메인) 마스터 ID 목록. GET /api/tags로 후보를 받는다.
+   *
+   * ⚠️ 저장만 되고 되읽을 수 없다 — ProfileResponse에 태그 필드가 없어서
+   * 편집 화면이 기존 선택을 복원하지 못한다. 그래서 이 값을 보낼 때는 "이번에 고른 것"만
+   * 담기게 되고, 과거 선택은 덮어써진다. 백엔드에 조회 응답 확장을 요청해 둔 상태다
+   * (docs/api-request-profile-tags.md).
+   */
+  interest_tag_ids?: number[]
+}
+
+/** GET /api/tags 항목 */
+export interface TagResponse {
+  tag_id: number
+  tag_type: 'TECH' | 'POSITION' | 'DOMAIN'
+  tag_name: string
 }
 
 export interface CreateProfileResponse {

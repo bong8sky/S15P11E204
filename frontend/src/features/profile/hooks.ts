@@ -1,9 +1,17 @@
+import { useMemo } from 'react'
 import {
   useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
+import {
+  githubAchievements,
+  likeAchievements,
+  postAchievements,
+  sortAchievements,
+  type Achievement,
+} from './achievements'
 import {
   createProfile,
   followUser,
@@ -14,6 +22,7 @@ import {
   getFollowStatus,
   getUserGithub,
   getUserPosts,
+  getTags,
   getUserProfile,
   unfollowUser,
 } from './api'
@@ -259,5 +268,63 @@ export function useAchievementStats(userId: number | undefined) {
     },
     enabled: userId !== undefined,
     staleTime: 5 * 60_000,
+  })
+}
+
+/**
+ * GitHub 활동 섹션이 실제로 뭔가를 그리는가 — GithubSummary의 렌더 분기와 같은 규칙이다.
+ *
+ * ProfilePage가 **위쪽 구분선을 그릴지** 정하는 데 쓴다. 섹션이 비는데 구분선만 남으면
+ * 선 두 줄이 26px 간격으로 나란히 서 버린다. 판정을 페이지에 복사해 두면 두 곳이 어긋나므로
+ * 훅으로 뺐다(같은 쿼리라 요청은 늘지 않는다).
+ */
+export function useGithubSectionVisible(userId: number, isOwnProfile: boolean) {
+  const { data, isLoading } = useUserGithub(userId)
+
+  // 판정은 쿼리 상태 플래그가 아니라 **data 값 자체**로 한다. getUserGithub이 세 결과를
+  // 명확히 구분해 주기 때문이다:
+  //   객체      → 연동됨
+  //   null      → 미연동 (404 GITHUB_NOT_CONNECTED를 정상 상태로 변환)
+  //   undefined → 아직 못 받음 (조회 중이거나 실패)
+  // isPending/isError를 보다가 실제로 당했다: 서버가 500을 주면 재시도가 끝난 뒤에도
+  // 쿼리가 pending에 머물러 isError가 켜지지 않았고, 그 탓에 섹션이 통째로 사라졌다.
+  if (data) return true
+  if (data === null) return isOwnProfile
+  // undefined — 첫 조회 중이면 비워 두고, 그게 아니면 실패한 것이므로 오류 안내를 띄운다.
+  return !isLoading
+}
+
+/**
+ * 프로필 업적 배지 목록 — 세 축(게시·받은 좋아요·GitHub)을 합쳐 티어 내림차순으로 세운다.
+ *
+ * ProfilePage와 AchievementBadges가 **같은 목록**을 봐야 해서 훅으로 뺐다. 페이지는
+ * 개수만 필요한데(접힌 배지 수 = 인트로 카운트업 목표치, useProfileIntro 참고) 그 개수를
+ * 배지 컴포넌트 안에서만 알 수 있으면 타임라인을 못 맞춘다.
+ * 두 곳에서 불러도 TanStack Query가 같은 키의 요청을 합쳐 주므로 호출은 늘지 않는다.
+ */
+export function useProfileAchievements(userId: number | undefined): Achievement[] {
+  const { data: stats } = useAchievementStats(userId)
+  const { data: github } = useUserGithub(userId)
+
+  return useMemo(
+    () =>
+      sortAchievements([
+        ...(stats ? postAchievements(stats.postCount, stats.truncated) : []),
+        ...(stats ? likeAchievements(stats.receivedLikes, stats.truncated) : []),
+        ...githubAchievements(github),
+      ]),
+    [stats, github],
+  )
+}
+
+/**
+ * 관심 태그 마스터 목록. 프로필 설정 화면에서만 쓰고 자주 바뀌지 않는 정적 데이터라
+ * staleTime을 길게 둔다.
+ */
+export function useTags(type?: 'TECH' | 'POSITION' | 'DOMAIN') {
+  return useQuery({
+    queryKey: ['tags', type ?? 'ALL'],
+    queryFn: () => getTags(type),
+    staleTime: 30 * 60_000,
   })
 }

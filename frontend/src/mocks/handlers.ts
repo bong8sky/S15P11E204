@@ -796,6 +796,12 @@ function mockPostsFor(userId: number) {
 // 동일하게 404 GITHUB_NOT_CONNECTED로 응답한다.
 const GITHUB_NOT_CONNECTED_USER_IDS = new Set([9003])
 
+/** 관심 태그 마스터(GET /api/tags). tag_id는 목 안에서만 유효한 임의 값이다. */
+const MOCK_TAGS: Array<{ tag_id: number; tag_type: 'TECH' | 'POSITION' | 'DOMAIN'; tag_name: string }> = [
+  'React', 'TypeScript', 'Vue', 'Next.js', 'Java', 'Spring Boot',
+  'Python', 'Node.js', 'Go', 'Kotlin', 'MySQL', 'Redis', 'Docker', 'AWS',
+].map((tag_name, i) => ({ tag_id: i + 1, tag_type: 'TECH', tag_name }))
+
 const TECH_STACK_POOL = [
   'React', 'TypeScript', 'Vue', 'Java', 'Spring Boot',
   'Python', 'Node.js', 'Go', 'MySQL', 'Redis', 'Docker', 'AWS',
@@ -1322,6 +1328,41 @@ export const handlers = [
           next_cursor_room_id: tail ? tail.room_id : null,
         },
       },
+    })
+  }),
+
+  /*
+   * 알림 안읽음 수 (사이드바 뱃지 초기값) · 관심 태그 마스터 목록.
+   *
+   * 둘 다 화면에서 직접 쓰이진 않지만 **목이 없으면 목 모드 전체가 못 쓰게 된다.**
+   * 앱이 로그인 직후 이 둘을 부르는데(main.tsx의 resyncNotificationBadge,
+   * 프로필 설정의 useTags), 핸들러가 없으면 passthrough로 실서버에 가고 목 로그인의
+   * 가짜 JWT는 거기서 401을 맞는다 → client.ts 인터셉터가 재발급·재시도까지 실패로 보고
+   * clearAuth()를 호출 → 로그인 1초 만에 /login으로 튕긴다.
+   */
+  http.get('/api/notifications/unread-count', ({ request }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청이 처리되었습니다.',
+      data: { unread_count: 0 },
+    })
+  }),
+
+  // 관심 태그 마스터. type 파라미터로 종류를 거를 수 있다(프로필 설정은 TECH만 쓴다).
+  http.get('/api/tags', ({ request }) => {
+    const type = new URL(request.url).searchParams.get('type')
+    const list = type ? MOCK_TAGS.filter((t) => t.tag_type === type) : MOCK_TAGS
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청에 성공하였습니다.',
+      data: list,
     })
   }),
 

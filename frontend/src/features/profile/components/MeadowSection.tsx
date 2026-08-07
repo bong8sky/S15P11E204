@@ -18,9 +18,12 @@ import '../profile.css'
  * 그대로 옮기되, 이 프로젝트에 없는 것들만 단순화했다:
  *  - `profile.meadow_seed` 필드가 실제 API에 없어 userId를 시드로 대신 쓴다
  *    (같은 유저 = 같은 초원이라는 요구사항은 그대로 충족).
- *  - 인트로 리빌 시퀀스가 없어 마운트 즉시 active=true.
  *  - mobile 분기용 전용 훅이 없어(두 번째 사용처 생기면 승격) 반응형 세부값은 생략.
  *  - 활동 패턴 프리셋(초안/견실/폭발)은 데모용이라 제거 — 항상 실 데이터만 그린다.
+ *
+ * 성장은 `active`가 true가 되는 순간 시작한다 — 명세 5.1대로 페이지 인트로가 이 섹션을
+ * 공개하는 1350ms에 맞춰 자라야 한다. 마운트 즉시 자라게 두면 섹션이 아직 opacity 0인
+ * 동안 성장이 끝나 버려서, 정작 보일 때는 다 자란 초원이 그냥 나타난다.
  *
  * field-defs.ts / model.ts / engine.ts는 절대 수정하지 않았다(팀 인계 문서 지시 —
  * 시드 난수 호출 순서·애니메이션 상수가 시안과 어긋나면 결과가 달라진다).
@@ -36,9 +39,12 @@ const MONTHS: Array<[string, number]> = [
 export default function MeadowSection({
   userId,
   githubData,
+  active = true,
 }: {
   userId: number
   githubData: UserGithubResponse
+  /** 페이지 인트로가 이 섹션을 공개했는가 — true가 되는 순간 성장이 시작된다. */
+  active?: boolean
 }) {
   const [view, setView] = useState<'field' | 'grid'>('field')
   const [grown, setGrown] = useState(false)
@@ -94,8 +100,8 @@ export default function MeadowSection({
     engineRef.current?.setDark(dark)
   }, [dark])
   useEffect(() => {
-    engineRef.current?.setActive(true)
-  }, [])
+    engineRef.current?.setActive(active)
+  }, [active])
 
   // 잔디 뷰 데이터 (시안 gridNow: 밀도 배율 k로 셀 스케일)
   const grid = useMemo(() => {
@@ -122,7 +128,7 @@ export default function MeadowSection({
     border: 'none',
     borderLeft: i ? '1px solid var(--color-line)' : 'none',
     background: sel ? 'var(--color-brand-subtle)' : 'transparent',
-    color: sel ? 'var(--color-brand)' : 'var(--color-ink-subtle)',
+    color: sel ? 'var(--color-brand-strong)' : 'var(--color-ink-subtle)',
     cursor: 'pointer',
     lineHeight: 1.15,
   })
@@ -130,11 +136,15 @@ export default function MeadowSection({
 
   return (
     <section aria-label="깃허브 활동">
-      {/* 큰 제목("GitHub 활동")은 GithubSummary.tsx가 이미 그린다 — 여기는 뷰(초원/잔디)에
-          종속된 메타 정보(PLANTS 수는 초원 뷰 한정이라 이 아래 줄에 두는 게 자연스럽다)와
-          토글만 담당한다. */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="text-brand font-mono max-w-full truncate text-[10.5px] tracking-wide tabular-nums">
+      {/* 명세 7절 — 제목·키커·메타·토글이 baseline으로 정렬된 **한 줄**이다.
+          제목을 GithubSummary에 두면 메타가 아래 줄로 밀려 시안과 어긋나므로 여기서 그린다
+          (미연동 안내 화면만 GithubSummary가 자기 제목을 따로 그린다). */}
+      <div className="flex flex-wrap items-baseline gap-x-[14px] gap-y-2 md:min-h-[38px]">
+        <h2 className="text-ink m-0 text-[17px] font-bold tracking-[-0.01em]">GitHub 활동</h2>
+        <span className="text-ink/[.48] font-mono text-[10.5px] tracking-[0.14em]">
+          LAST 12 MONTHS
+        </span>
+        <span className="text-brand-strong font-mono w-[352px] max-w-full flex-[0_1_auto] overflow-hidden text-[10.5px] whitespace-nowrap tabular-nums">
           {fieldMeta}
         </span>
         <div
