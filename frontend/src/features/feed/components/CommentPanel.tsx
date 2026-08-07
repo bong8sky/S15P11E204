@@ -8,7 +8,6 @@ import { formatRelativeTime } from '../format'
 import {
   useCreateComment,
   useDeleteComment,
-  useGenerateAiSummary,
   usePostComments,
   useToggleCommentLike,
   useToggleLike,
@@ -327,16 +326,16 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
 }
 
 /**
- * 내용 보기 — 게시물 내용을 접어 두고 버튼으로 펼친다.
+ * 내용 보기 — 작성자가 쓴 본문을 접어 두고 버튼으로 펼친다.
  *
- * <p>펼치면 <b>요약(posts.ai_summary)이 있으면 요약을, 없으면 본문을</b> 보여준다.
- * 요약은 저장소를 고른 프로젝트에만 생기므로 카드뉴스·저장소 없는 글은 늘 없는데,
- * 그때 아무것도 안 그리면 작성자가 쓴 글이 어디에도 보이지 않는다(본문을 걷어냈으므로).
+ * <p><b>보여주는 것은 언제나 {@code post.content}(본문)다.</b> 저장소를 고르면 서버가 만든
+ * 요약이 작성 폼의 본문 초안으로 들어가고 작성자가 그걸 고쳐서 올린다 — 즉 본문이 곧
+ * 사람이 확정한 글이다. {@code posts.ai_summary}는 그 과정에서 남는 부산물이라 화면에 쓰지 않는다.
+ * (상세 응답의 {@code summary}는 지금 저장된 JSON 문자열을 그대로 흘려보내고 있어서
+ *  그리면 사용자에게 {@code {"one_liner":...}} 원문이 노출된다 — 백엔드 확인이 필요하다.)
  *
  * <p>버튼은 <b>항상</b> 그린다. 글마다 있다 없다 하면 "이 글은 왜 없지"를 매번 판단해야 한다.
- *
- * <p>요약이 없고 저장소 주소가 있으면 상자 안에 요약 생성 버튼을 함께 둔다 —
- * 서버는 github_url이 없는 게시물에 400을 주므로, 만들 수 없는 글에는 띄우지 않는다.
+ * 본문은 서버 필수값이라 펼쳤는데 빈 상자가 나오는 경우는 없다.
  */
 function AiSummarySection({
   post,
@@ -347,13 +346,6 @@ function AiSummarySection({
   children?: ReactNode
 }) {
   const [isOpen, setOpen] = useState(false)
-  const {
-    mutate: generate,
-    isPending: isGenerating,
-    isError: isGenerateError,
-    error: generateError,
-  } = useGenerateAiSummary(post.post_id)
-  const summary = post.summary
 
   return (
     <div>
@@ -372,34 +364,14 @@ function AiSummarySection({
       {isOpen && (
         <div className="hw-drop">
           {/*
-            시안(PostQuickView)의 요약 상자 — 테두리 + 브랜드색 5% 배경. 불투명 베이지보다
-            옅어서 "본문을 대신하는 영역"으로만 읽히고 버튼·태그보다 앞으로 튀지 않는다.
-            시안의 'AI SUMMARY' 라벨과 상자 안 '접기' 버튼은 두지 않는다 — 접기는 위 버튼이
-            같은 일을 한다.
+            시안(PostQuickView)의 상자 — 테두리 + 브랜드색 5% 배경. 불투명 베이지보다 옅어서
+            "본문 영역"으로만 읽히고 버튼·태그보다 앞으로 튀지 않는다.
 
             스크롤은 **상자 안쪽에만** 건다. 블록 전체에 걸면 아래 기술 스택·저장소 링크까지
             갇혀 펼쳐도 밀려 내려오지 않는다.
           */}
           <div className="border-line bg-brand/[5%] mt-3 max-h-[38vh] overflow-y-auto rounded-lg border px-[15px] py-3.5">
-            <MarkdownContent>{summary || post.content}</MarkdownContent>
-
-            {!summary && post.github_url && (
-              <div className="border-line/70 mt-3 border-t pt-3">
-                <button
-                  type="button"
-                  onClick={() => generate()}
-                  disabled={isGenerating}
-                  className="text-brand-strong text-[12.5px] font-semibold hover:underline disabled:opacity-60"
-                >
-                  {isGenerating ? '요약 만드는 중...' : 'README로 요약 만들기'}
-                </button>
-                {isGenerateError && (
-                  <p className="text-danger mt-1.5 text-[12px]">
-                    {getErrorMessage(generateError, '요약을 만들지 못했습니다.')}
-                  </p>
-                )}
-              </div>
-            )}
+            <MarkdownContent>{post.content}</MarkdownContent>
           </div>
         </div>
       )}
@@ -415,4 +387,5 @@ function AiSummarySection({
     </div>
   )
 }
+
 

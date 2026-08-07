@@ -91,7 +91,15 @@ export default function PostComposerModal({ onClose }: { onClose: () => void }) 
   const [thumbnail, setThumbnail] = useState<PickedImage | null>(null)
   const [images, setImages] = useState<PickedImage[]>([])
   const [isRepoPickerOpen, setRepoPickerOpen] = useState(false)
-  const [analyzeNotice, setAnalyzeNotice] = useState('')
+  /**
+   * 저장소 안내 줄에 띄울 메시지. 기본 안내·진행·결과가 **같은 한 줄**을 나눠 쓴다 —
+   * 상황마다 줄을 새로 만들면 폼이 위아래로 밀리고, 안내와 결과가 따로 놀아 보인다.
+   * tone은 색만 가른다: 분석 실패는 빨강, "요약만 못 만듦"은 정상 경로라 평소 색.
+   */
+  const [analyzeNotice, setAnalyzeNotice] = useState<{
+    text: string
+    tone: 'muted' | 'error'
+  } | null>(null)
   const [errorMessage, setErrorMessage] = useState('')
   // 크게 보기 — 고른 이미지가 잘린 썸네일로만 보여 확인이 안 되는 문제 때문에 둔다.
   const [zoomedImage, setZoomedImage] = useState<PickedImage | null>(null)
@@ -170,7 +178,7 @@ export default function PostComposerModal({ onClose }: { onClose: () => void }) 
     setThumbnail(null)
     setImages([])
     setRepoPickerOpen(false)
-    setAnalyzeNotice('')
+    setAnalyzeNotice(null)
     setErrorMessage('')
     setZoomedImage(null)
   }
@@ -186,7 +194,7 @@ export default function PostComposerModal({ onClose }: { onClose: () => void }) 
   }
 
   function runAnalyze(url: string) {
-    setAnalyzeNotice('')
+    setAnalyzeNotice(null)
     const seq = ++analyzeSeqRef.current
     analyze(
       { github_url: url },
@@ -200,15 +208,31 @@ export default function PostComposerModal({ onClose }: { onClose: () => void }) 
             const manual = prev.filter((tag) => !prevAuto.tags.includes(tag))
             return [...manual, ...incoming.filter((tag) => !manual.includes(tag))]
           })
-          // 본문도 마찬가지 — 손대지 않은 자동 README만 새 README로 교체한다.
-          setContent((prev) =>
-            prev.trim() && prev !== prevAuto.readme ? prev : data.readme,
-          )
-          lastAutoAnalysisRef.current = { readme: data.readme, tags: incoming }
+          // 본문도 마찬가지 — 손대지 않은 자동 초안만 새 초안으로 교체한다.
+          //
+          // ?? '' 가 꼭 있어야 한다. 서버가 요약을 만들지 못하면(README가 짧거나 LLM 미설정)
+          // 초안이 빈 문자열이 되고, 전역 non_null 직렬화라 **readme 키 자체가 빠진다.**
+          // 그대로 넣으면 content가 undefined가 되어 이후 content.trim()에서 화면이 통째로
+          // 죽는다("Cannot read properties of undefined (reading 'trim')").
+          const draft = data.readme ?? ''
+          // 초안이 비었으면 본문을 건드리지 않는다 — 사용자가 쓰던 내용을 지우면 안 된다.
+          if (draft) {
+            setContent((prev) => (prev.trim() && prev !== prevAuto.readme ? prev : draft))
+          }
+          lastAutoAnalysisRef.current = { readme: draft, tags: incoming }
+          if (!draft) {
+            setAnalyzeNotice({
+              text: '요약을 만들지 못해 기술 스택만 채웠어요. 본문은 직접 작성해 주세요.',
+              tone: 'muted',
+            })
+          }
         },
         onError: () => {
           if (seq !== analyzeSeqRef.current) return
-          setAnalyzeNotice('저장소 분석에 실패했습니다. 직접 입력해주세요.')
+          setAnalyzeNotice({
+            text: '저장소 분석에 실패했습니다. 직접 입력해주세요.',
+            tone: 'error',
+          })
         },
       },
     )
@@ -484,17 +508,20 @@ export default function PostComposerModal({ onClose }: { onClose: () => void }) 
                       </div>
                     )}
                   </div>
-                  <p className={hintClassName}>
-                    선택하면 기술 스택과 본문(README)이 자동 입력됩니다
+                  {/* 기본 안내 · 분석 중 · 결과가 같은 자리·같은 크기를 나눠 쓴다.
+                      상황마다 줄을 새로 띄우면 폼이 밀려 내려가고 둘이 따로 놀아 보인다. */}
+                  <p
+                    className={
+                      !isAnalyzing && analyzeNotice?.tone === 'error'
+                        ? `${hintClassName} text-danger`
+                        : hintClassName
+                    }
+                  >
+                    {isAnalyzing
+                      ? '저장소 분석 중... 기술 스택과 본문을 채우고 있습니다'
+                      : (analyzeNotice?.text ??
+                        '선택하면 기술 스택과 본문(README)이 자동 입력됩니다')}
                   </p>
-                  {isAnalyzing && (
-                    <p className="text-ink-subtle mt-1.5 text-[12.5px]">
-                      저장소 분석 중... 기술 스택과 본문을 채우고 있습니다.
-                    </p>
-                  )}
-                  {analyzeNotice && (
-                    <p className="text-danger mt-1.5 text-[12.5px]">{analyzeNotice}</p>
-                  )}
                 </div>
 
                 <div className="flex min-w-0 flex-col">
