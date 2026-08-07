@@ -57,7 +57,8 @@ public class PasswordResetService {
 
         User user = found.get();
         String token = tokenStore.issue(user.getUserId());
-        String link = frontendBaseUrl + "/reset?token=" + token;
+        // 프론트 재설정 페이지 경로(프론트가 이미 /password/reset 라우트를 가짐). API 엔드포인트와 다르다.
+        String link = frontendBaseUrl + "/password/reset?token=" + token;
         try {
             resetLinkSender.send(email, link);
         } catch (RuntimeException e) {

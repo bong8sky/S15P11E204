@@ -130,7 +130,7 @@ oauth:
 # ⚠️ app 은 최상위 키라 한 번만 나와야 한다. 두 번 쓰면 뒤엣것이 앞엣것을 통째로 덮어써서
 #    먼저 선언한 하위 설정이 조용히 사라진다(rebase 충돌 해결 중 실제로 겪었다).
 app:
-  # 프론트 기본 주소. 비밀번호 재설정 메일 링크의 앞부분({base}/reset?token=...)에 쓴다.
+  # 프론트 기본 주소. 비밀번호 재설정 메일 링크의 앞부분({base}/password/reset?token=...)에 쓴다.
   # github front-base-url과 같은 env(APP_FRONT_BASE_URL)를 재사용한다.
   frontend:
     base-url: ${APP_FRONT_BASE_URL:http://localhost:3000}

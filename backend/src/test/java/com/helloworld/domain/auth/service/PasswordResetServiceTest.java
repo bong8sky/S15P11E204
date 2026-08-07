@@ -62,8 +62,8 @@ class PasswordResetServiceTest {
         service.requestReset(EMAIL);
 
         verify(tokenStore).issue(1L);
-        // 링크는 {base}/reset?token={토큰} 형태
-        verify(resetLinkSender).send(eq(EMAIL), argThat(link -> link.contains("/reset?token=tok123")));
+        // 링크는 {base}/password/reset?token={토큰} 형태 (프론트 라우트에 맞춤)
+        verify(resetLinkSender).send(eq(EMAIL), argThat(link -> link.contains("/password/reset?token=tok123")));
     }
 
     @Test
