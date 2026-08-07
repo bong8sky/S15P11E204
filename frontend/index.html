@@ -2,7 +2,13 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!--
+      ?v= 는 캐시 버스터다. 크롬은 파비콘을 일반 HTTP 캐시가 아니라 프로필의 별도
+      Favicons DB에 URL 단위로 보관하고, 강력 새로고침(Ctrl+Shift+R)으로도 지우지 않는다.
+      파일 내용만 바꾸고 경로를 그대로 두면 기존 방문자에게는 옛 아이콘이 계속 보인다.
+      **파비콘 그림을 바꿀 때마다 이 숫자를 올린다.** (public/은 Vite가 해시를 안 붙인다)
+    -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Hello World</title>
     <!-- 시안(front.zip handoff)과 동일한 웹폰트. 셀프호스팅 전환 시 이 블록을 로컬 @font-face로 교체 -->
