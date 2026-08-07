@@ -120,8 +120,23 @@
 }
 .hw-lrow { animation: hw-lrow 0.42s cubic-bezier(0.2, 0.85, 0.28, 1) both; }
 
+/*
+ * 팝 등장 — 시안 keyframes.css의 hw-pop 그대로(아래 8px에서 떠오르며 미세한 스케일).
+ * 채팅 메시지 우클릭 메뉴가 쓴다. 시안은 지속시간을 쓰는 곳마다 다르게 준다
+ * (메뉴 .12s / 확인 다이얼로그 .16s) — 그래서 클래스에는 메뉴 값을 두고,
+ * 다른 값이 필요한 곳은 animation-duration만 덮어쓴다.
+ *
+ * scale이 .985로 거의 티가 안 나는 건 의도다. 커서 옆에 뜨는 메뉴가 크게 부풀면
+ * 눌러야 할 항목이 움직여서 손이 따라가야 한다. 위치는 거의 고정한 채 떠오르기만 한다.
+ */
+@keyframes hw-pop {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+.hw-pop { animation: hw-pop 0.12s ease-out both; }
+
 @media (prefers-reduced-motion: reduce) {
-  .hw-mfade, .hw-mrise, .hw-cell, .hw-swap-right, .hw-swap-left, .hw-nrow, .hw-lrow { animation: none; }
+  .hw-mfade, .hw-mrise, .hw-cell, .hw-swap-right, .hw-swap-left, .hw-nrow, .hw-lrow, .hw-pop { animation: none; }
 }
 
 /* 다크 모드는 시안 확정 후 추가한다. @theme 값을 미디어쿼리로 재정의하는 방식. */
