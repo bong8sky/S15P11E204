@@ -1,5 +1,6 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { BrandMark } from '@/components/icons'
+import ThemeToggle from '@/components/ThemeToggle'
 import PasswordResetConfirmForm from '@/features/auth/components/PasswordResetConfirmForm'
 import PasswordResetRequestForm from '@/features/auth/components/PasswordResetRequestForm'
 
@@ -58,6 +59,8 @@ export default function PasswordResetPage() {
           </Link>
         </div>
       </div>
+      {/* 셸 밖 화면이라 테마 토글이 따로 필요하다. */}
+      <ThemeToggle />
     </div>
   )
 }

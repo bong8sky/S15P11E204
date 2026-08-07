@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react'
 /**
  * `<html data-theme="dark">`를 구독하는 읽기 전용 훅.
  *
- * 이 프로젝트엔 아직 테마 토글이 없어 항상 false를 돌려준다. 나중에 누가 data-theme만
- * 세팅하면 이 훅을 쓰는 화면(초원 캔버스·잔디 팔레트)이 자동으로 따라간다.
+ * 값을 바꾸는 쪽은 useTheme(AppLayout의 토글 버튼)이고, 이 훅은 읽기만 한다.
+ * 캔버스처럼 CSS 변수로 색이 안 따라오는 화면(초원·업적 배지)이 이걸 구독한다.
  *
  * 테마 소스를 Zustand 스토어가 아니라 DOM 속성으로 잡은 이유: 초원 엔진이 아틀라스를
  * 구울 때 `document.documentElement.dataset.theme`를 직접 읽는 지점이 있어서

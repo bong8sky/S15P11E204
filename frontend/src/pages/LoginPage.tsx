@@ -1,4 +1,5 @@
 import BrandPanel from '@/features/auth/components/BrandPanel'
+import ThemeToggle from '@/components/ThemeToggle'
 import LoginForm from '@/features/auth/components/LoginForm'
 
 /** 로그인 — 시안 Login.dc.html 2단 레이아웃 (좌 브랜드 패널 / 우 폼 카드) */
@@ -26,6 +27,8 @@ export default function LoginPage() {
 
         </div>
       </div>
+      {/* 셸 밖 화면이라 테마 토글이 따로 필요하다 — 여기서 처음 들어온 사람도 바꿀 수 있게. */}
+      <ThemeToggle />
     </div>
   )
 }
