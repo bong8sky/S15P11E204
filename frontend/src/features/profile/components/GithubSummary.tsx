@@ -9,7 +9,8 @@ const MeadowSection = lazy(() => import('./MeadowSection'))
 
 /**
  * 프로필의 GitHub 활동 섹션 진입점 — 연동됨이면 "성장 초원"(MeadowSection: 캔버스 +
- * 잔디 토글, handoff meadow/* 이식), 미연동이면 그 자리에 연동 안내를 놓는다.
+ * 잔디 토글, handoff meadow/* 이식), 미연동이면 그 자리에 안내를 놓는다(내 프로필은
+ * 연동 버튼까지, 남의 프로필은 "아직 연동하지 않았어요"라는 상태만).
  * field-defs.ts가 219KB라 번들에 안 얹히게 lazy import로 코드 스플리팅한다.
  *
  * 제목 줄("GitHub 활동" + 키커 + 메타 + 보기 토글)은 **MeadowSection이 그린다** —
@@ -73,7 +74,7 @@ function GithubSummary({
   active = true,
 }: {
   userId: number
-  /** 미연동 안내는 내 프로필에서만 의미가 있다. */
+  /** 미연동 안내의 주어를 가른다 — 내 프로필에만 연동 버튼이 붙는다. */
   isOwnProfile?: boolean
   /** 페이지 인트로가 이 섹션을 공개했는가 — 초원 성장 시작 신호로 넘긴다. */
   active?: boolean
@@ -120,21 +121,25 @@ function GithubSummary({
     )
   }
 
-  // 미연동(404 → null). 남의 프로필엔 안내를 띄우지 않는다 — 대신 연동해 줄 수 없으니까.
+  // 미연동(404 → null). 남의 프로필에서도 **자리와 상태는 보여준다** — 예전엔 통째로
+  // 감췄는데, 그러면 보는 쪽에서 "이 사람이 연동을 안 한 건지 / 안 불러와진 건지"를
+  // 구분할 수가 없다. 대신 눌러 줄 수 없는 연동 버튼만 빼고 문구를 가른다.
   if (!data) {
-    if (!isOwnProfile) return null
     return (
       <section aria-label="깃허브 활동" className="flex flex-col gap-2.5">
         <SectionHeading />
         <SlotBox>
           <p className="text-ink text-sm font-medium">
-            GitHub을 연동하면 잔디를 볼 수 있어요.
+            {isOwnProfile
+              ? 'GitHub을 연동하면 잔디를 볼 수 있어요.'
+              : '아직 GitHub을 연동하지 않았어요.'}
           </p>
           <p className="text-ink-muted max-w-md text-[13px] leading-relaxed break-keep">
-            최근 1년 커밋이 이 자리에 잔디와 성장 초원으로 그려지고, 주로 쓰는 언어와
-            활동 배지도 프로필에 함께 표시됩니다.
+            {isOwnProfile
+              ? '최근 1년 커밋이 이 자리에 잔디와 성장 초원으로 그려지고, 주로 쓰는 언어와 활동 배지도 프로필에 함께 표시됩니다.'
+              : '이 사용자가 GitHub을 연동하면 최근 1년 커밋이 이 자리에 잔디와 성장 초원으로 그려집니다.'}
           </p>
-          <GithubConnectButton onClick={handleConnect} />
+          {isOwnProfile && <GithubConnectButton onClick={handleConnect} />}
         </SlotBox>
       </section>
     )

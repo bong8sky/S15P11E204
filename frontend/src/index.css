@@ -140,26 +140,35 @@ html[data-theme-x] *::after {
 }
 
 /*
- * 브랜드(주황) 토큰은 **일부러 전환하지 않는다.**
+ * 전환 목록에서 빠진 토큰들 — **테두리·아이콘을 칠하는 색은 보간하지 않는다.**
  *
- * 사이드바 활성 아이콘은 SVG를 `fill: var(--color-brand)`로 칠하는데, 이 변수가 보간되는
- * 480ms 동안 값이 SVG paint로 해석되지 못하는 순간이 생겨 fill이 통째로 무시되고
- * SVG 기본값인 **검정으로 번쩍였다**(속성 대신 style로 줘도 같았다).
- * 주황은 아이콘·테두리 같은 작은 요소에만 쓰여서 즉시 바뀌어도 눈에 잘 안 띈다.
- * 반대로 배경·글자가 스냅하면 확 티가 나므로 그쪽은 그대로 부드럽게 넘긴다.
+ * 보간 중인 등록 변수를 var()로 참조하면 값이 순간적으로 해석되지 못하는 구간이 생기고,
+ * 그러면 그 선언은 통째로 무효가 되어 **속성의 초기값**으로 떨어진다. 문제는 초기값이
+ * 무엇이냐다:
+ *   fill            → black        (사이드바 활성 아이콘이 검정으로 번쩍였다)
+ *   border-color    → currentColor (= --color-ink → 라이트 검정 / 다크 흰색)
+ *   outline-color   → currentColor (위와 같다)
+ *   background-color→ transparent  (떨어져도 부모 배경이 비칠 뿐이라 티가 안 난다)
+ *   color           → 상속         (부모 글자색이라 사실상 그대로다)
+ * 즉 배경·글자는 떨어져도 조용한데, 테두리와 SVG는 검정·흰색으로 번쩍인다.
+ *
+ * 그래서 테두리를 칠하는 데 쓰이는 토큰(brand 계열, line, line-strong, danger, success)은
+ * 전환 목록에서 뺀다 — 즉시 바뀌지만 전부 1px 헤어라인이나 작은 아이콘이라 스냅이 눈에
+ * 띄지 않는다. 반대로 배경(surface 계열)과 글자(ink 계열)가 스냅하면 확 티가 나고,
+ * 초기값도 무해하므로 그쪽만 부드럽게 넘긴다.
+ *
+ * 이 규칙의 짝: **전환되는 토큰으로 border/outline을 칠하지 않는다.** 유일한 예외였던
+ * 피드 대표컷 액자(6px --color-surface 테두리)는 padding + 배경으로 바꿨다
+ * (feed/components/PostCard.tsx의 CoverPlate).
  */
 html[data-theme-x] {
   transition:
     --color-surface 480ms cubic-bezier(0.4, 0, 0.2, 1),
     --color-surface-muted 480ms cubic-bezier(0.4, 0, 0.2, 1),
     --color-surface-sunken 480ms cubic-bezier(0.4, 0, 0.2, 1),
-    --color-line 480ms cubic-bezier(0.4, 0, 0.2, 1),
-    --color-line-strong 480ms cubic-bezier(0.4, 0, 0.2, 1),
     --color-ink 480ms cubic-bezier(0.4, 0, 0.2, 1),
     --color-ink-muted 480ms cubic-bezier(0.4, 0, 0.2, 1),
-    --color-ink-subtle 480ms cubic-bezier(0.4, 0, 0.2, 1),
-    --color-danger 480ms cubic-bezier(0.4, 0, 0.2, 1),
-    --color-success 480ms cubic-bezier(0.4, 0, 0.2, 1) !important;
+    --color-ink-subtle 480ms cubic-bezier(0.4, 0, 0.2, 1) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
