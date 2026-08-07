@@ -796,6 +796,39 @@ function mockPostsFor(userId: number) {
 // 동일하게 404 GITHUB_NOT_CONNECTED로 응답한다.
 const GITHUB_NOT_CONNECTED_USER_IDS = new Set([9003])
 
+/**
+ * 배지 12종 정의 — 실서버 BadgeCode enum(be-badge)의 label·threshold를 그대로 옮겼다.
+ * **티어 오름차순으로 둔다** — 위 핸들러가 축별 최고 등급을 고를 때 뒤가 이기는 규칙이라
+ * 순서가 바뀌면 브론즈가 골드를 덮는다.
+ */
+const MOCK_BADGE_AXIS_LABELS = {
+  POST: '게시',
+  LIKE: '받은 좋아요',
+  COMMENT: '댓글 활동',
+  GITHUB: 'GitHub',
+} as const
+
+const MOCK_BADGE_CODES = [
+  { code: 'POST_BRONZE', label: '첫 발자국', axis: 'POST', tier: 'BRONZE', threshold: 1 },
+  { code: 'POST_SILVER', label: '꾸준한 기록', axis: 'POST', tier: 'SILVER', threshold: 10 },
+  { code: 'POST_GOLD', label: '기록 장인', axis: 'POST', tier: 'GOLD', threshold: 30 },
+  { code: 'LIKE_BRONZE', label: '관심의 시작', axis: 'LIKE', tier: 'BRONZE', threshold: 10 },
+  { code: 'LIKE_SILVER', label: '인기 프로젝트', axis: 'LIKE', tier: 'SILVER', threshold: 50 },
+  { code: 'LIKE_GOLD', label: '커뮤니티 등대', axis: 'LIKE', tier: 'GOLD', threshold: 200 },
+  { code: 'COMMENT_BRONZE', label: '첫 마디', axis: 'COMMENT', tier: 'BRONZE', threshold: 10 },
+  { code: 'COMMENT_SILVER', label: '번개 답변', axis: 'COMMENT', tier: 'SILVER', threshold: 50 },
+  { code: 'COMMENT_GOLD', label: '멘토', axis: 'COMMENT', tier: 'GOLD', threshold: 200 },
+  { code: 'GITHUB_BRONZE', label: '잔디 심기', axis: 'GITHUB', tier: 'BRONZE', threshold: 1 },
+  { code: 'GITHUB_SILVER', label: '열정 커밋', axis: 'GITHUB', tier: 'SILVER', threshold: 30 },
+  { code: 'GITHUB_GOLD', label: '오픈소스 기여자', axis: 'GITHUB', tier: 'GOLD', threshold: 100 },
+] as const satisfies ReadonlyArray<{
+  code: string
+  label: string
+  axis: keyof typeof MOCK_BADGE_AXIS_LABELS
+  tier: 'BRONZE' | 'SILVER' | 'GOLD'
+  threshold: number
+}>
+
 /** 관심 태그 마스터(GET /api/tags). tag_id는 목 안에서만 유효한 임의 값이다. */
 const MOCK_TAGS: Array<{ tag_id: number; tag_type: 'TECH' | 'POSITION' | 'DOMAIN'; tag_name: string }> = [
   'React', 'TypeScript', 'Vue', 'Next.js', 'Java', 'Spring Boot',
@@ -2085,6 +2118,42 @@ export const handlers = [
         next_cursor: items.length > 0 ? items[items.length - 1].post_id : null,
         has_next: filtered.length > size,
       },
+    })
+  }),
+
+  /*
+   * 업적 배지 — 4축 × 3티어 12종 중 **축별 최고 등급 하나씩**만 내려준다(최대 4개).
+   * 실서버(be-badge BadgeService)가 조회 시점에 계산하는 규칙을 그대로 흉내낸다.
+   * 활동이 없으면 빈 배열이 정상이다.
+   */
+  http.get('/api/users/:userId/badges', ({ params }) => {
+    const userId = Number(params.userId)
+    // 유저마다 다른 조합이 나오도록 id로 지표를 흔든다 — 배지 0개·1개·4개를 다 보려면
+    // 서로 다른 프로필을 열어보면 된다.
+    const metrics = {
+      POST: (userId * 7) % 40,
+      LIKE: (userId * 23) % 260,
+      COMMENT: (userId * 13) % 240,
+      GITHUB: (userId * 11) % 130,
+    }
+    const badges = MOCK_BADGE_CODES.filter((b) => metrics[b.axis] >= b.threshold)
+      // 축별 최고 등급 하나만 남긴다(MOCK_BADGE_CODES가 티어 오름차순이라 뒤가 이긴다).
+      .reduce<Record<string, (typeof MOCK_BADGE_CODES)[number]>>((acc, b) => {
+        acc[b.axis] = b
+        return acc
+      }, {})
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청에 성공하였습니다.',
+      data: Object.values(badges).map((b) => ({
+        code: b.code,
+        label: b.label,
+        axis: b.axis,
+        axis_label: MOCK_BADGE_AXIS_LABELS[b.axis],
+        tier: b.tier,
+        threshold: b.threshold,
+        current_value: metrics[b.axis],
+      })),
     })
   }),
 
