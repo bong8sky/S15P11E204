@@ -153,52 +153,28 @@ public class PostSummaryService {
     }
 
     /**
-     * 게시물의 AI 요약을 돌려준다. 없으면 만들어 저장한 뒤 돌려준다.
-     * (POST /api/posts/{postId}/ai-summary)
+     * 저장된 AI 요약을 돌려준다. (POST /api/posts/{postId}/ai-summary)
      *
-     * <p><b>요약은 게시물의 속성이지 작성자의 것이 아니다.</b> 프로젝트가 무엇을 하는 물건인지
-     * 알려주는 정보라 보는 사람이 누구든 같은 값을 봐야 한다. 그래서 소유자를 따지지 않는다.
+     * <p><b>여기서는 LLM을 부르지 않는다.</b> 요약은 게시물을 작성할 때 저장소를 고르는 시점에
+     * {@link #analyze}가 만들어 {@code posts.ai_summary}에 함께 저장한다. 조회는 그 값을 읽기만 한다.
      *
-     * <p><b>이미 있으면 LLM을 부르지 않는다.</b> 이것이 비용의 상한을 만든다 —
-     * 게시물 하나당 생성은 평생 한 번뿐이고, 두 번째 사람부터는 저장된 값을 읽는다.
-     * 소유자 검증 없이도 아무나 비용을 반복해서 태울 수 없는 이유가 여기 있다.
+     * <p>조회 시점에 생성까지 하도록 열어두면 비용이 통제되지 않는다. 게시물 하나당 한 번이라
+     * 상한이 있는 것처럼 보이지만, 요약이 없는 게시물이 수천 건 쌓여 있으면 그 전부가 호출 대상이다.
+     * 스크립트로 훑으면 크레딧이 한 번에 소진되고, 공격이 아니어도 <b>사용자가 옛 글을 열어보기만 해도</b>
+     * 호출이 걸린다. 생성 지점을 작성 시점 하나로 묶어두면 이 문제가 아예 생기지 않는다.
      *
-     * <p>GitHub 주소가 없는 게시물(카드뉴스 등)은 요약할 재료가 없어 400으로 막는다 —
-     * 조용히 빈 값을 주면 사용자는 버튼이 고장 난 줄 안다.
+     * <p>부수 효과로 동시성 문제도 사라진다 — 쓰기가 없으니 두 요청이 겹쳐도 경합할 대상이 없다.
      *
-     * <p>README가 없거나 LLM이 실패하면 <b>빈 문자열</b>을 돌려주고 저장은 하지 않는다.
-     * 오류가 아니라 "만들 수 없었다"는 정상적인 결과다.
+     * <p>요약이 없으면 <b>빈 문자열</b>이다. 오류가 아니라 "만들 재료가 없었던" 정상적인 상태다
+     * (GitHub 미연결, README 부족, 생성 실패). 화면은 요약 영역을 그리지 않는다.
      *
-     * <p><b>트랜잭션으로 감싸지 않는다.</b> LLM 호출이 5~15초 걸리는데 그 시간 내내 DB 커넥션을
-     * 쥐고 있으면 동시 요청 몇 건에 풀이 마른다. 쓰기는 UPDATE 한 문장뿐이라 그 자체로 원자적이고,
-     * 중간에 실패해도 요약이 저장되지 않을 뿐 깨질 상태가 없다.
-     *
-     * @return 마크다운 요약. 만들지 못했으면 빈 문자열
+     * @return 마크다운 요약. 없으면 빈 문자열
      */
-    public String generateForPost(Long userId, Long postId) {
+    public String getSummary(Long postId) {
         Post post = postMapper.selectById(postId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.POST_NOT_FOUND));
 
-        if (StringUtils.hasText(post.getAiSummary())) {
-            // 이미 만들어 둔 값이 정본이다. 다시 만들면 같은 게시물이 볼 때마다 달라진다.
-            return post.getAiSummary();
-        }
-        if (!StringUtils.hasText(post.getGithubUrl())) {
-            throw new BusinessException(ErrorCode.COMMON_INVALID_PARAM);
-        }
-
-        // analyze()가 만든 초안이 곧 저장할 값이다. 요약 생성 규칙을 두 곳에 두지 않는다.
-        String draft = analyze(userId, post.getGithubUrl()).getReadme();
-
-        if (!StringUtils.hasText(draft)) {
-            log.info("요약 생성 - 만들지 못했습니다. postId={}, url={}", postId, post.getGithubUrl());
-            return "";
-        }
-
-        postMapper.updateAiSummary(postId, draft);
-        log.info("요약 생성 완료 - postId={}, {}자", postId, draft.length());
-
-        return draft;
+        return StringUtils.hasText(post.getAiSummary()) ? post.getAiSummary() : "";
     }
 
     /**
