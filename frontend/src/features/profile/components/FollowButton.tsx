@@ -21,12 +21,32 @@ import { useFollowStatus, useToggleFollow } from '../hooks'
  * 이제 토글 성공 시 useToggleFollow가 상태를 쿼리 캐시에 써두고, 그 캐시를 구독하는
  * 모든 버튼이 같은 값을 본다(목록 항목의 버튼은 조회를 안 해도 캐시 갱신은 받는다).
  */
+/**
+ * 크기 두 갈래.
+ *  - `hero`   프로필 헤더의 팔로우/메시지 2열 그리드 (명세 2절: min-height 46, 셀 가득)
+ *  - `compact` 팔로워/팔로잉 목록의 행 끝 버튼 (명세 PeopleModal: min-height 34)
+ */
+const VARIANT = {
+  hero: {
+    base: 'flex w-full min-h-[46px] items-center justify-center rounded-md border px-[18px] text-[14.5px] font-bold tracking-[-0.01em] transition-colors disabled:opacity-50',
+    on: 'border-line bg-transparent text-ink/70 hover:border-line-strong hover:bg-ink/[.09] hover:text-ink',
+    off: 'border-brand bg-brand text-white hover:border-brand-hover hover:bg-brand-hover',
+  },
+  compact: {
+    base: 'flex-none rounded-md border px-3.5 min-h-[34px] text-[13px] font-semibold transition-colors disabled:opacity-50',
+    on: 'border-line bg-transparent text-ink/[.58] hover:text-ink',
+    off: 'border-brand bg-transparent text-brand-strong hover:bg-brand-subtle',
+  },
+} as const
+
 function FollowButton({
   userId,
   initialIsFollowing,
+  variant = 'compact',
 }: {
   userId: number
   initialIsFollowing?: boolean
+  variant?: keyof typeof VARIANT
 }) {
   const shouldFetchStatus = initialIsFollowing === undefined
   const { data: status } = useFollowStatus(userId, shouldFetchStatus)
@@ -44,18 +64,18 @@ function FollowButton({
     mutate(!isFollowing, { onSettled: () => setOptimisticIsFollowing(null) })
   }
 
+  const style = VARIANT[variant]
+
   return (
     <button
       type="button"
       onClick={handleClick}
       disabled={isPending}
-      className={
-        isFollowing
-          ? 'border-line hover:bg-surface-muted rounded-lg border px-3 py-2 text-sm whitespace-nowrap disabled:opacity-50'
-          : 'bg-brand hover:bg-brand-hover rounded-lg px-3 py-2 text-sm font-semibold whitespace-nowrap text-white transition-colors disabled:opacity-50'
-      }
+      aria-pressed={isFollowing}
+      className={`${style.base} ${isFollowing ? style.on : style.off} whitespace-nowrap`}
     >
-      {isFollowing ? '언팔로우' : '팔로우'}
+      {/* 라벨은 시안 표기를 따른다 — 누르는 동작('언팔로우')이 아니라 현재 상태('팔로잉'). */}
+      {isFollowing ? '팔로잉' : '팔로우'}
     </button>
   )
 }

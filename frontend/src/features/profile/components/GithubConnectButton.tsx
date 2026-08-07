@@ -11,7 +11,9 @@
  * 구체적 hex는 GitHub이 공개하지 않는다. 배경은 GitHub UI의 기본 전경색 계열인
  * #1F2328을 쓰고, 마크는 규정대로 순백으로 둔다.
  *
- * 두 곳(프로필 화면, /settings/github 온보딩)이 같이 쓰므로 컴포넌트로 뺐다.
+ * 지금 쓰는 곳은 프로필 화면(GithubSummary의 미연동 안내) 한 곳이다 — 온보딩 단계로
+ * 있던 /settings/github 화면이 없어지면서 두 번째 사용처가 사라졌다. 버튼 자체는 브랜드
+ * 가이드를 지켜야 하는 덩어리라 그대로 컴포넌트로 남긴다.
  */
 export default function GithubConnectButton({
   onClick,

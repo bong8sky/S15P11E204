@@ -10,6 +10,7 @@ import type {
   FollowToggleResponse,
   ProfilePostListResponse,
   ProfileResponse,
+  TagResponse,
   UserGithubResponse,
 } from './types'
 
@@ -124,4 +125,15 @@ export async function getUserGithub(userId: number) {
     }
     throw error
   }
+}
+
+/**
+ * 관심 태그 마스터 목록. type을 주면 그 종류만 (TECH / POSITION / DOMAIN).
+ * 사용자가 고른 값은 프로필 저장 시 interest_tag_ids로 보낸다.
+ */
+export async function getTags(type?: 'TECH' | 'POSITION' | 'DOMAIN') {
+  const { data } = await apiClient.get<ApiResponse<TagResponse[]>>('/api/tags', {
+    params: type ? { type } : undefined,
+  })
+  return data.data
 }
