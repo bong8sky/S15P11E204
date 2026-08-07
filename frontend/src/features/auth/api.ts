@@ -4,6 +4,8 @@ import type {
   EmailAvailabilityResponse,
   LoginRequest,
   LoginResponse,
+  PasswordResetConfirmRequest,
+  PasswordResetRequest,
   SignupRequest,
   SignupResponse,
   SocialLoginRequest,
@@ -55,6 +57,32 @@ export async function socialLogin(provider: string, request: SocialLoginRequest)
  */
 export async function logout() {
   await apiClient.post('/api/auth/logout', null, {
+    skipAuthRefresh: true,
+  } as AuthRequestConfig)
+}
+
+/**
+ * 비밀번호 재설정 메일 요청.
+ *
+ * 응답에 아무 데이터가 없다 — 가입되지 않은 이메일에도 200이다(계정 열거 방지).
+ * 그래서 화면은 "보냈다"까지만 말할 수 있고 "그 주소로 갔다"고 단정하면 안 된다.
+ *
+ * skipAuthRefresh: 로그인 전 화면이라 애초에 토큰이 없다. 이 표시가 없으면 서버가
+ * 어떤 이유로든 401을 줄 때 인터셉터가 재발급을 시도하고, 그 실패가 강제 로그아웃으로
+ * 번진다 — 로그인·회원가입과 같은 이유다.
+ */
+export async function requestPasswordReset(request: PasswordResetRequest) {
+  await apiClient.post('/api/auth/password/reset-request', request, {
+    skipAuthRefresh: true,
+  } as AuthRequestConfig)
+}
+
+/**
+ * 재설정 토큰으로 새 비밀번호 확정.
+ * 토큰이 만료(30분)·재사용·위조면 서버가 4xx를 준다 — 화면은 그걸 그대로 안내한다.
+ */
+export async function resetPassword(request: PasswordResetConfirmRequest) {
+  await apiClient.post('/api/auth/password/reset', request, {
     skipAuthRefresh: true,
   } as AuthRequestConfig)
 }

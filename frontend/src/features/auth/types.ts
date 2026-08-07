@@ -32,6 +32,23 @@ export interface EmailAvailabilityResponse {
   is_available: boolean
 }
 
+/**
+ * POST /api/auth/password/reset-request 요청.
+ * 서버는 가입되지 않은 이메일에도 200을 준다(계정 열거 방지) — 응답으로 가입 여부를 알 수 없다.
+ */
+export interface PasswordResetRequest {
+  email: string
+}
+
+/**
+ * POST /api/auth/password/reset 요청.
+ * token은 메일 링크의 쿼리스트링(`/password/reset?token=...`)으로 들어온다. 30분·1회용이다.
+ */
+export interface PasswordResetConfirmRequest {
+  token: string
+  new_password: string
+}
+
 /** POST /api/auth/social/{provider} 요청. code=구글 인가 코드, redirect_uri=인가 요청 때 쓴 값과 동일해야 함(구글이 검증). */
 export interface SocialLoginRequest {
   code: string

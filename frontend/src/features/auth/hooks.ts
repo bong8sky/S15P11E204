@@ -1,6 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { checkEmailAvailability, login, logout, signup, socialLogin } from './api'
+import {
+  checkEmailAvailability,
+  login,
+  logout,
+  requestPasswordReset,
+  resetPassword,
+  signup,
+  socialLogin,
+} from './api'
 import type { SocialLoginRequest } from './types'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { getUserProfile } from '@/features/profile/api'
@@ -95,5 +103,23 @@ export function useSignup() {
 export function useCheckEmailAvailability() {
   return useMutation({
     mutationFn: checkEmailAvailability,
+  })
+}
+
+/** 비밀번호 재설정 메일 요청. 성공/실패 처리는 화면이 한다(재전송 타이머 등). */
+export function useRequestPasswordReset() {
+  return useMutation({
+    mutationFn: requestPasswordReset,
+  })
+}
+
+/**
+ * 재설정 토큰으로 새 비밀번호 확정.
+ * 성공해도 자동 로그인하지 않는다 — 서버가 토큰만 소모할 뿐 세션을 주지 않고,
+ * 메일 링크를 연 브라우저가 본인 것이라는 보장도 없다. 로그인 화면으로 보낸다.
+ */
+export function useResetPassword() {
+  return useMutation({
+    mutationFn: resetPassword,
   })
 }
