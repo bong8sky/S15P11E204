@@ -148,8 +148,12 @@ export default function ChatRoomList({ onToast }: { onToast: (message: string) =
                 className={({ isActive }) =>
                   [
                     'border-line flex items-center gap-3 border-b px-[18px] py-[13px] transition-colors',
+                    // 선택된 방 — 브랜드색을 **투명 위에** 얹어 밑에 깔린 표면을 따라가게 한다
+                    // (알림 미읽음 행과 같은 방식). 예전엔 color-mix의 바탕이 #eeeff2로
+                    // 박혀 있었는데, 그게 라이트 모드 surface-sunken 값이라 다크 모드에서도
+                    // 밝은 회색이 나와 선택한 행만 훤해졌다.
                     isActive
-                      ? 'bg-[color-mix(in_srgb,var(--color-brand)_9%,#eeeff2)] shadow-[inset_3px_0_0_var(--color-brand-hover)]'
+                      ? 'bg-brand/[9%] shadow-[inset_3px_0_0_var(--color-brand-hover)]'
                       : 'hover:bg-surface',
                     isFirstPage ? 'hw-lrow' : '',
                   ].join(' ')
