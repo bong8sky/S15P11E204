@@ -224,7 +224,7 @@ export function useUserGithub(userId: number | undefined) {
  * 선 두 줄이 26px 간격으로 나란히 서 버린다. 판정을 페이지에 복사해 두면 두 곳이 어긋나므로
  * 훅으로 뺐다(같은 쿼리라 요청은 늘지 않는다).
  */
-export function useGithubSectionVisible(userId: number, isOwnProfile: boolean) {
+export function useGithubSectionVisible(userId: number) {
   const { data, isLoading } = useUserGithub(userId)
 
   // 판정은 쿼리 상태 플래그가 아니라 **data 값 자체**로 한다. getUserGithub이 세 결과를
@@ -234,8 +234,9 @@ export function useGithubSectionVisible(userId: number, isOwnProfile: boolean) {
   //   undefined → 아직 못 받음 (조회 중이거나 실패)
   // isPending/isError를 보다가 실제로 당했다: 서버가 500을 주면 재시도가 끝난 뒤에도
   // 쿼리가 pending에 머물러 isError가 켜지지 않았고, 그 탓에 섹션이 통째로 사라졌다.
-  if (data) return true
-  if (data === null) return isOwnProfile
+  // 연동됨(객체)이든 미연동(null)이든 그릴 게 있다 — 미연동 안내는 내 프로필이든 남의
+  // 프로필이든 나오고, 주어와 연동 버튼 유무만 다르다(GithubSummary 참고).
+  if (data !== undefined) return true
   // undefined — 첫 조회 중이면 비워 두고, 그게 아니면 실패한 것이므로 오류 안내를 띄운다.
   return !isLoading
 }

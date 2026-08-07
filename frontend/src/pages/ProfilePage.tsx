@@ -108,7 +108,7 @@ function ProfileView({
   const { data: followingCount } = useFollowingCount(userId)
   const { data: github } = useUserGithub(userId)
   const achievements = useProfileAchievements(userId)
-  const githubSectionVisible = useGithubSectionVisible(userId, isOwnProfile)
+  const githubSectionVisible = useGithubSectionVisible(userId)
 
   const {
     data: postsData,
