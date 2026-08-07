@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getErrorMessage } from '@/api/errors'
-import Toast from '@/components/Toast'
-import { useToast } from '@/hooks/useToast'
+import { useToastStore } from '@/stores/useToastStore'
 import { useRequestPasswordReset } from '../hooks'
 
 /* 입력창 장식용 인라인 아이콘 — LoginForm과 같은 패스(시안 Password Reset.dc.html). */
@@ -54,7 +53,7 @@ export default function PasswordResetRequestForm() {
   const [emailError, setEmailError] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [resendLeft, setResendLeft] = useState(0)
-  const { toast, showToast } = useToast()
+  const showToast = useToastStore((state) => state.show)
   const { mutate, isPending } = useRequestPasswordReset()
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -156,7 +155,7 @@ export default function PasswordResetRequestForm() {
               disabled={isPending}
               onClick={() =>
                 send(email.trim(), () => {
-                  showToast('재설정 링크를 다시 보냈어요.')
+                  showToast('success', '재설정 링크를 다시 보냈어요.')
                   startResendTimer()
                 })
               }
@@ -166,7 +165,6 @@ export default function PasswordResetRequestForm() {
             </button>
           )}
         </p>
-        <Toast message={toast} />
       </>
     )
   }

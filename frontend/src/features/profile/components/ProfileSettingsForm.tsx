@@ -2,13 +2,20 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import { IMAGE_ACCEPT, uploadFile, validateImageFile } from '@/api/files'
-import { useCreateProfile, useTags, useUserGithub, useUserInterests, useUserProfile } from '../hooks'
+import {
+  useCreateProfile,
+  useDisconnectGithub,
+  useTags,
+  useUserGithub,
+  useUserInterests,
+  useUserProfile,
+} from '../hooks'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { useToastStore } from '@/stores/useToastStore'
 import { getErrorMessage } from '@/api/errors'
 import { redirectToGithubAuthorize } from '../github-oauth'
-import GithubConnectButton from './GithubConnectButton'
 import type { ApiErrorResponse } from '@/api/types'
+import type { TagResponse } from '../types'
 
 /** 백엔드 ProfileCreateRequest의 @Size 제약과 같은 값. 한쪽만 바꾸면 조용히 어긋난다. */
 const MAX_NICKNAME_LENGTH = 30
@@ -61,7 +68,11 @@ function ProfileSettingsForm() {
   const myUserId = useAuthStore((state) => state.userId)
   const { data: profile } = useUserProfile(myUserId ?? undefined)
   const { data: github } = useUserGithub(myUserId ?? undefined)
-  const { data: tags } = useTags('TECH')
+  // 마스터 목록은 **전체 타입**을 받는다. TECH만 받으면 서버가 돌려준 관심 태그 중
+  // DOMAIN·POSITION(예: Backend, DevOps)을 이름으로 풀지 못해 칩이 통째로 사라졌다 —
+  // "4 / 12"인데 칩은 하나만 뜨던 원인. 이 화면이 저장하는 값(interest_tag_ids)과
+  // 프로필 화면의 태그 행(TechStackRow)이 둘 다 타입을 가리지 않으므로 여기도 맞춘다.
+  const { data: tags } = useTags()
   const { data: interests } = useUserInterests(myUserId ?? undefined)
   const showToast = useToastStore((state) => state.show)
 
@@ -76,8 +87,18 @@ function ProfileSettingsForm() {
   const [nicknameError, setNicknameError] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [isUploading, setIsUploading] = useState(false)
+  /**
+   * 저장할 거리가 있는가. 시안은 이 값으로 제목 옆 "저장하지 않은 변경" 표시와
+   * 하단 바 문구·저장 버튼 활성을 한꺼번에 정한다.
+   *
+   * 초기값 주입(아래 두 useEffect)은 여기에 잡히면 안 된다 — 그래서 setDirty는
+   * **사용자 조작 핸들러에서만** 부른다. GitHub 연동/해제는 저장을 거치지 않고
+   * 곧바로 서버에 반영되므로 dirty가 아니다.
+   */
+  const [isDirty, setDirty] = useState(false)
   const navigate = useNavigate()
   const { mutate, isPending } = useCreateProfile()
+  const { mutate: disconnect, isPending: isDisconnecting } = useDisconnectGithub()
 
   // 프로필이 로딩되면 현재 값으로 폼을 딱 한 번만 채운다. 매번 반영하면, 저장 중
   // 백그라운드 refetch가 편집 중이던 입력을 덮어써버릴 수 있다.
@@ -104,6 +125,19 @@ function ProfileSettingsForm() {
     setSelectedTagIds(interests.map((tag) => tag.tag_id))
   }, [interests])
 
+  /**
+   * 이 화면에만 있는 하단 고정 저장 바(약 70px) 위로 토스트를 올린다 — 시안
+   * ProfileEditPage도 이 페이지에서만 토스트 bottom을 92px로 올린다.
+   * 토스트는 전역 1개(ToastContainer)라 페이지가 위치를 직접 넘길 수 없어 CSS 변수로 준다.
+   */
+  useEffect(() => {
+    const { style } = document.documentElement
+    style.setProperty('--hw-toast-bottom', '92px')
+    return () => {
+      style.removeProperty('--hw-toast-bottom')
+    }
+  }, [])
+
   // 미리보기용 blob URL은 다음 파일 선택 시·언마운트 시 반드시 해제한다.
   useEffect(() => {
     return () => {
@@ -129,17 +163,43 @@ function ProfileSettingsForm() {
     }
     setErrorMessage('')
     setImageFile(file)
+    setDirty(true)
     setNewImagePreviewUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev)
       return file ? URL.createObjectURL(file) : null
     })
   }
 
+  /**
+   * 시안의 "기본값으로" — 이니셜 표시로 되돌린다.
+   * 서버는 안 보낸 필드를 유지하므로(updateProfile의 `<if test="... != null">`) 지우려면
+   * **빈 문자열을 명시적으로** 보내야 한다. 그 표식이 existingImageUrl === ''이다.
+   */
+  function resetAvatar() {
+    setImageFile(null)
+    setNewImagePreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev)
+      return null
+    })
+    setExistingImageUrl('')
+    setErrorMessage('')
+    setDirty(true)
+    showToast('success', '기본 이미지로 되돌렸어요.')
+  }
+
   const tagList = tags ?? []
+  /**
+   * id → 태그 조회표. 마스터 목록 하나만 보면 안 된다 — 마스터가 아직 안 왔거나 거기 없는
+   * 태그를 고른 상태면 그 칩만 조용히 사라지고, 선택 id는 남아 카운터(`N / 12`)와 어긋난다.
+   * 복원 응답(`interests`)이 tag_name을 직접 들고 오므로 두 출처를 합쳐 둔다.
+   */
+  const tagById = new Map<number, TagResponse>()
+  for (const tag of interests ?? []) tagById.set(tag.tag_id, tag)
+  for (const tag of tagList) tagById.set(tag.tag_id, tag)
   /** 선택한 순서를 그대로 보여준다 — 마스터 순서로 정렬하면 방금 추가한 칩이 중간에 끼어든다. */
   const selectedTags = selectedTagIds
-    .map((id) => tagList.find((t) => t.tag_id === id))
-    .filter((t): t is NonNullable<typeof t> => t !== undefined)
+    .map((id) => tagById.get(id))
+    .filter((t): t is TagResponse => t !== undefined)
 
   const draft = tagDraft.trim()
   /**
@@ -161,11 +221,13 @@ function ProfileSettingsForm() {
     setSelectedTagIds((prev) => (prev.includes(tagId) ? prev : prev.concat(tagId)))
     setTagDraft('')
     setTagError('')
+    setDirty(true)
   }
 
   function removeTag(tagId: number) {
     setSelectedTagIds((prev) => prev.filter((id) => id !== tagId))
     setTagError('')
+    setDirty(true)
   }
 
   /** 입력창의 이름을 마스터에서 찾아 추가한다 (시안 addTag의 검증 문구를 그대로 따른다). */
@@ -201,6 +263,19 @@ function ProfileSettingsForm() {
     }
   }
 
+  /**
+   * 연동 해제 — 시안처럼 확인 단계 없이 바로 처리하고 토스트로 알린다.
+   * 서버가 잔디까지 지우지만 다시 연동하면 스케줄러가 1년치를 새로 받아오므로
+   * 되돌릴 수 있는 동작이라 한 단계를 더 끼우지 않는다.
+   */
+  function handleDisconnectGithub() {
+    disconnect(undefined, {
+      onSuccess: () => showToast('success', 'GitHub 연동을 해제했어요.'),
+      onError: (error) =>
+        showToast('error', getErrorMessage(error, 'GitHub 연동 해제에 실패했습니다.')),
+    })
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setErrorMessage('')
@@ -217,6 +292,9 @@ function ProfileSettingsForm() {
       } finally {
         setIsUploading(false)
       }
+    } else if (existingImageUrl === '') {
+      // "기본값으로"를 눌러 비운 상태 — 빈 문자열을 보내야 서버 값이 실제로 지워진다.
+      profileImageUrl = ''
     }
     // 새로 고른 파일이 없으면 profile_image_url을 아예 안 보낸다 — 명세상 부분 갱신이라
     // 안 보낸 필드는 서버가 기존 값을 그대로 유지한다.
@@ -241,7 +319,10 @@ function ProfileSettingsForm() {
         // 예전엔 최초 생성일 때만 GitHub 연동 페이지(/settings/github)를 한 단계 더 끼웠는데,
         // 가입 직후에 강제로 거치게 할 만큼 중요한 단계가 아니라 뺐다 — 연동은 선택이고,
         // 미연동이면 프로필의 잔디 자리에 안내와 연동 버튼이 그대로 뜬다(GithubSummary).
-        onSuccess: () => navigate('/users/me', { replace: true }),
+        onSuccess: () => {
+          showToast('success', '프로필을 저장했어요.')
+          navigate('/users/me', { replace: true })
+        },
         onError: (error) => {
           // 닉네임 중복은 저장 시도 시점에만 알 수 있다 (사전 확인 API 없음).
           const isDuplicateNickname =
@@ -255,49 +336,123 @@ function ProfileSettingsForm() {
   }
 
   const isSubmitting = isUploading || isPending
+  /** 하단 바 왼쪽 안내 (시안 문구 4종). */
+  const barMessage = isUploading
+    ? '이미지를 올리는 중이에요.'
+    : isPending
+      ? '저장하는 중이에요.'
+      : isDirty
+        ? '변경한 내용을 저장하세요.'
+        : '변경된 내용이 없어요.'
 
   return (
     <form onSubmit={handleSubmit}>
+      {/* 제목 줄이 폼 안에 있는 이유: 시안은 제목 옆에 "저장하지 않은 변경"을 붙이는데
+          그 판단(isDirty)이 폼 상태다. 페이지로 올리려면 콜백으로 새어 나가야 한다. */}
+      <Link
+        to="/users/me"
+        className="border-line text-ink/60 hover:bg-surface-muted mb-[18px] inline-flex min-h-9 items-center gap-2 rounded-full border pr-[13px] pl-2.5 text-[13px] transition-colors"
+      >
+        <svg
+          width="15"
+          height="15"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden
+        >
+          <path d="m15 18-6-6 6-6" />
+        </svg>
+        프로필로
+      </Link>
+
+      <div className="mb-1.5 flex flex-wrap items-baseline gap-3">
+        <h1 className="text-ink m-0 text-[26px] font-bold tracking-[-0.02em]">프로필 편집</h1>
+        {isDirty && (
+          <span className="text-brand-strong inline-flex items-center gap-1.5 text-[12px]">
+            <span aria-hidden className="bg-brand h-[5px] w-[5px] rounded-full" />
+            저장하지 않은 변경
+          </span>
+        )}
+      </div>
+      <p className="text-ink/60 mt-0 mb-[26px] text-sm leading-[1.7] break-keep">
+        여기서 바꾼 내용은 다른 개발자에게 보이는 프로필에 그대로 반영돼요.
+      </p>
+
       <div className="flex flex-col gap-4">
-        <Section title="아바타">
+        {/* 시안 섹션명은 "아바타"지만 이 서비스에서는 안 쓰는 말이라 "프로필 사진"으로 둔다.
+            서버 필드도 profile_image_url이고, 미리보기 alt·프로필 화면 문구와도 이 말이 맞다. */}
+        <Section title="프로필 사진">
           <div className="flex flex-wrap items-center gap-5">
             {displayedImageUrl ? (
               <img
                 src={displayedImageUrl}
                 alt="프로필 이미지 미리보기"
-                className="border-line h-20 w-20 rounded-full border object-cover"
+                className="border-line h-[84px] w-[84px] flex-none rounded-full border object-cover"
               />
             ) : (
-              <div className="border-line bg-surface-muted text-ink-subtle flex h-20 w-20 items-center justify-center rounded-full border text-2xl font-semibold">
+              // 이니셜 폴백 — 공용 UserAvatar와 같은 중립색이다(주황 틴트 금지, 78cbd44).
+              // 채움은 surface-sunken: surface-muted는 페이지 배경과 같은 색이라 묻힌다.
+              <div className="border-line bg-surface-sunken text-ink flex h-[84px] w-[84px] flex-none items-center justify-center rounded-full border text-[34px] font-bold">
                 {nickname.trim().charAt(0) || '?'}
               </div>
             )}
             <div className="flex flex-col gap-2.5">
-              <label
-                htmlFor="profileImage"
-                className="border-line hover:bg-surface-muted inline-flex min-h-9 w-fit cursor-pointer items-center gap-2 rounded-lg border px-4 text-[13.5px] transition-colors"
-              >
-                이미지 올리기
-              </label>
-              <input
-                id="profileImage"
-                type="file"
-                accept={IMAGE_ACCEPT}
-                onChange={handleImageChange}
-                className="hidden"
-              />
-              <p className="text-ink-subtle text-[12.5px] leading-relaxed break-keep">
-                정사각형 이미지를 권장해요. 없으면 닉네임 첫 글자로 표시됩니다.
+              <div className="flex flex-wrap gap-2">
+                <label
+                  htmlFor="profileImage"
+                  className="border-line text-ink hover:bg-ink/[.07] active:bg-ink/[.14] inline-flex min-h-[38px] w-fit cursor-pointer items-center gap-2 rounded-md border px-4 text-[13.5px] font-bold transition-colors"
+                >
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden
+                  >
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="17 8 12 3 7 8" />
+                    <line x1="12" y1="3" x2="12" y2="15" />
+                  </svg>
+                  이미지 올리기
+                </label>
+                <input
+                  id="profileImage"
+                  type="file"
+                  accept={IMAGE_ACCEPT}
+                  onChange={handleImageChange}
+                  className="hidden"
+                />
+                {/* 이미 이니셜이면 되돌릴 게 없으니 띄우지 않는다. */}
+                {displayedImageUrl && (
+                  <button
+                    type="button"
+                    onClick={resetAvatar}
+                    className="text-brand hover:bg-brand/10 active:bg-brand/[.18] inline-flex min-h-[38px] items-center rounded-md px-3.5 text-[13.5px] font-bold transition-colors"
+                  >
+                    기본값으로
+                  </button>
+                )}
+              </div>
+              <p className="text-ink/[.55] text-[12.5px] leading-[1.6] break-keep">
+                정사각형 PNG·JPG, 2MB 이하. 없으면 이름 첫 글자로 표시돼요.
               </p>
             </div>
           </div>
         </Section>
 
         <Section title="기본 정보">
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-[18px]">
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="nickname" className="text-ink-muted text-[12.5px] tracking-wide">
-                닉네임
+              <label htmlFor="nickname" className="text-ink-muted text-[12.5px] tracking-[0.04em]">
+                표시 이름
               </label>
               <input
                 id="nickname"
@@ -307,15 +462,16 @@ function ProfileSettingsForm() {
                 onChange={(e) => {
                   setNickname(e.target.value)
                   setNicknameError('')
+                  setDirty(true)
                 }}
                 placeholder="다른 개발자에게 보일 이름"
-                className="border-line focus:border-brand min-h-11 rounded-lg border px-3 text-sm transition-colors outline-none"
+                className="border-line focus:border-brand min-h-[46px] rounded-lg border px-3 text-sm transition-colors outline-none"
               />
               {nicknameError && <p className="text-danger text-[12.5px]">{nicknameError}</p>}
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="introduce" className="text-ink-muted text-[12.5px] tracking-wide">
+              <label htmlFor="introduce" className="text-ink-muted text-[12.5px] tracking-[0.04em]">
                 한 줄 소개
               </label>
               <textarea
@@ -323,11 +479,15 @@ function ProfileSettingsForm() {
                 rows={3}
                 maxLength={MAX_INTRODUCE_LENGTH}
                 value={introduce}
-                onChange={(e) => setIntroduce(e.target.value)}
+                onChange={(e) => {
+                  setIntroduce(e.target.value)
+                  setDirty(true)
+                }}
                 placeholder="무엇을 만드는 사람인지 적어보세요"
-                className="border-line focus:border-brand resize-y rounded-lg border p-3 text-sm leading-relaxed transition-colors outline-none"
+                className="border-line focus:border-brand resize-y rounded-lg border p-3 text-sm leading-[1.7] transition-colors outline-none"
               />
-              <p className="text-ink-subtle text-right font-mono text-[11.5px] tabular-nums">
+              {/* 상한은 시안(160)이 아니라 서버 제약(255)을 따른다 — 넘기면 저장이 거절된다. */}
+              <p className="text-ink/[.48] text-right font-mono text-[11.5px] tabular-nums">
                 {introduce.length} / {MAX_INTRODUCE_LENGTH}
               </p>
             </div>
@@ -357,7 +517,7 @@ function ProfileSettingsForm() {
               </span>
             ))}
             {selectedTags.length === 0 && (
-              <span className="text-ink-subtle text-[13px]">아직 추가한 스택이 없어요.</span>
+              <span className="text-ink/50 text-[13px]">아직 추가한 스택이 없어요.</span>
             )}
           </div>
 
@@ -399,7 +559,11 @@ function ProfileSettingsForm() {
                 </ul>
               )}
               {tagError && (
-                <p role="alert" className="text-danger mt-1.5 text-[12.5px] break-keep">
+                <p
+                  role="alert"
+                  className="text-danger mt-1.5 flex items-center gap-1.5 text-[12.5px] break-keep"
+                >
+                  <AlertCircleIcon />
                   {tagError}
                 </p>
               )}
@@ -408,7 +572,7 @@ function ProfileSettingsForm() {
               type="button"
               onClick={addTagFromDraft}
               disabled={!draft || selectedTagIds.length >= MAX_TAGS}
-              className="border-line hover:bg-surface-muted min-h-[42px] flex-none rounded-lg border px-[18px] text-[13.5px] transition-colors disabled:opacity-50"
+              className="border-line text-ink hover:bg-ink/[.07] active:bg-ink/[.14] min-h-[42px] flex-none rounded-lg border px-[18px] text-[13.5px] font-bold transition-colors disabled:opacity-45"
             >
               추가
             </button>
@@ -416,27 +580,68 @@ function ProfileSettingsForm() {
         </Section>
 
         <Section title="GitHub 연동">
-          <div className="border-line bg-surface-muted flex flex-wrap items-center gap-4 rounded-lg border p-4">
+          <div className="border-line bg-surface-muted flex flex-wrap items-center gap-3.5 rounded-lg border px-4 py-[15px]">
+            <svg
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden
+              className="text-ink/[.62] flex-none"
+            >
+              <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+              <path d="M9 18c-4.51 2-5-2-7-2" />
+            </svg>
             <div className="min-w-0 flex-1">
               {github ? (
                 <>
                   <p className="text-ink truncate font-mono text-[13px]">
                     github.com/{github.github_login}
                   </p>
-                  <p className="text-ink-muted mt-1 text-[12px]">
+                  <p className="text-success mt-[3px] flex items-center gap-1.5 text-[12px]">
+                    <svg
+                      width="12"
+                      height="12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden
+                    >
+                      <path d="M20 6 9 17l-5-5" />
+                    </svg>
                     연동됨 · 성장 초원에 커밋이 표시돼요
                   </p>
                 </>
               ) : (
                 <>
                   <p className="text-ink text-[13.5px]">연동되지 않음</p>
-                  <p className="text-ink-muted mt-1 text-[12px]">
+                  <p className="text-ink/[.55] mt-[3px] text-[12px]">
                     연동하면 프로필에 성장 초원이 생겨요.
                   </p>
                 </>
               )}
             </div>
-            {!github && <GithubConnectButton onClick={handleConnectGithub} />}
+            {/* 시안의 알약 버튼 — 연동됨이면 흐린 테두리 '연동 해제', 아니면 주황 테두리 '연동하기'. */}
+            <button
+              type="button"
+              onClick={github ? handleDisconnectGithub : handleConnectGithub}
+              disabled={isDisconnecting}
+              className={[
+                'min-h-9 flex-none rounded-full border px-[15px] text-[13px] transition-colors disabled:opacity-45',
+                github
+                  ? 'border-line text-ink/[.62] hover:bg-ink/[.07]'
+                  : 'border-brand text-brand-strong hover:bg-brand/10',
+              ].join(' ')}
+            >
+              {github ? (isDisconnecting ? '해제하는 중...' : '연동 해제') : '연동하기'}
+            </button>
           </div>
         </Section>
 
@@ -444,32 +649,86 @@ function ProfileSettingsForm() {
       </div>
 
       {/* 시안의 하단 고정 저장 바. 섹션이 길어 스크롤해도 저장 버튼이 늘 닿는 곳에 있다.
+          배경은 카드(surface)가 아니라 **페이지 배경(surface-muted)** 94% + 블러다 —
+          흰 바를 깔면 카드와 같은 색이라 바가 콘텐츠처럼 붙어 보인다(시안 값 그대로).
+
           이 화면이 셸(AppLayout) 안으로 들어오면서 셸을 피해 자리를 잡아야 한다:
             데스크톱 — 콘텐츠와 같은 200px 오프셋에서 시작(안 그러면 좌측 레일 위로 깔린다)
             모바일   — 하단 탭바 바로 위. 탭바 높이는 항목 min-h 58px + 상단 border 1px
                        = 59px다(58로 잡으면 1px 겹친다). safe-area는 탭바가 이미
                        먹으므로 여기서는 데스크톱에서만 그 여백을 더한다. */}
-      <div className="border-line bg-surface/95 fixed inset-x-0 bottom-[calc(59px+env(safe-area-inset-bottom))] z-40 border-t backdrop-blur-[10px] md:bottom-0 md:left-[200px] md:pb-[env(safe-area-inset-bottom)]">
-        <div className="mx-auto flex w-full max-w-[720px] items-center gap-2.5 px-4 py-3 md:px-6">
-          <span className="text-ink-subtle flex-1 text-[12.5px]">
-            {isUploading ? '이미지를 올리는 중이에요.' : isPending ? '저장하는 중이에요.' : ''}
-          </span>
+      <div className="border-line bg-surface-muted/[.94] fixed inset-x-0 bottom-[calc(59px+env(safe-area-inset-bottom))] z-40 border-t backdrop-blur-[10px] md:bottom-0 md:left-[200px] md:pb-[env(safe-area-inset-bottom)]">
+        <div className="mx-auto flex w-full max-w-[720px] items-center gap-2.5 px-4 py-3 md:px-6 md:py-3.5">
+          <span className="text-ink/[.55] flex-1 text-[12.5px]">{barMessage}</span>
           <Link
             to="/users/me"
-            className="border-line hover:bg-surface-muted inline-flex min-h-10 items-center rounded-lg border px-4 text-[13.5px] transition-colors"
+            className="text-brand hover:bg-brand/10 active:bg-brand/[.18] inline-flex min-h-[42px] items-center rounded-md px-4 text-[13.5px] font-bold transition-colors"
           >
             취소
           </Link>
           <button
             type="submit"
-            disabled={!canSubmit || isSubmitting}
-            className="bg-brand hover:bg-brand-hover min-h-10 rounded-lg px-5 text-sm font-semibold text-white transition-colors disabled:opacity-50"
+            disabled={!canSubmit || isSubmitting || !isDirty}
+            className="bg-brand hover:bg-brand-hover border-brand inline-flex min-h-[42px] items-center gap-2 rounded-md border px-[22px] text-sm font-bold text-white transition-colors disabled:opacity-45"
           >
-            저장
+            {isSubmitting ? (
+              <>
+                <SpinnerIcon />
+                저장 중...
+              </>
+            ) : (
+              '변경사항 저장'
+            )}
           </button>
         </div>
       </div>
     </form>
+  )
+}
+
+/** 시안 AlertCircle — 태그 입력 오류 문구 앞에 붙는다. */
+function AlertCircleIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      className="flex-none"
+    >
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 8v4" />
+      <path d="M12 16h.01" />
+    </svg>
+  )
+}
+
+/** 시안 Spinner — 저장 중 버튼 안에서 돈다. */
+function SpinnerIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden className="animate-spin">
+      <circle
+        cx="12"
+        cy="12"
+        r="9"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.6"
+        opacity="0.3"
+      />
+      <path
+        d="M21 12a9 9 0 0 0-9-9"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+      />
+    </svg>
   )
 }
 

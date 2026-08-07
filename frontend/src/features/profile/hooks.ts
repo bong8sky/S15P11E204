@@ -8,6 +8,7 @@ import {
 import { expandAchievements, sortAchievements, type Achievement } from './achievements'
 import {
   createProfile,
+  disconnectGithub,
   followUser,
   getFollowerCount,
   getFollowerList,
@@ -51,6 +52,24 @@ export function useCreateProfile() {
         queryClient.invalidateQueries({ queryKey: ['users', myUserId] })
       }
       queryClient.invalidateQueries({ queryKey: ['posts'] })
+    },
+  })
+}
+
+/**
+ * GitHub 연동 해제. 성공하면 내 GitHub 쿼리와 업적 배지를 무효화한다 —
+ * 잔디가 사라지면 커밋 축 배지 진행도도 같이 달라지기 때문.
+ */
+export function useDisconnectGithub() {
+  const queryClient = useQueryClient()
+  const myUserId = useAuthStore((s) => s.userId)
+
+  return useMutation({
+    mutationFn: disconnectGithub,
+    onSuccess: () => {
+      if (myUserId === null) return
+      queryClient.invalidateQueries({ queryKey: ['users', myUserId, 'github'] })
+      queryClient.invalidateQueries({ queryKey: ['users', myUserId, 'badges'] })
     },
   })
 }

@@ -35,7 +35,8 @@ export default function NewGroupModal({
 }: {
   onClose: () => void
   /** 방 생성 성공 직후(이동 전) 호출 — 호출부가 토스트 등 후처리를 단다. */
-  onCreated?: () => void
+  /** 생성 성공 알림 — 초대한 인원 수를 넘긴다(시안 토스트 문구가 인원을 쓴다). */
+  onCreated?: (memberCount: number) => void
 }) {
   const myUserId = useAuthStore((state) => state.userId)
   const navigate = useNavigate()
@@ -74,7 +75,7 @@ export default function NewGroupModal({
     setErrorMessage('')
     createRoom(selected, {
       onSuccess: (room) => {
-        onCreated?.()
+        onCreated?.(selected.length)
         onClose()
         navigate(`/chat/${room.room_id}`)
       },
