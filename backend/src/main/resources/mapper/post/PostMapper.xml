@@ -179,7 +179,8 @@
     </select>
 
     <!--
-      게시물 상세 매핑. deploy_url=project_link, summary=ai_summary 로 별칭 매핑한다.
+      게시물 상세 매핑. deploy_url=project_link 로 별칭 매핑한다.
+      ai_summary 는 JSON 문자열이라 원문 그대로 담고, Service가 파싱해 summary 필드로 옮긴다.
       like_count/is_liked/image_urls/tech_stacks/author.is_following은 Service가 보완하므로 매핑에 없음.
       is_public은 접근 제어용(응답 DTO에서 @JsonIgnore).
     -->
@@ -190,7 +191,7 @@
         <result property="thumbnailUrl" column="thumbnail_url"/>
         <result property="githubUrl"    column="github_url"/>
         <result property="deployUrl"    column="deploy_url"/>
-        <result property="summary"      column="summary"/>
+        <result property="aiSummary"    column="ai_summary"/>
         <result property="commentCount" column="comment_count"/>
         <result property="viewCount"    column="view_count"/>
         <result property="isPublic"     column="is_public"/>
@@ -211,7 +212,7 @@
             p.thumbnail_url      AS thumbnail_url,
             p.github_url         AS github_url,
             p.project_link       AS deploy_url,
-            p.ai_summary         AS summary,
+            p.ai_summary         AS ai_summary,
             p.comment_count      AS comment_count,
             p.view_count         AS view_count,
             p.is_public          AS is_public,
@@ -252,6 +253,20 @@
     <!-- 조회수 1 증가 (원자적) -->
     <update id="increaseViewCount">
         UPDATE posts SET view_count = view_count + 1 WHERE post_id = #{postId}
+    </update>
+
+    <!--
+      프로젝트 요약(JSON) 저장. 게시물 작성 직후 비동기로 만들어져 나중에 채워진다.
+
+      updated_at 을 갱신하지 않는 이유: 이 컬럼은 ON UPDATE CURRENT_TIMESTAMP 라
+      다른 컬럼만 바꿔도 자동으로 올라간다. 그래서 여기서 막을 방법이 없고,
+      "사용자가 글을 수정했다"는 의미가 흐려진다. 화면에서 수정 시각을 쓰게 되면
+      그때는 별도 컬럼(content_updated_at)으로 분리해야 한다.
+    -->
+    <update id="updateAiSummary">
+        UPDATE posts
+        SET ai_summary = #{aiSummary}
+        WHERE post_id = #{postId}
     </update>
 
     <!--

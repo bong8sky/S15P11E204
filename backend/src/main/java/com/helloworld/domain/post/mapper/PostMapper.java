@@ -28,6 +28,14 @@ public interface PostMapper {
     /** 게시물 단건 조회 (좋아요 토글 시 존재 확인 + 작성자 id 확인용) */
     Optional<Post> selectById(@Param("postId") Long postId);
 
+    /**
+     * 프로젝트 요약(JSON) 저장. 게시물 작성 뒤 비동기로 만들어져 나중에 채워진다.
+     *
+     * <p>{@code updated_at}은 건드리지 않는다 — 사용자가 글을 고친 게 아니라 시스템이
+     * 부가 정보를 채운 것이라, 여기서 갱신하면 목록의 "수정됨" 표시가 잘못 뜬다.
+     */
+    int updateAiSummary(@Param("postId") Long postId, @Param("aiSummary") String aiSummary);
+
     /** 미디어(이미지 등) 목록 일괄 등록 */
     int insertPostMedias(@Param("medias") List<PostMedia> medias);
 

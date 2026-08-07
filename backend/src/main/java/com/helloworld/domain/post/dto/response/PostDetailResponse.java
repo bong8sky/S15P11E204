@@ -1,6 +1,7 @@
 package com.helloworld.domain.post.dto.response;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.helloworld.domain.post.summary.entity.RepoSummary;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -33,7 +34,27 @@ public class PostDetailResponse {
     private String content;
     private String githubUrl;
     private String deployUrl;
-    private String summary;
+
+    /**
+     * {@code posts.ai_summary} 원문. MyBatis가 채우고, Service가 파싱해
+     * {@link #summary}로 옮긴 뒤 응답에서는 감춘다.
+     *
+     * <p>이 필드가 따로 있는 이유: 컬럼에는 JSON <b>문자열</b>이 들어 있어서
+     * 구조화 타입으로 바로 매핑되지 않는다. 그렇다고 매퍼 XML에 타입 핸들러를 붙이면
+     * 변환 위치가 흩어져 "어디서 바뀌는지" 안 보이게 된다.
+     */
+    @JsonIgnore
+    private String aiSummary;
+
+    /**
+     * 프로젝트 요약. 없으면 키 자체가 빠진다(전역 {@code non_null} 직렬화).
+     *
+     * <p>이 기능 이전에는 같은 컬럼에 사용자가 쓴 <b>평문</b>이 들어갔다. 그 값들은
+     * JSON이 아니라 파싱에 실패하는데, 데이터가 깨진 게 아니라 형식이 바뀌기 전의
+     * 정상 데이터다. 그래서 실패하면 null로 두고 프론트가 패널을 숨긴다.
+     */
+    private RepoSummary summary;
+
     private List<String> techStacks;
     private List<String> imageUrls;
     private Long likeCount;
