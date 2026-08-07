@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 /** 이 시간 안에 load 이벤트가 없으면 실패로 간주한다 — 무한 스켈레톤 방지. */
 const LOAD_TIMEOUT_MS = 12_000
@@ -36,14 +36,77 @@ export default function DemoStage({ url, title }: { url: string; title: string }
     setFrameKey((key) => key + 1)
   }
 
+  /**
+   * 데모가 연 창(소셜 로그인 팝업 등)에서 돌아오면 **새로고침 안내를 띄운다.**
+   *
+   * <p>팝업에서 로그인에 성공해도 프레임 안 페이지는 그 사실을 모른다. 새로 불러와야
+   * 로그인된 화면이 뜬다. 그런데 팝업은 <b>프레임이</b> 연 창이라 교차 출처인 우리는
+   * 그 창을 볼 수도, 닫힘을 감지할 수도 없다.
+   *
+   * <p>그래서 포커스로 추론한다: <b>프레임에 포커스가 있는 상태에서</b> 창이 포커스를
+   * 잃었다면 프레임이 새 창을 열었다는 뜻이다(사용자가 우리 UI를 누른 게 아니다).
+   * 그 뒤 포커스가 돌아오면 다시 불러온다.
+   *
+   * <p><b>자동으로 다시 불러오지는 않는다.</b> 이 추론은 알트탭과 구별되지 않는다 —
+   * 데모를 클릭해 조작하던 중 다른 앱에 갔다 오면 팝업을 연 적이 없어도 같은 조건이 된다.
+   * 자동 새로고침으로 두면 로그인이 없는 데모(게임 등)에서 진행이 그냥 날아간다.
+   * 안내만 띄우고 다시 불러올지는 사용자가 정한다.
+   */
+  const [refreshHint, setRefreshHint] = useState(false)
+  const openedWindowRef = useRef(false)
+  useEffect(() => {
+    const onBlur = () => {
+      openedWindowRef.current = document.activeElement?.tagName === 'IFRAME'
+    }
+    const onFocus = () => {
+      if (!openedWindowRef.current) return
+      openedWindowRef.current = false
+      setRefreshHint(true)
+    }
+    window.addEventListener('blur', onBlur)
+    window.addEventListener('focus', onFocus)
+    return () => {
+      window.removeEventListener('blur', onBlur)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [])
+
   return (
     <div className="absolute inset-0">
+      {refreshHint && status !== 'error' && (
+        // 데모 위에 얇게 얹는다 — 프레임을 가리지 않으면서 눈에는 걸리는 자리.
+        <div className="hw-drop absolute inset-x-0 top-0 z-10 flex items-center gap-2 border-b border-[#141210]/[.12] bg-[#141210]/[.82] px-3 py-2 text-[12.5px] text-white">
+          <span className="min-w-0 flex-1 truncate">로그인하셨나요? 새로 불러오면 반영됩니다.</span>
+          <button
+            type="button"
+            onClick={() => {
+              setRefreshHint(false)
+              retry()
+            }}
+            className="flex-none rounded-md border border-white/40 px-2.5 py-1 font-semibold hover:bg-white/15"
+          >
+            새로고침
+          </button>
+          <button
+            type="button"
+            onClick={() => setRefreshHint(false)}
+            aria-label="안내 닫기"
+            className="flex-none rounded-md px-1.5 py-1 text-white/70 hover:text-white"
+          >
+            ×
+          </button>
+        </div>
+      )}
       {status !== 'error' && (
         <iframe
           key={frameKey}
           src={url}
           title={`${title} 라이브 데모`}
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+          // allow-popups-to-escape-sandbox: 프레임이 연 팝업이 sandbox를 물려받지 않게 한다.
+          // 이게 없으면 데모 사이트의 소셜 로그인 팝업까지 샌드박스에 갇혀 로그인 제공자가 거부한다.
+          // (리디렉션 방식 구글 로그인은 이걸 켜도 안 된다 — accounts.google.com이
+          //  X-Frame-Options: DENY로 프레임 표시 자체를 막는다. 그건 상단바 '새 창에서 열기'로 간다.)
+          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals"
           onLoad={() => setStatus('ok')}
           className="h-full w-full border-0 bg-white"
         />
