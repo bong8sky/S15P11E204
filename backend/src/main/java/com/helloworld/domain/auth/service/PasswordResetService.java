@@ -33,6 +33,7 @@ public class PasswordResetService {
     private final PasswordResetTokenStore tokenStore;
     private final ResetLinkSender resetLinkSender;
     private final PasswordEncoder passwordEncoder;
+    private final PasswordResetRateLimiter rateLimiter;
 
     /** 메일 링크의 앞부분(프론트 재설정 페이지 주소). github 연동과 같은 env(APP_FRONT_BASE_URL) 재사용. */
     @Value("${app.frontend.base-url:http://localhost:3000}")
@@ -43,6 +44,12 @@ public class PasswordResetService {
      * 미가입·소셜(GOOGLE) 계정이면 아무것도 하지 않는다(열거 방지 — 호출부는 항상 성공 응답).
      */
     public void requestReset(String email) {
+        // 공개 발송 엔드포인트 남용(메일 폭탄) 방지. 초과하면 조용히 종료(응답은 그대로 성공 — 열거 방지 유지).
+        if (!rateLimiter.tryAcquire(email)) {
+            log.warn("[PW-RESET] 레이트 리밋 초과로 발송 skip email={}", email);
+            return;
+        }
+
         Optional<User> found = userMapper.selectByEmail(email);
         if (found.isEmpty() || !LOCAL_PROVIDER.equals(found.get().getAuthProvider())) {
             return; // 없는 계정 or 비번 없는 소셜 계정 → 조용히 종료

@@ -37,6 +37,7 @@ class PasswordResetServiceTest {
     @Mock private PasswordResetTokenStore tokenStore;
     @Mock private ResetLinkSender resetLinkSender;
     @Mock private PasswordEncoder passwordEncoder;
+    @Mock private PasswordResetRateLimiter rateLimiter;
 
     @InjectMocks private PasswordResetService service;
 
@@ -54,6 +55,7 @@ class PasswordResetServiceTest {
     @Test
     @DisplayName("요청: LOCAL 계정이면 토큰을 발급하고 링크를 발송한다")
     void requestLocalUserIssuesAndSends() {
+        given(rateLimiter.tryAcquire(EMAIL)).willReturn(true);
         given(userMapper.selectByEmail(EMAIL)).willReturn(Optional.of(user("LOCAL", 1L)));
         given(tokenStore.issue(1L)).willReturn("tok123");
 
@@ -67,6 +69,7 @@ class PasswordResetServiceTest {
     @Test
     @DisplayName("요청: 가입되지 않은 이메일이면 아무것도 하지 않는다 (열거 방지)")
     void requestUnknownEmailDoesNothing() {
+        given(rateLimiter.tryAcquire(EMAIL)).willReturn(true);
         given(userMapper.selectByEmail(EMAIL)).willReturn(Optional.empty());
 
         service.requestReset(EMAIL);
@@ -78,10 +81,23 @@ class PasswordResetServiceTest {
     @Test
     @DisplayName("요청: 소셜(GOOGLE) 계정이면 비번이 없으므로 아무것도 하지 않는다")
     void requestSocialUserDoesNothing() {
+        given(rateLimiter.tryAcquire(EMAIL)).willReturn(true);
         given(userMapper.selectByEmail(EMAIL)).willReturn(Optional.of(user("GOOGLE", 2L)));
 
         service.requestReset(EMAIL);
 
+        verify(tokenStore, never()).issue(anyLong());
+        verify(resetLinkSender, never()).send(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("요청: 레이트 리밋 초과면 조용히 종료 — 조회·토큰·발송 모두 하지 않는다")
+    void requestRateLimitedSkips() {
+        given(rateLimiter.tryAcquire(EMAIL)).willReturn(false);
+
+        service.requestReset(EMAIL);
+
+        verify(userMapper, never()).selectByEmail(anyString());
         verify(tokenStore, never()).issue(anyLong());
         verify(resetLinkSender, never()).send(anyString(), anyString());
     }
