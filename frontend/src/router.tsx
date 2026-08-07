@@ -99,16 +99,19 @@ export const router = createBrowserRouter([
                 ],
               },
               { path: '/notifications', element: <NotificationsPage /> },
+
+              // 프로필 설정도 셸 안에 둔다. 예전엔 "가입 직후엔 사이드바를 쓸 수 없다"는
+              // 이유로 단독 화면이었는데, 온보딩이든 수정이든 여기서 다른 화면으로 빠져나갈
+              // 길이 뒤로가기밖에 없어서 오히려 갇힌 느낌이 났다. 사이드바가 있어도
+              // 온보딩 흐름(저장 → 내 프로필)은 그대로다.
+              //
+              // GitHub 연동 전용 화면(/settings/github)은 없앴다. 가입 직후 한 단계를 더
+              // 강제할 만큼 중요한 일이 아니고, 미연동이면 프로필의 잔디 자리에 안내와 연동
+              // 버튼이 그대로 뜬다. GitHub 승인 후 복귀도 이 경로와 무관하다 — 백엔드가
+              // /users/{id}?github=connected 로 직접 돌려보낸다.
+              { path: '/settings/profile', element: <ProfileSettingsPage /> },
             ],
           },
-
-          // 온보딩·설정은 셸 없이 단독 화면 (가입 직후 사이드바를 쓸 수 없는 상태라서)
-          //
-          // GitHub 연동 전용 화면(/settings/github)은 없앴다. 가입 직후 한 단계를 더
-          // 강제할 만큼 중요한 일이 아니고, 미연동이면 프로필의 잔디 자리에 안내와 연동
-          // 버튼이 그대로 뜬다. GitHub 승인 후 복귀도 이 경로와 무관하다 — 백엔드가
-          // /users/{id}?github=connected 로 직접 돌려보낸다.
-          { path: '/settings/profile', element: <ProfileSettingsPage /> },
         ],
       },
 

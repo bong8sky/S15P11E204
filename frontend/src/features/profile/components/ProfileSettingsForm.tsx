@@ -323,8 +323,13 @@ function ProfileSettingsForm() {
         {errorMessage && <p className="text-danger text-sm">{errorMessage}</p>}
       </div>
 
-      {/* 시안의 하단 고정 저장 바. 섹션이 길어 스크롤해도 저장 버튼이 늘 닿는 곳에 있다. */}
-      <div className="border-line bg-surface/95 fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur-[10px]">
+      {/* 시안의 하단 고정 저장 바. 섹션이 길어 스크롤해도 저장 버튼이 늘 닿는 곳에 있다.
+          이 화면이 셸(AppLayout) 안으로 들어오면서 셸을 피해 자리를 잡아야 한다:
+            데스크톱 — 콘텐츠와 같은 200px 오프셋에서 시작(안 그러면 좌측 레일 위로 깔린다)
+            모바일   — 하단 탭바 바로 위. 탭바 높이는 항목 min-h 58px + 상단 border 1px
+                       = 59px다(58로 잡으면 1px 겹친다). safe-area는 탭바가 이미
+                       먹으므로 여기서는 데스크톱에서만 그 여백을 더한다. */}
+      <div className="border-line bg-surface/95 fixed inset-x-0 bottom-[calc(59px+env(safe-area-inset-bottom))] z-40 border-t backdrop-blur-[10px] md:bottom-0 md:left-[200px] md:pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto flex w-full max-w-[720px] items-center gap-2.5 px-4 py-3 md:px-6">
           <span className="text-ink-subtle flex-1 text-[12.5px]">
             {isUploading ? '이미지를 올리는 중이에요.' : isPending ? '저장하는 중이에요.' : ''}

@@ -189,14 +189,10 @@ function ProfileView({
             <h1 className="text-ink m-0 text-[26px] font-bold tracking-[-0.015em]">
               {displayName}
             </h1>
-            {/* 시안의 `@handle` 칩. 우리 계정엔 핸들이 없어 GitHub 로그인명이 그 자리를
-                채운다 — 미연동이면 칩 자체를 그리지 않는다. */}
-            {github && (
-              <span className="border-line text-ink/[.62] font-mono inline-flex items-center gap-[7px] rounded-full border px-3 py-[5px] text-[11.5px]">
-                <GithubMarkIcon />@{github.github_login}
-                <span aria-hidden className="bg-brand h-1.5 w-1.5 rounded-full" />
-              </span>
-            )}
+            {/* 순서: 이름 → 프로필 편집 → GitHub 계정.
+                편집 버튼을 이름 바로 옆에 붙여 둔다 — 내 프로필에서 가장 자주 누르는
+                버튼이라 이름에서 눈을 옮기지 않고 닿는 자리가 맞다. GitHub 칩은 읽기
+                전용 정보라 그 뒤로 물린다. */}
             {isOwnProfile && (
               <Link
                 to="/settings/profile"
@@ -204,6 +200,14 @@ function ProfileView({
               >
                 프로필 편집
               </Link>
+            )}
+            {/* 시안의 `@handle` 칩. 우리 계정엔 핸들이 없어 GitHub 로그인명이 그 자리를
+                채운다 — 미연동이면 칩 자체를 그리지 않는다. */}
+            {github && (
+              <span className="border-line text-ink/[.62] font-mono inline-flex items-center gap-[7px] rounded-full border px-3 py-[5px] text-[11.5px]">
+                <GithubMarkIcon />@{github.github_login}
+                <span aria-hidden className="bg-brand h-1.5 w-1.5 rounded-full" />
+              </span>
             )}
             {/* 연동 버튼은 여기 두지 않는다. 미연동일 때 GithubSummary가 잔디·초원이 들어갈
                 자리에 안내와 함께 버튼을 보여주므로, 상단에도 두면 같은 버튼이 한 화면에
