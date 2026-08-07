@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { sortAchievements, toAchievement, type Achievement } from './achievements'
+import { expandAchievements, sortAchievements, type Achievement } from './achievements'
 import {
   createProfile,
   followUser,
@@ -230,7 +230,8 @@ export function useUserBadges(userId: number | undefined) {
 }
 
 /**
- * 프로필 업적 배지 목록 — 서버 응답을 화면용으로 옮기고 티어 내림차순으로 세운다.
+ * 프로필 업적 배지 목록 — 서버 응답을 **보유한 배지 전부**로 펼치고 티어 내림차순으로 세운다.
+ * (서버는 축별 최고 등급만 주므로 하위 등급은 achievements.ts가 되살린다.)
  *
  * ProfilePage와 AchievementBadges가 **같은 목록**을 봐야 해서 훅으로 뺐다. 페이지는
  * 개수만 필요한데(접힌 배지 수 = 인트로 카운트업 목표치, useProfileIntro 참고) 그 개수를
@@ -240,10 +241,7 @@ export function useUserBadges(userId: number | undefined) {
 export function useProfileAchievements(userId: number | undefined): Achievement[] {
   const { data: badges } = useUserBadges(userId)
 
-  return useMemo(
-    () => sortAchievements((badges ?? []).map(toAchievement)),
-    [badges],
-  )
+  return useMemo(() => sortAchievements(expandAchievements(badges ?? [])), [badges])
 }
 
 /**

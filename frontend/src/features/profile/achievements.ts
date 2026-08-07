@@ -8,8 +8,9 @@ import type { BadgeResponse } from './types'
  * ("30편 이상"). 백엔드에 조회 API가 생기면서(GET /api/users/{id}/badges) 그 계산이
  * 전부 서버로 갔고, 여기 남은 일은 표시용 문구·아이콘을 붙이는 것뿐이다.
  *
- * 서버는 **축별 최고 등급 하나씩**만 내려준다(최대 4개). 예전처럼 같은 축의 하위 티어를
- * 함께 보여주지 않는다 — 골드를 딴 사람에게 브론즈를 같이 띄우던 게 오히려 산만했다.
+ * 서버는 **축별 최고 등급 하나씩**만 내려주지만(최대 4개), 화면에는 보유한 배지를 전부
+ * 보여준다. 배지가 누적형이라 상위 등급을 땄으면 하위 등급도 딴 것이므로, 응답의
+ * `current_value`를 임계값 표(BADGE_LADDER)와 대조해 하위 등급을 되살린다.
  */
 
 export type AchievementTier = 'BRONZE' | 'SILVER' | 'GOLD'
@@ -77,17 +78,121 @@ const AXIS_COPY: Record<BadgeResponse['axis'], { unit: string; detail: (n: numbe
 /** 서버가 모르는 축이 와도 화면이 죽지 않게 하는 기본값. */
 const DEFAULT_COPY = { unit: '', detail: (n: number) => `기준 ${n}을 달성했습니다.` }
 
-export function toAchievement(badge: BadgeResponse): Achievement {
-  const copy = AXIS_COPY[badge.axis] ?? DEFAULT_COPY
+function toAchievement(
+  axis: BadgeResponse['axis'],
+  axisLabel: string,
+  tier: AchievementTier,
+  code: string,
+  label: string,
+  threshold: number,
+  currentValue: number,
+): Achievement {
+  const copy = AXIS_COPY[axis] ?? DEFAULT_COPY
   return {
-    axis: badge.axis_label,
-    tier: badge.tier,
-    name: badge.label,
-    icon: ICON_BY_CODE[badge.code] ?? FALLBACK_ICON_BY_AXIS[badge.axis] ?? 'star',
-    detail: copy.detail(badge.threshold),
+    axis: axisLabel,
+    tier,
+    name: label,
+    icon: ICON_BY_CODE[code] ?? FALLBACK_ICON_BY_AXIS[axis] ?? 'star',
+    detail: copy.detail(threshold),
     // 서버가 실제 수치를 주므로 예전의 "이상" 표기가 필요 없다.
-    progress: `${badge.current_value}${copy.unit} · ${TIER_LABELS[badge.tier]} 기준 ${badge.threshold}${copy.unit}`,
+    progress: `${currentValue}${copy.unit} · ${TIER_LABELS[tier]} 기준 ${threshold}${copy.unit}`,
   }
+}
+
+/**
+ * 축별 배지 사다리 — 백엔드 BadgeCode enum(be-badge)의 사본이며 **티어 오름차순**이다.
+ *
+ * 서버는 축별 **최고 등급 하나씩**만 내려준다(최대 4개). 그런데 배지는 누적형이라
+ * 실버를 땄으면 브론즈도 딴 것이고, 화면에는 보유한 걸 전부 보여주기로 했다. 그래서
+ * 응답의 `current_value`를 이 표의 임계값과 대조해 하위 등급을 되살린다.
+ *
+ * ⚠️ 이 표는 서버 규칙의 복제본이다. 백엔드가 임계값이나 이름을 바꾸면 여기도 같이
+ * 고쳐야 한다. 조용히 어긋나지 않도록 아래 expandAchievements가 응답과 대조해
+ * 개발 모드에서 경고를 남긴다. 서버가 달성분 전체를 내려주게 되면 이 표는 지우면 된다.
+ */
+const BADGE_LADDER: Record<
+  BadgeResponse['axis'],
+  ReadonlyArray<{ code: string; label: string; tier: AchievementTier; threshold: number }>
+> = {
+  POST: [
+    { code: 'POST_BRONZE', label: '첫 발자국', tier: 'BRONZE', threshold: 1 },
+    { code: 'POST_SILVER', label: '꾸준한 기록', tier: 'SILVER', threshold: 10 },
+    { code: 'POST_GOLD', label: '기록 장인', tier: 'GOLD', threshold: 30 },
+  ],
+  LIKE: [
+    { code: 'LIKE_BRONZE', label: '관심의 시작', tier: 'BRONZE', threshold: 10 },
+    { code: 'LIKE_SILVER', label: '인기 프로젝트', tier: 'SILVER', threshold: 50 },
+    { code: 'LIKE_GOLD', label: '커뮤니티 등대', tier: 'GOLD', threshold: 200 },
+  ],
+  COMMENT: [
+    { code: 'COMMENT_BRONZE', label: '첫 마디', tier: 'BRONZE', threshold: 10 },
+    { code: 'COMMENT_SILVER', label: '번개 답변', tier: 'SILVER', threshold: 50 },
+    { code: 'COMMENT_GOLD', label: '멘토', tier: 'GOLD', threshold: 200 },
+  ],
+  GITHUB: [
+    { code: 'GITHUB_BRONZE', label: '잔디 심기', tier: 'BRONZE', threshold: 1 },
+    { code: 'GITHUB_SILVER', label: '열정 커밋', tier: 'SILVER', threshold: 30 },
+    { code: 'GITHUB_GOLD', label: '오픈소스 기여자', tier: 'GOLD', threshold: 100 },
+  ],
+}
+
+/**
+ * 응답(축별 최고 등급)을 **보유한 배지 전부**로 펼친다.
+ *
+ * 서버가 준 배지는 그대로 쓰고(그 축의 정본), 같은 축에서 `current_value`가 임계값을
+ * 넘는 하위 등급을 표에서 되살린다. 표에 없는 code가 오면(배지가 새로 생긴 경우)
+ * 그 배지만 그대로 통과시켜 화면이 비지 않게 한다.
+ */
+export function expandAchievements(badges: BadgeResponse[]): Achievement[] {
+  const byCode = new Map<string, Achievement>()
+
+  for (const badge of badges) {
+    // 서버가 준 것은 무조건 포함 — 표를 못 믿는 상황에서도 최소한 이건 맞다.
+    byCode.set(
+      badge.code,
+      toAchievement(
+        badge.axis,
+        badge.axis_label,
+        badge.tier,
+        badge.code,
+        badge.label,
+        badge.threshold,
+        badge.current_value,
+      ),
+    )
+
+    const ladder = BADGE_LADDER[badge.axis]
+    if (!ladder) continue
+
+    if (import.meta.env.DEV) {
+      const known = ladder.find((entry) => entry.code === badge.code)
+      if (known && known.threshold !== badge.threshold) {
+        // 표가 낡았다는 뜻이다. 이걸 놓치면 하위 등급이 잘못된 기준으로 살아난다.
+        console.warn(
+          `[badges] ${badge.code} 임계값이 서버(${badge.threshold})와 프론트 표(${known.threshold})에서 다릅니다. achievements.ts의 BADGE_LADDER를 맞춰주세요.`,
+        )
+      }
+    }
+
+    for (const entry of ladder) {
+      if (byCode.has(entry.code)) continue
+      if (badge.current_value < entry.threshold) continue
+      byCode.set(
+        entry.code,
+        toAchievement(
+          badge.axis,
+          badge.axis_label,
+          entry.tier,
+          entry.code,
+          entry.label,
+          entry.threshold,
+          badge.current_value,
+        ),
+      )
+    }
+  }
+
+  return [...byCode.values()]
 }
 
 /**
