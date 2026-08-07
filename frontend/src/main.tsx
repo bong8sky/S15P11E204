@@ -21,6 +21,7 @@ import {
   resyncNotificationBadge,
 } from '@/features/notification/hooks'
 import { getUserProfile } from '@/features/profile/api'
+import ToastContainer from '@/components/ToastContainer'
 import './index.css'
 
 /**
@@ -128,6 +129,7 @@ void enableMocking()
     <StrictMode>
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
+        <ToastContainer />
         {/* 개발 모드에서만 렌더되고 프로덕션 번들에서는 패키지가 알아서 빠진다. */}
         <ReactQueryDevtools initialIsOpen={false} />
       </QueryClientProvider>

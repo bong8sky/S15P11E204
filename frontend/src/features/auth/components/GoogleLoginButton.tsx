@@ -38,9 +38,14 @@ function GoogleLoginButton() {
     <button
       type="button"
       onClick={handleClick}
-      className="border-line hover:bg-surface-muted flex min-h-[46px] items-center justify-center gap-2.5 rounded-lg border px-3 py-2 text-[14.5px] font-semibold transition-colors"
+      // 구글 공식 배포 에셋(signin-assets의 Light·Square)에서 실측한 값으로 맞췄다:
+      // 배경 white / 테두리 #747775 / 모서리 4px / 글자 #1F1F1F / 로고 20px.
+      // 구글은 규격(색·로고·여백)만 지키면 직접 만든 버튼도 허용하므로, SVG를 그대로
+      // 쓰는 대신 이 방식을 택했다 — 공식 SVG는 문구가 path로 박혀 있어 영어 고정이고
+      // 180×40 고정이라 폭을 채우면 로고와 글자가 늘어난다.
+      className="flex min-h-[46px] items-center justify-center gap-2.5 rounded border border-[#747775] bg-white px-3 py-2 text-[14px] font-medium text-[#1F1F1F] transition-colors hover:bg-[#f7f8f8]"
     >
-      <svg width="17" height="17" viewBox="0 0 48 48" aria-hidden>
+      <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden>
         <path
           fill="#4285F4"
           d="M45.12 24.5c0-1.56-.14-3.06-.4-4.5H24v8.51h11.84c-.51 2.75-2.06 5.08-4.39 6.64v5.52h7.11c4.16-3.83 6.56-9.47 6.56-16.17z"

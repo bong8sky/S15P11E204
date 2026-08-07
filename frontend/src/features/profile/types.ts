@@ -100,36 +100,48 @@ export interface ProfilePostListResponse {
 }
 
 /**
- * GET /api/github 의 data — 실제 API 명세 기준.
- * 이 API만 응답 필드가 camelCase다(프로젝트 관례는 snake_case). 임의로 변환하지 않고
- * 스펙 그대로 받는다(CLAUDE.md 규칙: 임의 camelCase 변환 레이어 금지).
+ * GET /api/users/{user_id}/github 의 data — 실제 백엔드(feature/be-github,
+ * GithubContributionResponse.java)로 확인 완료한 진짜 계약.
  *
- * 주의: 실제 스펙의 GET /api/github는 URL에 user_id가 없다 — JWT로 "나"만 조회하는
- * API라 다른 사람의 GitHub 정보는 이 API로 가져올 방법이 없다. 그런데 프로필 화면은
- * 다른 사람 프로필에서도 이 정보를 상시 노출해야 해서, 공개 조회용 엔드포인트가
- * 스펙에 빠져 있다 — 백엔드팀에 보고 필요. 그 전까지 프론트는
- * GET /api/users/{user_id}/github 로 임시 대체한다(features/profile/api.ts 참고).
+ * 예전엔 "GET /api/github(JWT로 나만 조회) 명세서 문서 기준, 이 API만 camelCase"로
+ * 적혀 있었는데 실제 구현은 다른 도메인들과 똑같이 snake_case이고, 애초에
+ * 공개 조회용으로 요청했던 /api/users/{user_id}/github 경로로 이미 만들어져 있었다
+ * (developerType/activitySummary 필드는 실제 응답에 없다 — 삭제).
  *
- * contributions(날짜별 커밋 수·잔디 그리드용)도 스펙 응답에 없는 필드다.
- * 실제 일별 활동 데이터가 없어 프론트가 임시로 채워 넣은 것 — 백엔드가 관련 데이터를
- * 내려주기 시작하면 이 필드를 실제 계약으로 교체해야 한다.
+ * 미연동이면 404 GITHUB_NOT_CONNECTED — api.ts의 getUserGithub가 이 경우 null로 바꿔 돌려준다.
  */
 export interface GithubTechStack {
   name: string
   percentage: number
 }
 
+export interface GithubBadge {
+  tier: 'BRONZE' | 'SILVER' | 'GOLD'
+  label: string
+  color: string
+  min_active_days: number
+}
+
+/** count는 공개+비공개 합계. */
 export interface GithubContributionDay {
   date: string
   count: number
 }
 
 export interface UserGithubResponse {
-  githubLogin: string
-  lastSyncedAt: string
-  developerType: string
-  activitySummary: string
-  techStacks: GithubTechStack[]
-  /** 스펙에 없는 프론트 임시 필드 — 위 설명 참고. */
+  github_login: string
+  /** 한 번도 동기화된 적 없으면 키가 생략된다(non_null). */
+  last_synced_at?: string
+  /** 조회 구간(포함). from은 항상 일요일. */
+  from: string
+  to: string
+  total_commits: number
+  public_commits: number
+  private_commits: number
+  active_days: number
+  /** 등급이 없으면(NONE) 키가 생략된다(non_null). */
+  badge?: GithubBadge
+  tech_stacks: GithubTechStack[]
+  /** from~to 전 구간이 빠짐없이 채워져 온다(커밋 없는 날은 count 0). */
   contributions: GithubContributionDay[]
 }

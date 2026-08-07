@@ -1,65 +1,46 @@
+import { lazy, Suspense } from 'react'
 import { useUserGithub } from '../hooks'
 
-const LEVEL_COLORS = ['#e5e7eb', '#bbf7d0', '#4ade80', '#16a34a', '#166534']
-
-function levelOf(count: number): number {
-  if (count === 0) return 0
-  if (count <= 2) return 1
-  if (count <= 5) return 2
-  if (count <= 8) return 3
-  return 4
-}
+const MeadowSection = lazy(() => import('./MeadowSection'))
 
 /**
- * 프로필의 기술스택 비율 + 개발자 유형·활동 요약 + GitHub 잔디(컨트리뷰션) 그래프.
- * GitHub 미연동 계정(404 GITHUB_NOT_CONNECTED, 9003 등)이거나 로딩 중이면 그냥
- * 아무것도 그리지 않는다 — 게시글 그리드와 같은 이유로, 없는 걸 빈 상태 문구로
- * 강조하지 않는다.
+ * 프로필의 GitHub 연동 요약 — 제목만 여기서, "성장 초원"(캔버스 + 잔디 토글,
+ * handoff meadow/* 이식)은 아래 MeadowSection이 담당한다. field-defs.ts가
+ * 219KB라 번들에 안 얹히게 lazy import로 코드 스플리팅한다.
+ *
+ * 기술스택은 여기 있다가 TechStackRow로 떨어져 나가 **업적 배지 위로 올라갔다** —
+ * 시안(handoff ProfilePage)이 그 자리에 태그 줄을 두기 때문이다. 데이터 출처는 그대로
+ * 이 컴포넌트와 같은 useUserGithub다.
+ *
+ * 응답의 badge(커밋 등급 "골드/실버/브론즈")도 일부러 안 그린다 — 업적 배지 타일이
+ * GitHub 축을 이미 티어까지 표현해서 같은 정보가 두 번 나온다. 필드는 계약대로 유지.
+ *
+ * GitHub 미연동 계정(404 GITHUB_NOT_CONNECTED)이거나 로딩 중이면 그냥 아무것도 그리지
+ * 않는다 — 게시글 그리드와 같은 이유로, 없는 걸 빈 상태 문구로 강조하지 않는다.
  */
 export default function GithubSummary({ userId }: { userId: number }) {
   const { data } = useUserGithub(userId)
 
   if (!data) return null
 
-  const weeks: (typeof data.contributions)[] = []
-  for (let i = 0; i < data.contributions.length; i += 7) {
-    weeks.push(data.contributions.slice(i, i + 7))
-  }
-
   return (
-    <div className="mt-4 flex flex-col gap-2">
-      <p className="text-ink-muted text-xs">
-        <span className="text-ink font-medium">{data.developerType}</span> ·{' '}
-        {data.activitySummary}
-      </p>
+    <section className="mt-2 flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 className="text-ink text-[15px] font-bold tracking-tight">GitHub 활동</h2>
+        <span className="text-ink-subtle font-mono text-[10px] tracking-[0.14em] uppercase">
+          Last 12 Months
+        </span>
+      </div>
 
-      {data.techStacks.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {data.techStacks.map((stack) => (
-            <span
-              key={stack.name}
-              className="bg-surface-muted text-ink rounded-full px-2 py-0.5 text-xs"
-            >
-              {stack.name} {stack.percentage}%
-            </span>
-          ))}
+      {data.contributions.length > 0 && (
+        <div className="border-line bg-surface rounded-lg border p-3">
+          <Suspense
+            fallback={<div className="text-ink-subtle py-6 text-center text-xs">초원을 준비하는 중...</div>}
+          >
+            <MeadowSection userId={userId} githubData={data} />
+          </Suspense>
         </div>
       )}
-
-      <div className="flex gap-0.5 overflow-x-auto pb-1">
-        {weeks.map((week, weekIndex) => (
-          <div key={weekIndex} className="flex flex-col gap-0.5">
-            {week.map((day) => (
-              <div
-                key={day.date}
-                title={`${day.date} · ${day.count}회`}
-                className="h-2.5 w-2.5 rounded-sm"
-                style={{ backgroundColor: LEVEL_COLORS[levelOf(day.count)] }}
-              />
-            ))}
-          </div>
-        ))}
-      </div>
-    </div>
+    </section>
   )
 }
