@@ -50,14 +50,17 @@ export function useTheme() {
 
   /*
    * state → 속성 보정. 정상 경로에서는 index.html의 인라인 스크립트가 이미 같은 값을
-   * 붙여놨고 toggle도 속성을 직접 쓰므로, 여기서 하는 일은 없다(같은 값 재기록).
+   * 붙여놨고 toggle도 속성을 직접 쓰므로, 여기서 하는 일은 없다(값이 같아 건너뛴다).
    *
    * 필요한 건 인라인 스크립트가 아예 못 돌았을 때다 — CSP로 인라인이 차단되면
    * `<html>`에 data-theme이 없는 채로 뜨고, 그러면 저장값이 dark여도 화면은 라이트인데
    * 버튼만 해 아이콘으로 뜨는 어긋난 상태가 된다. 마운트 시 한 번 맞춰서 그 틈을 막는다.
    */
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme)
+    const root = document.documentElement
+    // 어긋났을 때만 쓴다 — toggle이 이미 같은 값을 써 둔 정상 경로에서는 건너뛴다.
+    // (같은 값이어도 setAttribute는 MutationObserver 레코드를 만들어 useThemeAttr을 깨운다)
+    if (root.getAttribute('data-theme') !== theme) root.setAttribute('data-theme', theme)
   }, [theme])
 
   // 언마운트 시 타이머 정리 — 남아 있으면 사라진 컴포넌트가 속성을 건드린다.
