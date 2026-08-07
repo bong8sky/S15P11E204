@@ -13,9 +13,51 @@ interface FFNode {
   x: number; y: number; vx: number; vy: number; rt: number; rsp: number; turn: number;
   boost: number; face: number; hold: number; lastFx: number | null;
 }
-interface Atlas { cvs: HTMLCanvasElement; meta: Record<string, { x: number; y: number; w: number; h: number; ax: number; ay: number }>; S: number }
+interface Atlas { cvs: HTMLCanvasElement; meta: Record<string, { x: number; y: number; w: number; h: number; ax: number; ay: number }>; S: number; blur?: HTMLCanvasElement | null }
 
 const RAD = Math.PI / 180;
+
+/**
+ * 스프라이트 경계 상자 캐시 (symbol id → bbox).
+ *
+ * getBBox()는 호출할 때마다 SVG 레이아웃을 강제한다. 아틀라스 하나에 스프라이트가
+ * 260여 개라 그 자체로 수십 ms짜리 **끊을 수 없는 작업**이 되고, 테마 전환·재마운트로
+ * 아틀라스를 다시 구울 때마다 처음부터 반복했다(개발 모드 StrictMode에서는 진입 한 번에
+ * 두 번 돈다). 도형은 정적이라 한 번 잰 값을 계속 쓰면 된다 — 두 번째부터는 0에 가깝다.
+ */
+const BBOX_CACHE = new Map<string, { x: number; y: number; width: number; height: number }>();
+
+/**
+ * SVG defs 원본 마크업과, 테마별로 CSS 변수를 실제 색으로 치환해 둔 결과.
+ *
+ * 아틀라스를 구울 때마다 defs를 outerHTML로 통째로 직렬화하고 그 위에 정규식을 다섯 번
+ * 돌렸다(변수 치환 2회 + id·href·url 재작성 3회). var() 하나마다 getPropertyValue도 불렀다.
+ * 마크업은 정적이고 색은 테마당 한 벌뿐이라 매번 다시 만들 이유가 없다.
+ */
+/**
+ * 구운 아틀라스 캐시 — **모듈 수준**이다(엔진 인스턴스가 아니라).
+ *
+ * 아틀라스를 만드는 데 드는 비용의 대부분은 브라우저가 SVG를 파싱·디코딩하는 시간이고
+ * (210KB 문서, 우리 JS가 아니라 이미지 파이프라인이라 쪼갤 수도 없다), 그게 50~80ms짜리
+ * 롱태스크로 잡힌다. 인스턴스마다 캐시를 들고 있으면 재마운트할 때마다 이걸 다시 문다 —
+ * 개발 모드 StrictMode는 진입 한 번에 두 번, 프로필을 오갈 때마다 또 한 번.
+ * 모듈에 두면 세션당 테마별로 한 번만 굽는다.
+ *
+ * 항목 하나가 캔버스 한 장(대략 1900x1540 = 12MB)이라 상한을 2로 둔다 — 라이트·다크면 충분하다.
+ */
+const ATLAS_CACHE = new Map<string, Atlas>();
+/**
+ * 굽는 중인 아틀라스 — 같은 키를 동시에 두 번 굽지 않게 한다.
+ *
+ * 굽기는 비동기(SVG 디코딩)라, 첫 결과가 캐시에 들어가기 전에 두 번째 엔진이 생기면
+ * 캐시가 비어 보여서 똑같은 걸 또 굽는다. 개발 모드 StrictMode의 이중 마운트가 정확히
+ * 그 경우고, 그래서 롱태스크도 두 벌씩 찍혔다. 진행 중인 작업이 있으면 그 결과를 함께 쓴다.
+ */
+const ATLAS_INFLIGHT = new Map<string, Promise<Atlas>>();
+const ATLAS_CACHE_MAX = 2;
+
+let RAW_DEFS: string | null = null;
+const DEFS_CACHE = new Map<string, { plain: string; deep: string }>();
 
 export class MeadowEngine {
   private reduce: boolean;
@@ -36,7 +78,19 @@ export class MeadowEngine {
   private atlasKey: string | null = null;
   private atlasBusy = false;
   /** 아틀라스 캐시 — 테마 토글 때 SVG 재래스터+명암/림 패스를 다시 돌지 않도록 키(light|dark|modelV)별로 보관 */
-  private atlasCache = new Map<string, Atlas>();
+  /**
+   * 가장 먼 배경(dep 0)에 쓰는 **블러를 미리 입힌 아틀라스 사본**.
+   *
+   * 예전엔 그 항목들을 그릴 때마다 ctx.filter = blur(...)를 걸었다. 캔버스 필터는
+   * 드로우마다 별도 레이어를 만드는 연산이라 단가가 일반 drawImage와 비교가 안 되는데,
+   * 배경이 한 장으로 구워지기 전 2.5초 동안 프레임마다 180여 개를 그렇게 그렸다
+   * (60fps면 초당 1만 회 넘는 블러 드로우) — 프로필 진입 직후 렉의 원인이었다.
+   *
+   * 아틀라스를 통째로 한 번만 흐리게 만들어 두고 dep 0은 이쪽에서 퍼 온다. 결과 픽셀은
+   * 같고 필터는 사라진다. 반경이 1.1*S인 이유: 아틀라스 1px은 화면에서 u/S px이 되므로
+   * 화면 기준 1.1*u를 만들려면 아틀라스 기준으로 1.1*S여야 한다(u가 약분돼 사라진다).
+   * 스프라이트 사이 여백이 PAD 6 * S(8~14px)라 이 반경으로는 서로 번지지 않는다.
+   */
   /** 프레임당 리베이크 1개 예산 — 테마 전환처럼 여러 베이크가 동시에 무효화될 때 한 프레임에 몰리지 않게 나눈다 */
   /**
    * 리베이크를 프레임에 나눠 굽는 잡. 테마를 바꾸면 그림자·배경·전경 베이크가 동시에 무효화되는데
@@ -47,6 +101,16 @@ export class MeadowEngine {
   private bgJob: { key: string; cvs: HTMLCanvasElement; c: CanvasRenderingContext2D; list: BgItem[]; i: number } | null = null;
   private fgJob: { key: string; cvs: HTMLCanvasElement; c: CanvasRenderingContext2D; list: BgItem[]; i: number } | null = null;
   private static SLICE_MS = 5;
+  /**
+   * 초원 렌더 상한(fps). 바람에 흔들리는 느린 연출이라 30fps로도 눈에 차이가 거의 없는데,
+   * 커밋이 많은 계정은 프레임당 drawImage가 200회를 넘고 식물마다 save/rotate/scale이
+   * 6~10회씩 더 붙어서, 60fps로 돌리면 그 비용이 그대로 두 배가 된다.
+   * 시간 누적(driftMs)은 매 rAF마다 벽시계로 계속 쌓으므로 프레임을 걸러도 바람 위상은
+   * 어긋나지 않는다 — 느려지는 게 아니라 성기게 그릴 뿐이다.
+   */
+  private static FIELD_FPS = 30;
+  /** 배경 개화가 끝나는 시각(초) = 지연 최대(bd 1.35) + 길이 최대(bu 0.88). 이후로는 한 장으로 굽는다. */
+  private static BLOOM_S = 2.23;
   private divCol: string | null = null;
   private bloomT0: number | null = null;
   private xf: HTMLCanvasElement | null = null;   // 테마 전환용 직전 프레임 스냅샷
@@ -57,7 +121,7 @@ export class MeadowEngine {
   private ffOp = 0;
   private ffLong = false;
   // rafs / timers
-  private fRaf: number | null = null; private fLast = 0;
+  private fRaf: number | null = null; private fLast = 0; private fDrawn = 0;
   private gRaf: number | null = null;
   private sRaf: number | null = null; private sLast = 0;
   private ffRaf: number | null = null; private ffLast = 0;
@@ -110,7 +174,6 @@ export class MeadowEngine {
     this.modelV++;
     this.atlasKey = null; this.atlas = null;
     this.byX = null; this.xs = null; this.live = null;
-    this.atlasCache.clear();
     this.shdJob = null; this.bgJob = null; this.fgJob = null;
     this.shdKey = null; this.bgKey = null; this.bgBake = null; this.fgKey = null; this.fgBake = null;
     applyModelTheme(model, this.dark);
@@ -143,7 +206,6 @@ export class MeadowEngine {
   replay() { this.resetGrow(); }
   isGrown() { return this.grown; }
   destroy() {
-    this.atlasCache.clear();
     const f = this.f;
     if (this.gRaf) cancelAnimationFrame(this.gRaf);
     if (this.sRaf) cancelAnimationFrame(this.sRaf);
@@ -559,11 +621,11 @@ export class MeadowEngine {
     for (let i = 0; i < 5; i++) set['bfF' + i] = 1;
     return Object.keys(set);
   }
-  private deepenAtlas(cvs: HTMLCanvasElement, meta: Atlas['meta'], S: number, baseId: (s: string) => string) {
+  private deepenAtlas(cvs: HTMLCanvasElement, meta: Atlas['meta'], S: number, baseId: (s: string) => string, ids: string[]) {
     const cx = cvs.getContext('2d');
     if (!cx) return;
     let tc: HTMLCanvasElement | null = null, tx: CanvasRenderingContext2D | null = null;
-    for (const id of Object.keys(meta)) {
+    for (const id of ids) {
       if (baseId(id) === id) continue;
       const m = meta[id];
       const px = Math.round(m.ax * S), py = Math.round(m.ay * S);
@@ -585,11 +647,11 @@ export class MeadowEngine {
    * 방향광 모델링 — 셀마다 좌(빛)→우(음영) 명암을 넣는다. multiply/screen으로 색만 바꾸고
    * destination-in으로 원본 알파를 복원해 실루엣이 투명해지지 않게 한다. 프레임당 비용 0(아틀라스에 구워둠).
    */
-  private shadeAtlas(cvs: HTMLCanvasElement, meta: Atlas['meta'], S: number) {
+  private shadeAtlas(cvs: HTMLCanvasElement, meta: Atlas['meta'], S: number, ids: string[]) {
     const cx = cvs.getContext('2d');
     if (!cx) return;
     let tc: HTMLCanvasElement | null = null, tx: CanvasRenderingContext2D | null = null;
-    for (const id of Object.keys(meta)) {
+    for (const id of ids) {
       const m = meta[id];
       const px = Math.round(m.ax * S), py = Math.round(m.ay * S);
       const pw = Math.round(m.w * S), ph = Math.round(m.h * S);
@@ -630,7 +692,7 @@ export class MeadowEngine {
    * 실루엣에서 우하단으로 민 복사본을 지워 좌상단 띠만 남기고, 그 띠를 따뜻한 노란빛으로 lighter 합성한다.
    * 세기: 맨앞 초록 0.68 · 주황·금색 잎(l 계열, 중경) 0.42 · 꽃송이 0.52 · 그 외 0.
    */
-  private rimAtlas(cvs: HTMLCanvasElement, meta: Atlas['meta'], S: number) {
+  private rimAtlas(cvs: HTMLCanvasElement, meta: Atlas['meta'], S: number, ids: string[]) {
     const cx = cvs.getContext('2d');
     if (!cx) return;
     const base0 = (id: string) => (id.length > 1 && id.charAt(id.length - 1) === 'D' ? id.slice(0, -1) : id);
@@ -643,7 +705,7 @@ export class MeadowEngine {
       return 0;
     };
     let tc: HTMLCanvasElement | null = null, tx: CanvasRenderingContext2D | null = null;
-    for (const id of Object.keys(meta)) {
+    for (const id of ids) {
       const amt = rimAmt(id);
       if (!amt) continue;
       const m = meta[id];
@@ -687,7 +749,7 @@ export class MeadowEngine {
     const key = (this.dark ? 'dark' : 'light') + '|' + this.modelV;
     if (this.atlasKey === key && (this.atlas || this.atlasBusy)) return;
     // 캐시 히트: 재래스터 없이 즉시 교체 — 테마 토글 시 한 프레임도 멈추지 않는다
-    const cached = this.atlasCache.get(key);
+    const cached = ATLAS_CACHE.get(key);
     if (cached) {
       this.atlasKey = key;
       this.atlasBusy = false;
@@ -697,10 +759,37 @@ export class MeadowEngine {
       this.fieldLoop();
       return;
     }
+    const pending = ATLAS_INFLIGHT.get(key);
+    if (pending) {
+      this.atlasKey = key;
+      this.atlasBusy = true;
+      void pending
+        .then((built) => {
+          if (this.atlasKey !== key) return;
+          this.atlasBusy = false;
+          this.atlas = built;
+          this.bgKey = null; this.fgKey = null; this.shdKey = null;
+          this.dirty = true;
+          this.fieldLoop();
+        })
+        .catch(() => {
+          this.atlasBusy = false;
+        });
+      return;
+    }
     const dEl = this.defsEl;
     if (!dEl || !this.model) return;
     this.atlasKey = key;
     this.atlasBusy = true;
+    let settleBuild: (a: Atlas) => void = () => {};
+    let failBuild: () => void = () => {};
+    ATLAS_INFLIGHT.set(
+      key,
+      new Promise<Atlas>((res, rej) => {
+        settleBuild = (a) => { ATLAS_INFLIGHT.delete(key); res(a); };
+        failBuild = () => { ATLAS_INFLIGHT.delete(key); rej(new Error('atlas build failed')); };
+      }),
+    );
     const ids = this.atlasIds();
     const baseId = (s: string) => (s.length > 2 && s.charAt(s.length - 1) === 'D' && s.charAt(s.length - 2) === 'G' ? s.slice(0, -1) : s);
     const meta: Atlas['meta'] = {};
@@ -708,10 +797,17 @@ export class MeadowEngine {
     const tmp = document.createElementNS('http://www.w3.org/2000/svg', 'use');
     dEl.appendChild(tmp);
     for (const id of ids) {
-      tmp.setAttribute('href', '#' + baseId(id));
-      let b: DOMRect | { x: number; y: number; width: number; height: number } | null = null;
-      try { b = tmp.getBBox(); } catch { /* jsdom 등 */ }
-      if (!b || (!b.width && !b.height)) b = { x: -20, y: -60, width: 40, height: 70 };
+      const bid = baseId(id);
+      let b = BBOX_CACHE.get(bid) ?? null;
+      if (!b) {
+        tmp.setAttribute('href', '#' + bid);
+        try {
+          const r = tmp.getBBox();
+          b = { x: r.x, y: r.y, width: r.width, height: r.height };
+        } catch { /* jsdom 등 */ }
+        if (!b || (!b.width && !b.height)) b = { x: -20, y: -60, width: 40, height: 70 };
+        BBOX_CACHE.set(bid, b);
+      }
       meta[id] = { x: b.x - PAD, y: b.y - PAD, w: b.width + PAD * 2, h: b.height + PAD * 2, ax: 0, ay: 0 };
     }
     dEl.removeChild(tmp);
@@ -724,20 +820,47 @@ export class MeadowEngine {
       if (m.h > rowH) rowH = m.h;
     }
     const W = ROWW, H = Math.max(1, cy + rowH);
-    const defsNode = dEl.querySelector('defs');
-    const rawDefs = defsNode ? defsNode.outerHTML : '';
-    const cs = getComputedStyle(document.documentElement);
-    const sub = (str: string, ov: Record<string, string>) =>
-      str.replace(/var\((--[A-Za-z0-9-]+)\)/g, (_mm, v: string) => ov[v] || cs.getPropertyValue(v).trim() || '#8a8a7a');
-    const defsStr = sub(rawDefs, {});
-    // 초록 오브젝트 2색상군: 기본(세이지 그린) 팔레트 + 'GD' 심볼용 올리브 모스 팔레트.
-    // 라이트모드에서만 팔레트를 갈아 끼우고, 다크모드는 기존 필터 방식(deepenAtlas)을 유지한다.
-    const DEEPG: Record<string, string> = { '--gn0a': '#5c7725', '--gn0b': '#6f8b2c', '--gn1a': '#839f33', '--gn1b': '#96ae3f', '--gn2a': '#aabd4b', '--gn2b': '#bcc95c', '--gn3a': '#c9d66e', '--gn3b': '#d8e18d', '--gstmLo': '#6c773a', '--gstmMid': '#9aa45a', '--gstmHi': '#d2d59a', '--gbr0': '#c9d66e', '--gbr1': '#aabd4b', '--gbr2': '#5c7725' };
+
+    // defs 마크업은 정적이라 한 번만 직렬화한다(outerHTML은 트리 전체를 문자열로 만든다).
+    if (RAW_DEFS === null) {
+      const defsNode = dEl.querySelector('defs');
+      RAW_DEFS = defsNode ? defsNode.outerHTML : '';
+    }
+    const rawDefs = RAW_DEFS;
     const hasDeep = ids.some((id) => baseId(id) !== id);
-    const deepSwap = hasDeep && document.documentElement.dataset.theme !== 'dark';
-    const defsDeep = deepSwap
-      ? sub(rawDefs, DEEPG).replace(/id="([^"]+)"/g, 'id="$1_D"').replace(/href="#([^"]+)"/g, 'href="#$1_D"').replace(/url\(#([^)]+)\)/g, 'url(#$1_D)')
-      : '';
+    const themeName = document.documentElement.dataset.theme ?? 'light';
+    const deepSwap = hasDeep && themeName !== 'dark';
+    const defsKey = themeName + '|' + (deepSwap ? 'deep' : 'plain');
+
+    let built = DEFS_CACHE.get(defsKey);
+    if (!built) {
+      const cs = getComputedStyle(document.documentElement);
+      // var() 값은 이름당 한 번만 읽는다 — 예전엔 등장할 때마다 getPropertyValue를 불렀다.
+      const varCache = new Map<string, string>();
+      const cssVar = (v: string) => {
+        let hit = varCache.get(v);
+        if (hit === undefined) {
+          hit = cs.getPropertyValue(v).trim() || '#8a8a7a';
+          varCache.set(v, hit);
+        }
+        return hit;
+      };
+      const sub = (str: string, ov: Record<string, string>) =>
+        str.replace(/var\((--[A-Za-z0-9-]+)\)/g, (_mm, v: string) => ov[v] || cssVar(v));
+      // 초록 오브젝트 2색상군: 기본(세이지 그린) 팔레트 + 'GD' 심볼용 올리브 모스 팔레트.
+      // 라이트모드에서만 팔레트를 갈아 끼우고, 다크모드는 기존 필터 방식(deepenAtlas)을 유지한다.
+      const DEEPG: Record<string, string> = { '--gn0a': '#5c7725', '--gn0b': '#6f8b2c', '--gn1a': '#839f33', '--gn1b': '#96ae3f', '--gn2a': '#aabd4b', '--gn2b': '#bcc95c', '--gn3a': '#c9d66e', '--gn3b': '#d8e18d', '--gstmLo': '#6c773a', '--gstmMid': '#9aa45a', '--gstmHi': '#d2d59a', '--gbr0': '#c9d66e', '--gbr1': '#aabd4b', '--gbr2': '#5c7725' };
+      built = {
+        plain: sub(rawDefs, {}),
+        deep: deepSwap
+          ? sub(rawDefs, DEEPG).replace(/id="([^"]+)"/g, 'id="$1_D"').replace(/href="#([^"]+)"/g, 'href="#$1_D"').replace(/url\(#([^)]+)\)/g, 'url(#$1_D)')
+          : '',
+      };
+      DEFS_CACHE.set(defsKey, built);
+    }
+    const defsStr = built.plain;
+    const defsDeep = built.deep;
+
     let uses = '';
     const MATID = /^(t[1-4]|f[1-7])/;
     let masks = '<linearGradient id="matFade" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="1"/><stop offset="0.08" stop-color="#fff" stop-opacity="1"/><stop offset="1" stop-color="#fff" stop-opacity="0.34"/></linearGradient><filter id="deepG" color-interpolation-filters="sRGB" x="-18%" y="-18%" width="136%" height="136%"><feColorMatrix type="saturate" values="1.72"/><feComponentTransfer><feFuncR type="linear" slope="0.78"/><feFuncG type="linear" slope="0.87"/><feFuncB type="linear" slope="0.7"/></feComponentTransfer></filter>';
@@ -753,32 +876,126 @@ export class MeadowEngine {
       } else uses += u0;
     }
     const rw = (this.rect && this.rect.width) || 1056;
-    const S = Math.min(2.4, Math.max(1.3, (window.devicePixelRatio || 1) * (rw / 1600) * 1.5));
+    // 아틀라스 해상도는 **필드 캔버스와 같은 DPR 상한**을 쓴다. raw devicePixelRatio를
+    // 그대로 곱하면 S가 2에 가까워지는데, 캔버스는 1.5로 그리므로 그만큼 과표본이다.
+    // 래스터는 픽셀 수에 비례하고 SVG 디코딩은 쪼갤 수 없는 작업이라 여기가 그대로 비용이 된다.
+    const S = Math.min(2.4, Math.max(1.3, Math.min(1.5, window.devicePixelRatio || 1) * (rw / 1600) * 1.5));
     const svgStr = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ' + W + ' ' + H + '" width="' + Math.ceil(W * S) + '" height="' + Math.ceil(H * S) + '">' + defsStr + defsDeep + '<defs>' + masks + '</defs>' + uses + '</svg>';
-    const img = new Image();
-    const url = URL.createObjectURL(new Blob([svgStr], { type: 'image/svg+xml' }));
-    img.onload = () => {
+    const rasterize = (src: CanvasImageSource) => {
+      let cvs: HTMLCanvasElement;
       try {
-        const cvs = document.createElement('canvas');
+        cvs = document.createElement('canvas');
         cvs.width = Math.ceil(W * S);
         cvs.height = Math.ceil(H * S);
-        cvs.getContext('2d')!.drawImage(img, 0, 0, cvs.width, cvs.height);
-        if (!deepSwap) this.deepenAtlas(cvs, meta, S, baseId);
-        this.shadeAtlas(cvs, meta, S);
-        this.rimAtlas(cvs, meta, S);
+        cvs.getContext('2d')!.drawImage(src, 0, 0, cvs.width, cvs.height);
+      } catch {
+        this.atlasBusy = false;
+        failBuild();
+        return;
+      }
+
+      /*
+       * 후처리(deepen/shade/rim)를 **프레임에 나눠** 돌린다.
+       *
+       * 세 패스 모두 스프라이트를 하나씩 돌면서 임시 캔버스를 새로 잡고(매번 백킹 스토어
+       * 재할당) 그라디언트를 두세 번 합성한 뒤 아틀라스에 다시 써넣는다. 스프라이트당
+       * 6~8회 캔버스 연산이라, 한 번에 돌리면 **끊을 수 없는 긴 작업** 하나가 되어 그동안
+       * 화면 전체가 멈춘다. 하필 실행 시점이 업적 배지 등장 구간과 겹쳤다 — MeadowSection은
+       * revealSec과 무관하게 데이터가 오는 즉시 마운트되기 때문이다. 진입 직후 배지 연출만
+       * 툭 끊기던 원인이 이것이었다(연동을 끊으면 이 굽기 자체가 없어 멀쩡했다).
+       *
+       * bakeStep과 같은 시간 예산(SLICE_MS)으로 잘라 여러 프레임에 나눈다. 아틀라스는
+       * 다 끝난 뒤에 공개한다 — 중간 상태를 그리면 색이 변해 가는 게 보인다.
+       * 성장 시작(1350ms)까지는 여유가 충분하다.
+       */
+      const postIds = Object.keys(meta);
+      const phases: Array<(chunk: string[]) => void> = [];
+      if (!deepSwap) phases.push((c) => this.deepenAtlas(cvs, meta, S, baseId, c));
+      phases.push((c) => this.shadeAtlas(cvs, meta, S, c));
+      phases.push((c) => this.rimAtlas(cvs, meta, S, c));
+
+      let ph = 0;
+      let i = 0;
+      const run = () => {
+        // 그 사이 테마가 바뀌거나 엔진이 정리됐으면 이 작업은 버린다.
+        if (this.atlasKey !== key) {
+          this.atlasBusy = false;
+          failBuild();
+          return;
+        }
+        const t0 = performance.now();
+        while (ph < phases.length) {
+          if (i >= postIds.length) {
+            ph += 1;
+            i = 0;
+            continue;
+          }
+          // **한 개씩** 처리하고 매번 예산을 확인한다. 예전엔 8개를 묶어 처리한 뒤에야
+          // 확인했는데, 스프라이트 하나가 10~15ms라 한 덩어리가 이미 100ms를 넘었다
+          // (긴 작업 하나가 넷으로 쪼개졌을 뿐 여전히 화면이 멈췄다).
+          try {
+            phases[ph]([postIds[i]]);
+          } catch {
+            /* 한 스프라이트가 실패해도 나머지는 계속 굽는다 */
+          }
+          i += 1;
+          if (performance.now() - t0 > MeadowEngine.SLICE_MS) break;
+        }
+        if (ph < phases.length) {
+          requestAnimationFrame(run);
+          return;
+        }
         const built: Atlas = { cvs, meta, S };
         this.atlas = built;
-        if (this.atlasCache.size >= 4) this.atlasCache.delete(this.atlasCache.keys().next().value as string);
-        this.atlasCache.set(key, built);
-        this.bgKey = null; this.bgBake = null; this.fgKey = null; this.fgBake = null; this.shdKey = null;
-      } catch { /* noop */ }
-      URL.revokeObjectURL(url);
-      this.atlasBusy = false;
-      this.dirty = true;
-      this.fieldLoop();
+        if (ATLAS_CACHE.size >= ATLAS_CACHE_MAX) {
+          ATLAS_CACHE.delete(ATLAS_CACHE.keys().next().value as string);
+        }
+        ATLAS_CACHE.set(key, built);
+        settleBuild(built);
+        this.bgKey = null;
+        this.bgBake = null;
+        this.fgKey = null;
+        this.fgBake = null;
+        this.shdKey = null;
+        this.atlasBusy = false;
+        this.dirty = true;
+        this.fieldLoop();
+      };
+      run();
     };
-    img.onerror = () => { URL.revokeObjectURL(url); this.atlasBusy = false; };
-    img.src = url;
+
+    /*
+     * SVG 디코딩을 **메인 스레드 밖으로** 뺀다.
+     *
+     * <img>에 blob URL을 물리면 브라우저가 그 SVG를 파싱·래스터하는데 그 일이 메인
+     * 스레드에서 벌어지고, onload가 불릴 땐 이미 끝나 있다. 그래서 우리 계측엔 안 잡히고
+     * (drawImage만 13ms로 보였다) 롱태스크로만 50~80ms가 찍혔다 — 210KB짜리 defs에
+     * <use> 262개인 문서라 파싱만으로도 무겁다.
+     *
+     * createImageBitmap은 디코딩을 브라우저 내부 스레드에서 처리하고 결과만 넘겨준다.
+     * SVG blob을 못 받는 환경도 있어(구형 사파리 등) 실패하면 기존 <img> 경로로 떨어진다.
+     */
+    const blob = new Blob([svgStr], { type: 'image/svg+xml' });
+    const viaImage = () => {
+      const img = new Image();
+      const url = URL.createObjectURL(blob);
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        rasterize(img);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); this.atlasBusy = false; failBuild(); };
+      img.src = url;
+    };
+    if (typeof createImageBitmap === 'function') {
+      createImageBitmap(blob)
+        .then((bmp) => {
+          rasterize(bmp);
+          bmp.close();
+        })
+        .catch(viaImage);
+    } else {
+      viaImage();
+    }
   }
 
   /* ── 드로잉 ──────────────────────────────── */
@@ -827,7 +1044,7 @@ export class MeadowEngine {
     else this.dirty = true;
   }
   /** 배경·전경 스프라이트 베이크 — 프레임당 ~5ms씩 나눠 굽고, 부분 완성분을 그대로 그린다. */
-  private bakeStep(kind: 'bg' | 'fg', bk: string, bw: number, bh: number, u: number, A: Atlas, blurPx: string, list: BgItem[]) {
+  private bakeStep(kind: 'bg' | 'fg', bk: string, bw: number, bh: number, u: number, A: Atlas, list: BgItem[]) {
     let job = kind === 'bg' ? this.bgJob : this.fgJob;
     if (!job || job.key !== bk) {
       let cvs: HTMLCanvasElement;
@@ -842,18 +1059,21 @@ export class MeadowEngine {
       if (kind === 'bg') { this.bgJob = job; this.bgBake = cvs; } else { this.fgJob = job; this.fgBake = cvs; }
     }
     const S = A.S, AT = A.cvs, meta = A.meta;
+    const BLUR = this.ensureBlurAtlas(A) ?? AT;
     const t0 = performance.now();
     while (job.i < job.list.length) {
       const b = job.list[job.i++];
       let al = b.c.op;
       job.c.save();
-      if (b.dep === 0) { try { job.c.filter = blurPx; } catch { /* noop */ } }
-      else if (b.dep === 1) al *= 0.88;
+      if (b.dep === 1) al *= 0.88;
       job.c.globalAlpha = Math.min(1, al);
       job.c.translate(b.px, b.py);
       job.c.scale(b.sx, b.sy);
       const m = meta[b.id];
-      if (m) job.c.drawImage(AT, m.ax * S, m.ay * S, m.w * S, m.h * S, m.x, m.y, m.w, m.h);
+      if (m) {
+        const src = b.dep === 0 ? BLUR : AT;
+        job.c.drawImage(src, m.ax * S, m.ay * S, m.w * S, m.h * S, m.x, m.y, m.w, m.h);
+      }
       job.c.restore();
       if ((job.i & 15) === 0 && performance.now() - t0 > MeadowEngine.SLICE_MS) break;
     }
@@ -862,12 +1082,41 @@ export class MeadowEngine {
       else { this.fgBake = job.cvs; this.fgKey = bk; this.fgJob = null; }
     } else this.dirty = true;
   }
-  private drawBgSet(ctx: CanvasRenderingContext2D, list: BgItem[], key: 'bg' | 'fg', now: number, bT: number | null, blurPx: string, u: number, A: Atlas, bw: number, bh: number, t: number, wk: number) {
+  /** dep 0용 블러 아틀라스를 준비한다(아틀라스가 바뀌면 다시 만든다). 실패하면 null. */
+  private ensureBlurAtlas(A: Atlas): HTMLCanvasElement | null {
+    // 아틀라스 자체에 매달아 둔다 — 아틀라스가 모듈 캐시에 남으므로 재마운트해도 재사용된다.
+    if (A.blur !== undefined) return A.blur;
+    try {
+      const cvs = document.createElement('canvas');
+      cvs.width = A.cvs.width;
+      cvs.height = A.cvs.height;
+      const c = cvs.getContext('2d');
+      if (!c) { A.blur = null; return null; }
+      c.filter = 'blur(' + (1.1 * A.S).toFixed(2) + 'px)';
+      c.drawImage(A.cvs, 0, 0);
+      A.blur = cvs;
+      return cvs;
+    } catch {
+      A.blur = null;
+      return null;
+    }
+  }
+  /**
+   * 배경/전경 장식 레이어를 그린다.
+   *
+   * 개화가 끝나기 전(2.23초 = 지연 최대 1.35 + 길이 최대 0.88)에는 항목마다 자기 지연·길이로
+   * 하나씩 피워 올리고, 그 뒤로는 모두 최종 상태이므로 한 장으로 구워 drawImage 한 번으로 끝낸다.
+   *
+   * dep 0(가장 먼 배경)은 **미리 흐리게 구운 아틀라스 사본**에서 퍼 온다(ensureBlurAtlas).
+   * 예전에는 그릴 때마다 ctx.filter = blur(...)를 걸었는데, 캔버스 필터는 드로우마다 별도
+   * 레이어를 만드는 연산이라 단가가 일반 drawImage와 비교가 안 됐다.
+   */
+  private drawBgSet(ctx: CanvasRenderingContext2D, list: BgItem[], key: 'bg' | 'fg', now: number, bT: number | null, u: number, A: Atlas, bw: number, bh: number, t: number, wk: number) {
     if (!list || !list.length) return;
-    if (this.reduce || (bT != null && (now - bT) / 1000 > 2.5)) {
+    if (this.reduce || (bT != null && (now - bT) / 1000 > MeadowEngine.BLOOM_S)) {
       const bk = bw + 'x' + bh + '|' + this.atlasKey;
       const curKey = key === 'bg' ? this.bgKey : this.fgKey;
-      if (curKey !== bk) this.bakeStep(key, bk, bw, bh, u, A, blurPx, list);
+      if (curKey !== bk) this.bakeStep(key, bk, bw, bh, u, A, list);
       const bake = key === 'bg' ? this.bgBake : this.fgBake;
       if (bake) {
         // 굽은 레이어는 지표선(y=339)을 축으로 살짝 기울여 한 덩어리로 바람을 탄다
@@ -880,6 +1129,9 @@ export class MeadowEngine {
       return;
     }
     const S = A.S, AT = A.cvs, meta = A.meta;
+    // dep 0은 미리 흐리게 구운 사본에서 퍼 온다. 준비 실패 시에만 원본을 쓰는데,
+    // 그때는 블러가 안 걸릴 뿐 그림은 나온다 — 프레임을 떨구는 것보다 낫다.
+    const BLUR = this.ensureBlurAtlas(A) ?? AT;
     for (const b of list) {
       let al = b.c.op, ty = 0, sxk = 1, syk = 1;
       if (!this.reduce) {
@@ -890,13 +1142,15 @@ export class MeadowEngine {
         al *= e.o; ty = e.ty; sxk = e.sx; syk = e.sy;
       }
       ctx.save();
-      if (b.dep === 0) { try { ctx.filter = blurPx; } catch { /* noop */ } }
-      else if (b.dep === 1) al *= 0.88;
+      if (b.dep === 1) al *= 0.88;
       ctx.globalAlpha = Math.min(1, al);
       ctx.translate(b.px, b.py + ty);
       ctx.scale(b.sx * sxk, b.sy * syk);
       const m = meta[b.id];
-      if (m) ctx.drawImage(AT, m.ax * S, m.ay * S, m.w * S, m.h * S, m.x, m.y, m.w, m.h);
+      if (m) {
+        const src = b.dep === 0 ? BLUR : AT;
+        ctx.drawImage(src, m.ax * S, m.ay * S, m.w * S, m.h * S, m.x, m.y, m.w, m.h);
+      }
       ctx.restore();
     }
   }
@@ -975,7 +1229,9 @@ export class MeadowEngine {
     if (!f || !A || !model) return;
     const r = this.rect && this.rect.width ? this.rect : (this.rect = f.getBoundingClientRect());
     if (!r.width) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    // DPR 상한 1.5 — 2로 두면 백킹 스토어 픽셀이 1.8배가 되고 채우기 비용도 그만큼 는다.
+    // 잔디·식물은 원래 흐릿한 실루엣이라 1.5에서 선명도 차이가 잘 드러나지 않는다.
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
     const bw = Math.max(1, Math.round(r.width * dpr)), bh = Math.max(1, Math.round(r.height * dpr));
     if (f.width !== bw) f.width = bw;
     if (f.height !== bh) f.height = bh;
@@ -1010,8 +1266,7 @@ export class MeadowEngine {
     const t = (this.driftMs || 0) / 1000;
     this.drawFF(ctx, 0, dark, t);
     const bT = this.bloomT0;
-    const blurPx = 'blur(' + (1.1 * u).toFixed(2) + 'px)';
-    this.drawBgSet(ctx, model.bgItems, 'bg', now, bT, blurPx, u, A, bw, bh, t, 0.007);
+    this.drawBgSet(ctx, model.bgItems, 'bg', now, bT, u, A, bw, bh, t, 0.007);
     this.drawFF(ctx, 1, dark, t);
     // 바람은 성장이 35%를 넘긴 뒤부터 서서히 실린다 (다 자라면 1)
     const gw = this.reduce ? 0 : this.grown ? 1 : Math.max(0, Math.min(1, ((this.p || 0) - 0.35) / 0.5));
@@ -1055,7 +1310,7 @@ export class MeadowEngine {
       }
       ctx.restore();
     }
-    this.drawBgSet(ctx, model.fgItems, 'fg', now, bT, blurPx, u, A, bw, bh, t, 0.0115);
+    this.drawBgSet(ctx, model.fgItems, 'fg', now, bT, u, A, bw, bh, t, 0.0115);
     this.drawFF(ctx, 2, dark, t);
     if (this.xf) {
       const k = (now - (this.xfT0 || 0)) / 620;
@@ -1072,17 +1327,24 @@ export class MeadowEngine {
   }
   private fieldLoop() {
     if (this.fRaf || !this.f) return;
+    const minGap = 1000 / MeadowEngine.FIELD_FPS;
     const step = (now: number) => {
       this.fRaf = null;
       if (!this.f || !this.atlas) return;
-      if (!this.vis) { this.fLast = 0; return; }
+      if (!this.vis) { this.fLast = 0; this.fDrawn = 0; return; }
       const last = this.fLast || now;
       this.fLast = now;
+      // 시간은 **거른 프레임에서도** 쌓는다 — 그래야 바람이 실제 시간대로 흐른다.
       if (!this.ffPausedDrift && !this.reduce) this.driftMs = (this.driftMs || 0) + Math.min(120, now - last);
-      if (!document.hidden) {
+      // 감속 모션이면 원래도 dirty일 때만 그리므로 상한을 걸지 않는다(반응이 늦어질 뿐이다).
+      const due = this.reduce || !this.fDrawn || now - this.fDrawn >= minGap - 1;
+      if (!document.hidden && due) {
         const d = this.dirty;
         this.dirty = false;
-        if (!this.reduce || d) this.renderField(now);
+        if (!this.reduce || d) {
+          this.renderField(now);
+          this.fDrawn = now;
+        }
       }
       if (!this.reduce || this.dirty) this.fRaf = requestAnimationFrame(step);
     };

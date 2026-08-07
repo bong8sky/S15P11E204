@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useUserInterests } from '../hooks'
 import { tagFit } from '../row-fit'
 // 등장 애니메이션(hw-tagin) 키프레임.
@@ -25,7 +25,8 @@ import '../profile.css'
  * 오른쪽 끝이 맞기 때문이다(명세 4절, row-fit.ts 주석). 이 행을 감싼 max-w-520 박스가
  * 측정 대상이고 useProfileIntro가 ResizeObserver를 건다.
  */
-export default function TechStackRow({
+/** 인트로 카운트업이 틱마다 부모를 리렌더해도 여기까지 번지지 않게 한다. */
+function TechStackRow({
   userId,
   rowW,
   reduce,
@@ -103,3 +104,5 @@ export default function TechStackRow({
     </ul>
   )
 }
+
+export default memo(TechStackRow)

@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, memo, Suspense } from 'react'
 import { useUserGithub } from '../hooks'
 import { getErrorMessage } from '@/api/errors'
 import { useToastStore } from '@/stores/useToastStore'
@@ -60,7 +60,14 @@ function SlotBox({ children }: { children: React.ReactNode }) {
   )
 }
 
-export default function GithubSummary({
+/**
+ * props가 같으면 리렌더를 건너뛴다.
+ *
+ * 프로필 진입 인트로에서 업적 +N 카운트업이 틱마다 부모(ProfilePage)를 리렌더하는데,
+ * 그때마다 이 섹션과 그 아래 초원(캔버스)까지 React가 다시 훑을 이유가 없다.
+ * props는 userId·isOwnProfile·active뿐이라 비교가 싸고, 데이터는 각자 쿼리로 받는다.
+ */
+function GithubSummary({
   userId,
   isOwnProfile = false,
   active = true,
@@ -147,3 +154,5 @@ export default function GithubSummary({
     </Suspense>
   )
 }
+
+export default memo(GithubSummary)
