@@ -5,6 +5,7 @@ import { useAuthStore } from '@/stores/useAuthStore'
 import {
   useFollowerCount,
   useFollowingCount,
+  useFollowStatus,
   useGithubSectionVisible,
   useProfileAchievements,
   useUserGithub,
@@ -106,6 +107,9 @@ function ProfileView({
 
   const { data: followerCount } = useFollowerCount(userId)
   const { data: followingCount } = useFollowingCount(userId)
+  // '메시지 보내기'는 내가 이 사람을 팔로우 중일 때만 연다(아래 6번). FollowButton도 같은
+  // 쿼리를 구독하므로 키가 같아 요청은 하나로 합쳐진다 — 여기서 부른다고 호출이 늘지 않는다.
+  const { data: followStatus } = useFollowStatus(userId, !isOwnProfile)
   const { data: github } = useUserGithub(userId)
   const achievements = useProfileAchievements(userId)
   const githubSectionVisible = useGithubSectionVisible(userId)
@@ -268,11 +272,24 @@ function ProfileView({
             reduce={reduce}
           />
 
-          {/* 6. 팔로우/메시지 — 타 유저 프로필에서만 */}
+          {/* 6. 팔로우/메시지 — 타 유저 프로필에서만.
+              '메시지 보내기'는 **내가 이 사람을 팔로우 중일 때만** 나온다(맞팔은 아니다 —
+              상대가 나를 팔로우하는지는 보지 않는다).
+
+              메시지 버튼이 없어도 2열 그리드는 그대로 두고 오른쪽 칸을 비운다. 1열로
+              접으면 팔로우 버튼이 520px을 혼자 다 먹어서, 팔로우한 뒤의 '팔로잉' 버튼과
+              크기가 달라진다 — 토글할 때마다 버튼이 늘었다 줄었다 한다.
+
+              상태를 모르는 동안(조회 중)에는 감춘 쪽으로 둔다 — 없던 버튼이 뒤늦게
+              생기는 편이, 있던 버튼이 사라지는 것보다 덜 거슬린다. 토글 직후에도
+              서버가 확정해 준 뒤에 열린다(FollowButton의 낙관적 표시는 라벨에만 걸려
+              있고, 실패할 수 있는 버튼을 미리 띄우지 않으려는 의도다). */}
           {!isOwnProfile && (
             <div className="mt-[22px] grid max-w-[520px] grid-cols-2 gap-2.5">
               <FollowButton userId={userId} variant="hero" />
-              <StartChatButton userId={userId} variant="hero" />
+              {followStatus?.is_following && (
+                <StartChatButton userId={userId} variant="hero" />
+              )}
             </div>
           )}
         </div>
