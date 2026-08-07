@@ -81,7 +81,7 @@ openai:
   # SSAFY GMS 프록시. OpenAI 공식 주소가 아니라 여기를 거쳐야 크레딧이 차감된다.
   # 경로 규칙: https://gms.ssafy.io/gmsapi/<원래 호스트>/<원래 경로>
   base-url: ${OPENAI_BASE_URL:https://gms.ssafy.io/gmsapi/api.openai.com/v1}
-  model: ${OPENAI_MODEL:gpt-5.5}
+  model: ${OPENAI_MODEL:gpt-5.5-pro}
   max-readme-chars: ${OPENAI_MAX_README_CHARS:12000}
 
 
