@@ -16,6 +16,7 @@ import {
   getFollowStatus,
   getUserBadges,
   getUserGithub,
+  getUserInterests,
   getUserPosts,
   getTags,
   getUserProfile,
@@ -242,6 +243,18 @@ export function useProfileAchievements(userId: number | undefined): Achievement[
   const { data: badges } = useUserBadges(userId)
 
   return useMemo(() => sortAchievements(expandAchievements(badges ?? [])), [badges])
+}
+
+/**
+ * 사용자가 고른 관심 태그 — 편집 화면이 기존 선택을 복원하는 데 쓴다(api.ts 주석 참고).
+ * 저장 후에는 무효화해서 다음 진입 때 새 값을 받는다(useCreateProfile).
+ */
+export function useUserInterests(userId: number | undefined) {
+  return useQuery({
+    queryKey: ['users', userId, 'interests'],
+    queryFn: () => getUserInterests(userId!),
+    enabled: userId !== undefined,
+  })
 }
 
 /**

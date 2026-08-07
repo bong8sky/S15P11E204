@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import { IMAGE_ACCEPT, uploadFile, validateImageFile } from '@/api/files'
-import { useCreateProfile, useTags, useUserGithub, useUserProfile } from '../hooks'
+import { useCreateProfile, useTags, useUserGithub, useUserInterests, useUserProfile } from '../hooks'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { useToastStore } from '@/stores/useToastStore'
 import { getErrorMessage } from '@/api/errors'
@@ -53,16 +53,16 @@ function Section({
  * 프로필 이미지는 파일을 골라둬도 즉시 업로드하지 않는다 — "저장"을 눌러 확정하는
  * 시점에만 업로드한다(게시물 작성 모달과 같은 패턴, Orphan File 방지).
  *
- * ⚠️ 기술 스택의 한계: 저장(interest_tag_ids)은 되지만 ProfileResponse에 태그 필드가 없어
- * 편집 화면이 기존 선택을 복원하지 못한다. 그래서 재진입하면 비어 보이고, 그 상태로
- * 저장하면 과거 선택이 덮어써진다. 사용자가 모르고 날리지 않도록 화면에 그 사실을 적어 뒀다.
- * 백엔드에 조회 응답 확장을 요청해 둔 상태다(docs/api-request-profile-tags.md).
+ * 기술 스택은 GET /api/users/{id}/interests로 기존 선택을 복원한다. 이 API가 생기기 전에는
+ * 편집 화면이 늘 빈 상태로 시작했고, 그대로 저장하면 서버가 user_interests를 통째로
+ * 갈아끼워 과거 선택이 사라졌다 — 닉네임만 고치려던 사용자가 태그를 잃는 문제였다.
  */
 function ProfileSettingsForm() {
   const myUserId = useAuthStore((state) => state.userId)
   const { data: profile } = useUserProfile(myUserId ?? undefined)
   const { data: github } = useUserGithub(myUserId ?? undefined)
   const { data: tags } = useTags('TECH')
+  const { data: interests } = useUserInterests(myUserId ?? undefined)
   const showToast = useToastStore((state) => state.show)
 
   const [nickname, setNickname] = useState('')
@@ -89,6 +89,20 @@ function ProfileSettingsForm() {
     setIntroduce(profile.introduce ?? '')
     setExistingImageUrl(profile.profile_image_url)
   }, [profile])
+
+  /**
+   * 관심 태그 복원 — 프로필과 **별개 쿼리**라 도착 시점이 달라 초기화도 따로 한다.
+   * 빈 배열도 정상 응답이므로(태그를 하나도 안 고른 사용자) 값 자체가 있으면 완료로 본다.
+   *
+   * 이 플래그는 저장 시에도 쓴다: 복원에 실패한 상태로 빈 배열을 보내면 서버가
+   * 기존 선택을 지워 버리기 때문이다(아래 handleSubmit 주석).
+   */
+  const hasInitializedTags = useRef(false)
+  useEffect(() => {
+    if (hasInitializedTags.current || !interests) return
+    hasInitializedTags.current = true
+    setSelectedTagIds(interests.map((tag) => tag.tag_id))
+  }, [interests])
 
   // 미리보기용 blob URL은 다음 파일 선택 시·언마운트 시 반드시 해제한다.
   useEffect(() => {
@@ -205,8 +219,12 @@ function ProfileSettingsForm() {
       }
     }
     // 새로 고른 파일이 없으면 profile_image_url을 아예 안 보낸다 — 명세상 부분 갱신이라
-    // 안 보낸 필드는 서버가 기존 값을 그대로 유지한다. 태그도 같은 이유로, 이번에 하나도
-    // 안 골랐으면 보내지 않는다(빈 배열을 보내면 기존 선택이 지워진다).
+    // 안 보낸 필드는 서버가 기존 값을 그대로 유지한다.
+    //
+    // 태그는 **복원이 끝났을 때만** 보낸다. 서버는 배열이 오면 기존 user_interests를
+    // 통째로 갈아끼우므로, 아직 기존 선택을 못 받아온 상태에서 빈 배열을 보내면 사용자가
+    // 고른 태그가 전부 지워진다. 복원이 끝났다면 빈 배열도 그대로 보낸다 — 그래야 태그를
+    // 모두 빼는 것도 저장된다.
     //
     // introduce는 반대로 **비어 있어도 반드시 보낸다.** 서버가 "안 보낸 필드는 유지"라서
     // 비었을 때 undefined로 빼면 한 번 적은 소개를 영영 지울 수 없다(빈 문자열은 보내지면
@@ -216,7 +234,7 @@ function ProfileSettingsForm() {
         nickname: nickname.trim(),
         introduce: introduce.trim(),
         profile_image_url: profileImageUrl,
-        interest_tag_ids: selectedTagIds.length > 0 ? selectedTagIds : undefined,
+        interest_tag_ids: hasInitializedTags.current ? selectedTagIds : undefined,
       },
       {
         // 최초 생성이든 수정이든 저장하면 바로 내 프로필로 간다.
@@ -317,13 +335,6 @@ function ProfileSettingsForm() {
         </Section>
 
         <Section title="기술 스택" meta={`${selectedTagIds.length} / ${MAX_TAGS}`}>
-          {/* 저장은 되지만 되읽을 수 없다는 걸 사용자에게 알린다 — 모르고 저장하면
-              과거 선택이 덮어써지기 때문이다. 조회 API가 보강되면 이 문구를 지운다. */}
-          <p className="text-ink-subtle mb-3 text-[12.5px] leading-relaxed break-keep">
-            추가한 스택은 저장되지만, 아직 이 화면에서 이전 선택을 다시 불러오지 못해요.
-            건드리지 않으면 기존 선택은 그대로 유지됩니다.
-          </p>
-
           {/* 추가한 스택 — 시안대로 칩에 제거(×) 버튼이 붙는다. */}
           <div className="mb-3.5 flex flex-wrap gap-2">
             {selectedTags.map((tag) => (

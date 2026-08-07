@@ -140,6 +140,22 @@ export async function getUserGithub(userId: number) {
 }
 
 /**
+ * 사용자가 고른 관심 태그. 편집 화면이 기존 선택을 복원하는 데 쓴다.
+ *
+ * 이게 없던 동안은 편집 화면이 늘 빈 상태로 시작했고, 그 상태로 저장하면 서버가
+ * user_interests를 통째로 갈아끼워 **과거 선택이 사라졌다**. 닉네임만 고치려던
+ * 사용자가 태그를 잃는 문제였다.
+ *
+ * 항목이 없으면 빈 배열이며 오류가 아니다.
+ */
+export async function getUserInterests(userId: number) {
+  const { data } = await apiClient.get<ApiResponse<TagResponse[]>>(
+    `/api/users/${userId}/interests`,
+  )
+  return data.data
+}
+
+/**
  * 관심 태그 마스터 목록. type을 주면 그 종류만 (TECH / POSITION / DOMAIN).
  * 사용자가 고른 값은 프로필 저장 시 interest_tag_ids로 보낸다.
  */
