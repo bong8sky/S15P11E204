@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { getErrorMessage } from '@/api/errors'
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
 import { useBadgeStore } from '@/stores/useBadgeStore'
@@ -22,7 +22,12 @@ const FILTERS: { value: NotificationFilter; label: string }[] = [
 ]
 
 export default function NotificationView() {
-  const [filter, setFilter] = useState<NotificationFilter>('ALL')
+  /**
+   * 기본은 '읽지 않음'. 알림함은 쌓아 두고 보는 기록이 아니라 처리하고 비우는 목록이라,
+   * 다시 들어왔을 때 지난번에 확인한 것들이 남아 있으면 매번 같은 줄을 다시 훑게 된다.
+   * 지난 알림 전체는 '전체' 탭에 그대로 있다.
+   */
+  const [filter, setFilter] = useState<NotificationFilter>('UNREAD')
 
 
   const {
@@ -65,7 +70,28 @@ export default function NotificationView() {
     resyncNotificationBadge()
   }, [])
 
-  const items = data?.pages.flatMap((page) => page.items) ?? []
+  /**
+   * 이번 방문에 읽은 알림. '읽지 않음' 목록은 읽음 처리 직후 재조회에서 그 행을 빼 버리는데,
+   * 그러면 누른 행이 흰색으로 바뀌는 걸 보기도 전에 사라져 무엇을 눌렀는지 알 수 없다.
+   * 여기 붙잡아 두고 목록에 다시 끼워 넣어, 읽은 표시(흰색)로 자리를 지키게 한다.
+   *
+   * ref라서 화면을 떠나면 비워진다 — 그게 의도다. 다시 들어오면 이미 읽은 것들은
+   * 목록에서 빠져 있고, 안 읽은 것만 남는다.
+   */
+  const readHere = useRef(new Map<number, NotificationItem>())
+
+  const items = useMemo(() => {
+    const fetched = data?.pages.flatMap((page) => page.items) ?? []
+    const fetchedIds = new Set(fetched.map((item) => item.notification_id))
+    const kept = [...readHere.current.values()].filter(
+      (item) => !fetchedIds.has(item.notification_id),
+    )
+    if (kept.length === 0) return fetched
+    // 목록은 최신순 — 붙잡아 둔 행도 원래 자리로 돌려놓는다(created_at은 ISO라 문자열 비교로 충분).
+    return [...fetched, ...kept].sort((a, b) =>
+      b.created_at.localeCompare(a.created_at),
+    )
+  }, [data])
 
   /**
    * 알림 클릭 — 읽음 처리만 한다(낙관 반영이라 행이 곧바로 흰색으로 바뀐다).
@@ -76,7 +102,9 @@ export default function NotificationView() {
    * 위에서 아래로 훑을 수 있다. 이미 읽은 행은 눌러도 아무 일이 없다.
    */
   const handleSelect = (item: NotificationItem) => {
-    if (!item.is_read) markRead.mutate(item.notification_id)
+    if (item.is_read) return
+    readHere.current.set(item.notification_id, { ...item, is_read: true })
+    markRead.mutate(item.notification_id)
   }
 
 
