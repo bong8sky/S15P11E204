@@ -1,11 +1,7 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { getErrorMessage } from '@/api/errors'
-import Toast from '@/components/Toast'
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver'
-import { useToast } from '@/hooks/useToast'
 import { useBadgeStore } from '@/stores/useBadgeStore'
-import { notificationLink } from '../format'
 import {
   resyncNotificationBadge,
   useMarkNotificationRead,
@@ -26,8 +22,6 @@ const FILTERS: { value: NotificationFilter; label: string }[] = [
 ]
 
 export default function NotificationView() {
-  const navigate = useNavigate()
-  const { toast, showToast } = useToast()
   const [filter, setFilter] = useState<NotificationFilter>('ALL')
 
 
@@ -73,12 +67,16 @@ export default function NotificationView() {
 
   const items = data?.pages.flatMap((page) => page.items) ?? []
 
-  /** 알림 클릭 — 읽음 처리(낙관 반영)와 이동을 같이 한다. 이동 대상이 없으면 읽음만 남는다. */
+  /**
+   * 알림 클릭 — 읽음 처리만 한다(낙관 반영이라 행이 곧바로 흰색으로 바뀐다).
+   *
+   * 이동시키지 않는 이유: 알림을 훑는 동작과 게시물을 여는 동작은 목적이 다르다.
+   * 클릭이 곧 이동이면 여러 건을 확인하려던 사용자가 매번 목록 밖으로 튕겨 나가고,
+   * 돌아왔을 때 스크롤 위치와 등장 모션이 초기화된다. 읽음만 남기면 목록에 머무른 채
+   * 위에서 아래로 훑을 수 있다. 이미 읽은 행은 눌러도 아무 일이 없다.
+   */
   const handleSelect = (item: NotificationItem) => {
     if (!item.is_read) markRead.mutate(item.notification_id)
-    const link = notificationLink(item)
-    if (link) navigate(link)
-    else showToast('연결된 게시물을 찾을 수 없어요. 삭제되었을 수 있습니다.')
   }
 
 
@@ -180,8 +178,6 @@ export default function NotificationView() {
           )}
         </>
       )}
-
-      <Toast message={toast} />
     </div>
   )
 }
@@ -191,7 +187,7 @@ function NotificationEmpty({ filter }: { filter: NotificationFilter }) {
   return (
     <div className="flex flex-col items-center px-5 pt-[76px] pb-10 text-center">
       <span className="border-line bg-surface text-ink/[.5] flex h-16 w-16 items-center justify-center rounded-full border">
-        {unread ? <CheckAllIcon size={26} /> : <BellOffIcon />}
+        {unread ? <CheckIcon size={26} /> : <BellOffIcon />}
       </span>
       <h2 className="mt-[22px] text-[19px] font-bold">
         {unread ? '읽지 않은 알림이 없어요' : '새로운 알림이 없어요'}
@@ -228,15 +224,15 @@ function NotificationSkeleton() {
   )
 }
 
-/** 겹친 체크 — '모두 읽음'과 '읽지 않음 없음' 두 곳이 같이 쓴다. */
-function CheckAllIcon({ size = 15 }: { size?: number }) {
+/** 체크 — '읽지 않음 없음' 빈 상태에서 쓴다. 겹친 체크(✓✓)는 '전송/읽음 2단계'를 뜻하는
+    메신저 관용구라 여기선 오해를 부른다. 단계가 하나뿐이므로 체크도 하나다. */
+function CheckIcon({ size = 15 }: { size?: number }) {
   return (
     <svg
       width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
       strokeWidth={size > 20 ? 1.5 : 1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden
     >
-      <path d="m2 13 4 4 5-5" />
-      <path d="m11 13 4 4 8-9" />
+      <path d="m4 12.5 5.2 5.2L20 6.8" />
     </svg>
   )
 }
