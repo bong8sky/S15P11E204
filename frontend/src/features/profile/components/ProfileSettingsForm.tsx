@@ -15,6 +15,10 @@ const MAX_NICKNAME_LENGTH = 30
 const MAX_INTRODUCE_LENGTH = 255
 /** 시안 기준 상한. 서버 제약은 아니라서 넘겨도 저장은 되지만 화면이 넘친다. */
 const MAX_TAGS = 12
+/** 시안의 스택 이름 길이 제한. */
+const MAX_TAG_LENGTH = 20
+/** 입력 중 띄우는 후보 개수 상한 — 목록이 길어지면 입력창을 덮어 버린다. */
+const MAX_TAG_SUGGESTIONS = 6
 
 /** 시안(handoff ProfileEditPage)의 카드형 섹션. */
 function Section({
@@ -64,6 +68,8 @@ function ProfileSettingsForm() {
   const [nickname, setNickname] = useState('')
   const [introduce, setIntroduce] = useState('')
   const [selectedTagIds, setSelectedTagIds] = useState<number[]>([])
+  const [tagDraft, setTagDraft] = useState('')
+  const [tagError, setTagError] = useState('')
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [newImagePreviewUrl, setNewImagePreviewUrl] = useState<string | null>(null)
   const [existingImageUrl, setExistingImageUrl] = useState<string | null>(null)
@@ -115,14 +121,62 @@ function ProfileSettingsForm() {
     })
   }
 
-  function toggleTag(tagId: number) {
-    setSelectedTagIds((prev) =>
-      prev.includes(tagId)
-        ? prev.filter((id) => id !== tagId)
-        : prev.length >= MAX_TAGS
-          ? prev
-          : prev.concat(tagId),
-    )
+  const tagList = tags ?? []
+  /** 선택한 순서를 그대로 보여준다 — 마스터 순서로 정렬하면 방금 추가한 칩이 중간에 끼어든다. */
+  const selectedTags = selectedTagIds
+    .map((id) => tagList.find((t) => t.tag_id === id))
+    .filter((t): t is NonNullable<typeof t> => t !== undefined)
+
+  const draft = tagDraft.trim()
+  /**
+   * 입력 중 후보. 우리 백엔드는 **등록된 tag_id만** 받으므로(ProfileService가 없는 태그를
+   * 거절한다) 아무 이름이나 새로 만들 수 없다. 그래서 시안의 자유 입력에 후보 목록을
+   * 붙여, 뭘 칠 수 있는지 입력하면서 바로 보이게 했다 — 없는 이름은 추가 시점에 막힌다.
+   */
+  const tagSuggestions = draft
+    ? tagList
+        .filter(
+          (t) =>
+            !selectedTagIds.includes(t.tag_id) &&
+            t.tag_name.toLowerCase().includes(draft.toLowerCase()),
+        )
+        .slice(0, MAX_TAG_SUGGESTIONS)
+    : []
+
+  function addTagById(tagId: number) {
+    setSelectedTagIds((prev) => (prev.includes(tagId) ? prev : prev.concat(tagId)))
+    setTagDraft('')
+    setTagError('')
+  }
+
+  function removeTag(tagId: number) {
+    setSelectedTagIds((prev) => prev.filter((id) => id !== tagId))
+    setTagError('')
+  }
+
+  /** 입력창의 이름을 마스터에서 찾아 추가한다 (시안 addTag의 검증 문구를 그대로 따른다). */
+  function addTagFromDraft() {
+    if (!draft) return
+    if (draft.length > MAX_TAG_LENGTH) {
+      setTagError(`스택 이름은 ${MAX_TAG_LENGTH}자까지 쓸 수 있어요.`)
+      return
+    }
+    const matched = tagList.find((t) => t.tag_name.toLowerCase() === draft.toLowerCase())
+    if (!matched) {
+      // 자유 입력으로 새 스택을 만들 수 없는 건 백엔드 제약이다(등록된 태그만 허용).
+      // 사용자가 "왜 안 되지"로 끝나지 않게 이유와 다음 행동을 같이 알린다.
+      setTagError('아직 등록되지 않은 스택이에요. 입력하면 뜨는 목록에서 골라주세요.')
+      return
+    }
+    if (selectedTagIds.includes(matched.tag_id)) {
+      setTagError('이미 추가한 스택이에요.')
+      return
+    }
+    if (selectedTagIds.length >= MAX_TAGS) {
+      setTagError(`스택은 ${MAX_TAGS}개까지 추가할 수 있어요.`)
+      return
+    }
+    addTagById(matched.tag_id)
   }
 
   async function handleConnectGithub() {
@@ -266,33 +320,88 @@ function ProfileSettingsForm() {
           {/* 저장은 되지만 되읽을 수 없다는 걸 사용자에게 알린다 — 모르고 저장하면
               과거 선택이 덮어써지기 때문이다. 조회 API가 보강되면 이 문구를 지운다. */}
           <p className="text-ink-subtle mb-3 text-[12.5px] leading-relaxed break-keep">
-            선택한 스택은 저장되지만, 아직 이 화면에서 이전 선택을 다시 불러오지 못해요.
+            추가한 스택은 저장되지만, 아직 이 화면에서 이전 선택을 다시 불러오지 못해요.
             건드리지 않으면 기존 선택은 그대로 유지됩니다.
           </p>
-          {tags && tags.length > 0 ? (
-            <div className="flex flex-wrap gap-2">
-              {tags.map((tag) => {
-                const selected = selectedTagIds.includes(tag.tag_id)
-                return (
-                  <button
-                    key={tag.tag_id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => toggleTag(tag.tag_id)}
-                    className={`font-mono inline-flex items-center rounded-full border px-3 py-[5px] text-[12px] tracking-[0.02em] transition-colors ${
-                      selected
-                        ? 'border-brand bg-brand-subtle text-brand-deep'
-                        : 'border-line bg-surface text-ink-muted hover:border-ink-subtle'
-                    }`}
-                  >
-                    {tag.tag_name}
-                  </button>
-                )
-              })}
+
+          {/* 추가한 스택 — 시안대로 칩에 제거(×) 버튼이 붙는다. */}
+          <div className="mb-3.5 flex flex-wrap gap-2">
+            {selectedTags.map((tag) => (
+              <span
+                key={tag.tag_id}
+                className="border-line bg-surface-muted text-ink font-mono hw-chipin inline-flex items-center gap-[7px] rounded-full border py-1.5 pr-2.5 pl-3 text-[12px]"
+              >
+                {tag.tag_name}
+                <button
+                  type="button"
+                  aria-label={`${tag.tag_name} 제거`}
+                  onClick={() => removeTag(tag.tag_id)}
+                  className="text-ink/60 hover:text-ink -mr-1 inline-flex h-[18px] w-[18px] items-center justify-center rounded-full transition-colors"
+                >
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden>
+                    <path d="M18 6 6 18" />
+                    <path d="m6 6 12 12" />
+                  </svg>
+                </button>
+              </span>
+            ))}
+            {selectedTags.length === 0 && (
+              <span className="text-ink-subtle text-[13px]">아직 추가한 스택이 없어요.</span>
+            )}
+          </div>
+
+          {/* 입력 + 추가. 이 폼 안에 또 form을 둘 수 없어(중첩 form은 무효) Enter를 직접 받는다. */}
+          <div className="flex items-start gap-2">
+            <div className="relative min-w-0 flex-1">
+              <input
+                type="text"
+                value={tagDraft}
+                onChange={(e) => {
+                  setTagDraft(e.target.value)
+                  setTagError('')
+                }}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter') return
+                  // 바깥 폼이 submit되어 프로필이 저장돼 버리는 걸 막는다.
+                  e.preventDefault()
+                  addTagFromDraft()
+                }}
+                disabled={selectedTagIds.length >= MAX_TAGS}
+                placeholder="스택 이름을 입력하고 Enter"
+                aria-label="기술 스택 입력"
+                className="border-line focus:border-brand font-mono min-h-[42px] w-full rounded-lg border px-3 text-[13.5px] transition-colors outline-none disabled:opacity-50"
+              />
+              {/* 등록된 스택만 저장할 수 있어서, 입력 중 고를 수 있는 것을 바로 보여준다. */}
+              {tagSuggestions.length > 0 && (
+                <ul className="border-line bg-surface absolute inset-x-0 top-[46px] z-20 flex list-none flex-col overflow-hidden rounded-lg border p-0 shadow-lg">
+                  {tagSuggestions.map((tag) => (
+                    <li key={tag.tag_id}>
+                      <button
+                        type="button"
+                        onClick={() => addTagById(tag.tag_id)}
+                        className="hover:bg-surface-muted text-ink font-mono block w-full px-3 py-2 text-left text-[13px] transition-colors"
+                      >
+                        {tag.tag_name}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {tagError && (
+                <p role="alert" className="text-danger mt-1.5 text-[12.5px] break-keep">
+                  {tagError}
+                </p>
+              )}
             </div>
-          ) : (
-            <p className="text-ink-subtle text-[13px]">불러올 수 있는 스택이 없어요.</p>
-          )}
+            <button
+              type="button"
+              onClick={addTagFromDraft}
+              disabled={!draft || selectedTagIds.length >= MAX_TAGS}
+              className="border-line hover:bg-surface-muted min-h-[42px] flex-none rounded-lg border px-[18px] text-[13.5px] transition-colors disabled:opacity-50"
+            >
+              추가
+            </button>
+          </div>
         </Section>
 
         <Section title="GitHub 연동">
