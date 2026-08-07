@@ -15,6 +15,7 @@ import StartChatButton from '@/features/chat/components/StartChatButton'
 import GithubSummary from '@/features/profile/components/GithubSummary'
 import AchievementBadges from '@/features/profile/components/AchievementBadges'
 import TechStackRow from '@/features/profile/components/TechStackRow'
+import GithubConnectButton from '@/features/profile/components/GithubConnectButton'
 import { redirectToGithubAuthorize } from '@/features/profile/github-oauth'
 import { useGithubConnectResult } from '@/features/profile/useGithubConnectResult'
 
@@ -122,13 +123,10 @@ export default function ProfilePage() {
                       온보딩 직후 연동은 /settings/github가 담당한다
                       (ProfileSettingsForm이 최초 설정 저장 후 그쪽으로 보낸다). */}
                   {!isGithubPending && !github && (
-                    <button
-                      type="button"
+                    <GithubConnectButton
                       onClick={handleConnectGithub}
-                      className="border-line hover:bg-surface-muted rounded-lg border px-3 py-2 text-center text-sm whitespace-nowrap"
-                    >
-                      GitHub 연동
-                    </button>
+                      className="whitespace-nowrap"
+                    />
                   )}
                 </div>
               ) : (
