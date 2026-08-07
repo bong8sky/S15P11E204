@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Semaphore;
 
 /**
  * README를 구조화된 프로젝트 요약으로 바꾸는 OpenAI 클라이언트.
@@ -74,9 +75,26 @@ public class OpenAiClient {
             - 3~4개, 각 30자 이내. 근거가 없으면 개수를 채우지 말고 줄인다. 빈 배열도 괜찮다.
             """;
 
+    /**
+     * 동시에 진행할 수 있는 OpenAI 호출 수.
+     *
+     * <p><b>왜 필요한가</b> — 이 호출은 응답이 올 때까지 요청 스레드를 붙잡는다.
+     * 톰캣 기본 스레드가 200개인데 요약 요청이 몰리면 그 스레드들이 전부 LLM을 기다리며
+     * 묶이고, 그동안 <b>피드·로그인 같은 평범한 요청도 처리하지 못한다.</b>
+     * 느려지는 게 요약 하나가 아니라 서비스 전체가 되는 것이 문제다.
+     *
+     * <p>5로 잡은 근거: 읽기 타임아웃이 30초이므로 최악의 경우에도 묶이는 스레드는 5개다.
+     * 200개 중 5개면 나머지 195개로 일반 트래픽을 계속 받는다. 반대로 이 값을 크게 잡으면
+     * 제한을 두는 의미가 없어진다.
+     */
+    private static final int MAX_IN_FLIGHT = 5;
+
     private final OpenAiProperties props;
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
+
+    /** 진행 중 호출 수 제한. 대기 없이 즉시 판정한다 — 위 상수 주석 참고. */
+    private final Semaphore inFlight = new Semaphore(MAX_IN_FLIGHT);
 
     public OpenAiClient(OpenAiProperties props, ObjectMapper objectMapper,
                         RestClient.Builder restClientBuilder) {
@@ -86,7 +104,11 @@ public class OpenAiClient {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(5));
         // LLM 응답은 느리다. 짧게 잡으면 정상 요청이 타임아웃으로 버려진다.
-        factory.setReadTimeout(Duration.ofSeconds(60));
+        //
+        // 60초에서 30초로 낮췄다. 이 값이 곧 요청 스레드가 묶이는 최대 시간이라
+        // 스레드 회전율을 그대로 결정한다. 30초를 넘겨 기다리는 사용자는 이미 이탈한 뒤이고,
+        // 실패해도 예외를 던지지 않으므로 "요약 없음"으로 자연스럽게 떨어진다.
+        factory.setReadTimeout(Duration.ofSeconds(30));
         this.restClient = restClientBuilder.requestFactory(factory).build();
     }
 
@@ -134,6 +156,15 @@ public class OpenAiClient {
                 ---
                 """.formatted(repoFullName, String.join(", ", languages), trimmed);
 
+        if (!inFlight.tryAcquire()) {
+            // 대기시키지 않고 바로 포기한다. 이미 최대 대기 시간이 읽기 타임아웃(30초)인데
+            // 여기서 줄까지 서면 사용자는 그 두 배를 기다린다. 요약은 없어도 되는 값이므로
+            // "지금은 만들지 않는다"가 "오래 기다린다"보다 낫다.
+            log.warn("OpenAI 요약 건너뜀 - 동시 호출 한도({})에 걸렸습니다. repo={}",
+                    MAX_IN_FLIGHT, repoFullName);
+            return Optional.empty();
+        }
+
         try {
             JsonNode body = restClient.post()
                     .uri(props.getBaseUrl() + "/chat/completions")
@@ -160,6 +191,10 @@ public class OpenAiClient {
         } catch (Exception e) {
             log.warn("OpenAI 응답 파싱 실패 - repo={}", repoFullName, e);
             return Optional.empty();
+        } finally {
+            // 어느 경로로 빠져나가든 반드시 반납한다. 한 번이라도 새면 그만큼 한도가
+            // 영구히 줄어들고, 결국 모든 요약이 "한도 초과"로 떨어진다.
+            inFlight.release();
         }
     }
 

@@ -1,6 +1,7 @@
 package com.helloworld.domain.post.summary.controller;
 
 import com.helloworld.domain.post.summary.dto.request.AnalyzeProjectRequest;
+import com.helloworld.domain.post.summary.dto.response.AiSummaryResponse;
 import com.helloworld.domain.post.summary.dto.response.AnalyzeProjectResponse;
 import com.helloworld.domain.post.summary.dto.response.GithubRepoResponse;
 import com.helloworld.domain.post.summary.service.PostSummaryService;
@@ -11,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -82,5 +84,32 @@ public class PostSummaryController {
 
         return ResponseEntity.ok(ApiResponse.success(
                 postSummaryService.analyze(userId, request.getGithubUrl())));
+    }
+
+    /**
+     * 이미 올라간 게시물에 AI 요약을 붙인다.
+     *
+     * <p>상세 화면의 "AI 요약" 버튼이 부른다. 작성 시점에 요약을 만들지 못했거나
+     * ({@code ai_summary}가 비어 있는 글) 저장소를 나중에 연결한 게시물이 대상이다.
+     *
+     * <p>{@code /api/posts/analyze}와 달리 결과를 <b>바로 저장</b>한다. 게시물이 이미
+     * 존재하므로 캐시에 들고 있다가 저장 시점에 꺼낼 이유가 없다.
+     *
+     * <p>본인 글만 허용한다 — 호출 한 번마다 과금되므로 남의 글로 비용을 태울 수 없어야 한다.
+     * GitHub 주소가 없는 게시물은 400이다. 요약할 재료가 없는데 200을 주면
+     * 사용자는 버튼이 고장 난 줄 안다.
+     *
+     * <p><b>응답이 5~15초 걸린다.</b> GitHub 왕복 2회 + LLM 호출이라 그렇다.
+     * 만들지 못한 경우 {@code summary}는 빈 문자열이고, 기존 요약은 지워지지 않는다.
+     */
+    @PostMapping("/api/posts/{post_id}/ai-summary")
+    public ResponseEntity<ApiResponse<AiSummaryResponse>> generateAiSummary(
+            @LoginUserId Long userId,
+            @PathVariable("post_id") Long postId) {
+
+        String summary = postSummaryService.generateForPost(userId, postId);
+
+        return ResponseEntity.ok(ApiResponse.success(
+                AiSummaryResponse.builder().summary(summary).build()));
     }
 }

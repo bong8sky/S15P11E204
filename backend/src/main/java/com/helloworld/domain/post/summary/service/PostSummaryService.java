@@ -9,7 +9,11 @@ import com.helloworld.domain.post.summary.dto.response.AnalyzeProjectResponse;
 import com.helloworld.domain.post.summary.dto.response.GithubRepoResponse;
 import com.helloworld.domain.post.summary.entity.RepoSummary;
 import com.helloworld.domain.post.summary.support.RepoSummaryCache;
+import com.helloworld.domain.post.entity.Post;
+import com.helloworld.domain.post.mapper.PostMapper;
 import com.helloworld.domain.user.service.UserService;
+import com.helloworld.global.exception.BusinessException;
+import com.helloworld.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -76,6 +80,7 @@ public class PostSummaryService {
     private final OpenAiClient openAiClient;
     private final RepoSummaryCache cache;
     private final UserService userService;
+    private final PostMapper postMapper;
 
     /**
      * 저장소 분석 — 기술스택 + AI 요약.
@@ -139,10 +144,105 @@ public class PostSummaryService {
                 ref.fullName(), readme.length(), techStacks.size(),
                 summary == null ? "없음" : "생성");
 
+        // 구조화 요약은 캐시에만 남기고 응답에는 싣지 않는다 — 화면이 읽는 것은 readme 뿐이고,
+        // 저장은 서버가 캐시에서 직접 꺼내 처리한다.
         return AnalyzeProjectResponse.builder()
                 .techStacks(techStacks)
-                .summary(summary)
+                .readme(renderDraft(summary))
                 .build();
+    }
+
+    /**
+     * 이미 저장된 게시물에 AI 요약을 붙인다. (POST /api/posts/{postId}/ai-summary)
+     *
+     * <p>작성 폼의 {@link #analyze}와 재료는 같지만 쓰임이 다르다. 여기서는 게시물이 이미
+     * 존재하므로 만든 요약을 <b>바로 {@code posts.ai_summary}에 저장</b>한다.
+     * 캐시에 들고 있다가 저장 시점에 꺼내는 절차가 필요 없다.
+     *
+     * <p><b>본인 글만 허용한다.</b> 남의 게시물에 요약을 붙이면 그 사람 글의 내용이 바뀐다.
+     * 게다가 호출 한 번마다 과금되므로, 열어두면 남의 글로 비용을 태울 수 있다.
+     *
+     * <p>GitHub 주소가 없는 게시물(카드뉴스 등)은 요약할 재료가 없어 400으로 막는다 —
+     * 조용히 빈 값을 주면 사용자는 버튼이 고장 난 줄 안다.
+     *
+     * <p>README가 없거나 LLM이 실패하면 <b>빈 문자열</b>을 돌려주고 저장은 하지 않는다.
+     * 오류가 아니라 "만들 수 없었다"는 정상적인 결과다. 기존 요약이 있었다면 그대로 둔다 —
+     * 실패를 이유로 멀쩡한 값을 지울 이유가 없다.
+     *
+     * <p><b>트랜잭션으로 감싸지 않는다.</b> LLM 호출이 5~15초 걸리는데 그 시간 내내 DB 커넥션을
+     * 쥐고 있으면 동시 요청 몇 건에 풀이 마른다. 쓰기는 UPDATE 한 문장뿐이라 그 자체로 원자적이고,
+     * 중간에 실패해도 요약이 저장되지 않을 뿐 깨질 상태가 없다.
+     *
+     * @return 마크다운 요약. 만들지 못했으면 빈 문자열
+     */
+    public String generateForPost(Long userId, Long postId) {
+        Post post = postMapper.selectById(postId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.POST_NOT_FOUND));
+
+        if (!post.getUserId().equals(userId)) {
+            throw new BusinessException(ErrorCode.POST_FORBIDDEN);
+        }
+        if (!StringUtils.hasText(post.getGithubUrl())) {
+            throw new BusinessException(ErrorCode.COMMON_INVALID_PARAM);
+        }
+
+        // analyze()가 만든 초안이 곧 저장할 값이다. 요약 생성 규칙을 두 곳에 두지 않는다.
+        String draft = analyze(userId, post.getGithubUrl()).getReadme();
+
+        if (!StringUtils.hasText(draft)) {
+            log.info("요약 생성 - 만들지 못했습니다. postId={}, url={}", postId, post.getGithubUrl());
+            return "";
+        }
+
+        postMapper.updateAiSummary(postId, draft);
+        log.info("요약 생성 완료 - postId={}, {}자", postId, draft.length());
+
+        return draft;
+    }
+
+    /**
+     * 요약을 본문 초안(마크다운)으로 조립한다.
+     *
+     * <p>작성 폼이 이 값을 본문 입력칸에 그대로 넣는다. 요약을 못 만들었으면 <b>빈 문자열</b>을
+     * 돌려준다 — 프론트가 상태에 그대로 대입하므로 null이 가면 화면이 깨진다.
+     *
+     * <p>근거가 없는 항목은 통째로 건너뛴다. 프롬프트가 "근거가 부족하면 비워 둔다"고
+     * 지시하므로 빈 값이 정상적으로 올라오는데, 제목만 남기면 사용자가 지워야 할 껍데기가 된다.
+     *
+     * <p>기술 스택은 넣지 않는다 — 태그 입력칸에 이미 들어간다.
+     */
+    private static String renderDraft(RepoSummary summary) {
+        if (summary == null) {
+            return "";
+        }
+
+        StringBuilder draft = new StringBuilder();
+        appendParagraph(draft, "한 줄 소개", summary.oneLiner());
+        appendParagraph(draft, "프로젝트 목적", summary.purpose());
+        appendList(draft, "핵심 기능", summary.keyFeatures());
+        appendList(draft, "프로젝트 특징", summary.highlights());
+
+        return draft.toString().strip();
+    }
+
+    private static void appendParagraph(StringBuilder draft, String heading, String body) {
+        if (!StringUtils.hasText(body)) {
+            return;
+        }
+        draft.append("## ").append(heading).append("\n")
+                .append(body.strip()).append("\n\n");
+    }
+
+    private static void appendList(StringBuilder draft, String heading, List<String> items) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        draft.append("## ").append(heading).append("\n");
+        for (String item : items) {
+            if (!StringUtils.hasText(item)) continue;
+            draft.append("- ").append(item.strip()).append("\n");
+        }
+        draft.append("\n");
     }
 
     /**
