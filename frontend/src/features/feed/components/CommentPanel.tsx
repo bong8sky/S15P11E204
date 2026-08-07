@@ -72,11 +72,18 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
 
   return (
     <aside className="border-line flex min-h-0 flex-1 flex-col border-t md:w-[380px] md:flex-none md:border-t-0 md:border-l">
-      {/* 본문·요약·댓글이 한 스크롤 영역이다 — 패널 폭이 좁아 영역을 더 쪼개면 답답해진다. */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        <MarkdownContent>{post.content}</MarkdownContent>
+      {/*
+        본문(Markdown 원문)은 이 패널에 두지 않는다. 이 패널에 오는 목적은 대개 댓글인데
+        본문이 위에 길게 깔려 있으면 열 때마다 스크롤로 그만큼을 지나쳐야 한다.
+        대신 작성자가 올릴 때 적은 요약을 '내용 요약' 버튼으로 펼쳐 본다.
+        왼쪽 무대(시연·이미지)가 이미 무엇에 대한 글인지 말해준다.
 
-        <AiSummarySection post={post} />
+        영역을 나눈 이유(요약 / 댓글 / 입력): 한 스크롤이면 요약을 펼쳤을 때 댓글이 아래로
+        밀리고, 댓글을 읽다가 입력창을 보려면 끝까지 내려야 한다. 각자 자기 안에서
+        스크롤하면 셋 다 화면에 남는다.
+      */}
+      <div className="border-line max-h-[42vh] flex-none overflow-y-auto border-b px-4 py-3">
+          <AiSummarySection post={post} />
 
         {post.tech_stacks.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-1.5">
@@ -108,10 +115,25 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
             </span>
           </a>
         )}
+      </div>
 
-        <hr className="border-line my-4" />
-
-        <p className="text-ink text-sm font-semibold">댓글 {post.comment_count}</p>
+      {/*
+        댓글 — 이 패널의 주인공이라 남는 높이를 전부 갖고, 자기 안에서 스크롤한다.
+        건수 헤더는 sticky다(시안): 목록을 내려도 "지금 몇 개짜리 목록을 보고 있는지"가 남는다.
+      */}
+      {/* 위쪽 안쪽 여백을 두지 않는다 — 여백이 있으면 sticky 헤더가 그 위에 얹혀도
+          1px 단위 반올림에서 틈이 생겨 댓글이 스쳐 보인다. 여백은 헤더가 직접 갖는다. */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-[18px] pb-3.5">
+        {/*
+          음수 가로 마진으로 스크롤 영역의 안쪽 여백 밖까지 배경을 넓힌다.
+          여백 안에만 배경을 깔면 좌우 18px이 뚫린 채로 남아 스크롤할 때 그 틈으로
+          댓글이 지나가는 게 보인다. 헤더는 "가리는 판"이라 끝에서 끝까지 덮어야 한다.
+          위쪽은 컨테이너에 여백을 두지 않는 것으로 해결한다(음수 마진으로 끌어올리면
+          반올림 때문에 1px 틈이 남는다). 아래 선은 목록과의 경계.
+        */}
+        <div className="bg-surface border-line text-ink/[.52] sticky top-0 z-[2] -mx-[18px] border-b px-[18px] pt-3 pb-2 text-[12.5px] font-semibold tabular-nums">
+          댓글 {post.comment_count}
+        </div>
         {isCommentsPending ? (
           <p className="text-ink-subtle py-8 text-center text-sm">불러오는 중...</p>
         ) : isCommentsError ? (
@@ -123,53 +145,75 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
             아직 댓글이 없어요. 첫 댓글을 남겨보세요!
           </p>
         ) : (
-          <ul className="mt-3 flex flex-col gap-4">
+          <ul>
+            {/* 행 사이를 여백이 아니라 윗선으로 가른다(시안) — 폭이 좁아 여백만으로는 경계가 흐려진다. */}
             {comments.map((comment) => (
-              <li key={comment.comment_id} className="flex gap-3">
-                <UserAvatar user={comment.author} className="h-8 w-8" />
+              // 첫 행은 윗선을 지운다 — 바로 위 sticky 헤더의 아랫선과 겹쳐 두 줄로 보인다.
+              <li
+                key={comment.comment_id}
+                className="border-line flex gap-2.5 border-t py-[11px] first:border-t-0"
+              >
+                <UserAvatar user={comment.author} className="h-8 w-8 flex-none" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs">
-                    <span className="text-ink font-semibold">
+                  <div className="flex items-baseline gap-[7px]">
+                    <span className="text-ink truncate text-[13px] font-semibold">
                       {comment.author.nickname}
                     </span>
-                    <span className="text-ink-subtle ml-1.5">
+                    <span className="text-ink/[.48] flex-none text-[11.5px]">
                       <time dateTime={comment.created_at}>
                         {formatRelativeTime(comment.created_at)}
                       </time>
                     </span>
-                  </p>
-                  <p className="text-ink mt-0.5 text-sm leading-relaxed break-words">
-                    {comment.content}
-                  </p>
-                  <div className="mt-1 flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => toggleCommentLike(comment.comment_id)}
-                      disabled={isTogglingComment}
-                      aria-pressed={comment.is_liked}
-                      aria-label={comment.is_liked ? '댓글 좋아요 취소' : '댓글 좋아요'}
-                      className={[
-                        'rounded p-0.5 text-xs transition-colors',
-                        comment.is_liked ? 'text-danger' : 'text-ink-subtle hover:text-danger',
-                      ].join(' ')}
-                    >
-                      {comment.is_liked ? '♥' : '♡'}
-                    </button>
-                    {comment.like_count > 0 && (
-                      <span className="text-ink-subtle text-[11px] tabular-nums">
-                        {comment.like_count}
-                      </span>
-                    )}
-                    {comment.is_mine && (
+                    {/* 좋아요·삭제는 오른쪽 끝으로 민다 — 시안의 '삭제' 자리와 같다. */}
+                    <span className="ml-auto flex flex-none items-center gap-0.5">
                       <button
                         type="button"
-                        onClick={() => setConfirmDeleteCommentId(comment.comment_id)}
-                        className="text-ink-subtle ml-1 text-[11px] hover:underline"
+                        onClick={() => toggleCommentLike(comment.comment_id)}
+                        disabled={isTogglingComment}
+                        aria-pressed={comment.is_liked}
+                        aria-label={comment.is_liked ? '댓글 좋아요 취소' : '댓글 좋아요'}
+                        className={[
+                          'rounded px-1 py-0.5 text-[12px] transition-colors',
+                          comment.is_liked ? 'text-danger' : 'text-ink/[.45] hover:text-danger',
+                        ].join(' ')}
                       >
-                        삭제
+                        {comment.is_liked ? '♥' : '♡'}
                       </button>
-                    )}
+                      {comment.like_count > 0 && (
+                        <span className="text-ink/[.45] text-[11.5px] tabular-nums">
+                          {comment.like_count}
+                        </span>
+                      )}
+                      {comment.is_mine && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteCommentId(comment.comment_id)}
+                          aria-label="내 댓글 삭제"
+                          className="text-ink/[.45] hover:text-danger ml-1 inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11.5px] transition-colors"
+                        >
+                          <svg
+                            width="12"
+                            height="12"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.9"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden
+                          >
+                            <path d="M3 6h18" />
+                            <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+                            <path d="M19 6l-.8 13a2 2 0 0 1-2 1.9H7.8a2 2 0 0 1-2-1.9L5 6" />
+                          </svg>
+                          삭제
+                        </button>
+                      )}
+                    </span>
                   </div>
+                  <p className="text-ink/[.80] mt-1 text-[13.5px] leading-[1.72] break-words break-keep">
+                    {comment.content}
+                  </p>
                 </div>
               </li>
             ))}
@@ -181,52 +225,70 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
         )}
       </div>
 
-      {/* 하단 고정 — 좋아요·댓글 수 + 입력. PostCard와 같은 동작(토글 / 숫자는 목록 열기). */}
-      <div className="border-line flex-none border-t px-4 py-2">
-        <div className="flex items-center gap-3 text-sm">
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => toggleLike(post.post_id)}
-              disabled={isToggling}
-              aria-pressed={post.is_liked}
-              aria-label={post.is_liked ? '좋아요 취소' : '좋아요'}
-              className={[
-                'rounded p-0.5 transition-colors',
-                post.is_liked ? 'text-danger' : 'text-ink-subtle hover:text-danger',
-              ].join(' ')}
-            >
-              {post.is_liked ? '♥' : '♡'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setLikesOpen(true)}
-              aria-label={`좋아요 ${post.like_count}명 보기`}
-              className="text-ink-muted hover:text-ink rounded px-0.5 text-xs tabular-nums"
-            >
-              {post.like_count}
-            </button>
-          </div>
-          <span className="text-ink-muted text-xs">댓글 {post.comment_count}</span>
-        </div>
-        {submitError && <p className="text-danger mt-1 text-xs">{submitError}</p>}
-        <form onSubmit={handleSubmit} className="mt-1.5 mb-1 flex gap-2">
+      {/* 댓글 입력 — 시안은 좋아요 바보다 위다. 입력이 목록에 붙어 있어야 방금 읽은 흐름에서 이어 쓴다. */}
+      <div className="border-line flex-none border-t px-[18px] py-3">
+        {submitError && <p className="text-danger mb-1.5 text-xs">{submitError}</p>}
+        <form onSubmit={handleSubmit} className="flex gap-2">
           <input
             type="text"
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            placeholder="댓글을 입력하세요"
+            placeholder="댓글을 남겨보세요"
             aria-label="댓글 입력"
-            className="border-line bg-surface text-ink placeholder:text-ink-subtle focus:border-brand min-w-0 flex-1 rounded-lg border px-3 py-2 text-sm outline-none"
+            className="border-line bg-surface text-ink placeholder:text-ink-subtle focus:border-brand min-h-[42px] min-w-0 flex-1 rounded-lg border px-3 text-[13.5px] outline-none"
           />
           <button
             type="submit"
             disabled={!draft.trim()}
-            className="bg-brand rounded-lg px-3.5 py-2 text-sm font-semibold text-white transition-opacity disabled:opacity-40"
+            className="bg-brand-hover min-h-[42px] flex-none rounded-lg px-4 text-[13.5px] font-semibold text-white transition-opacity disabled:opacity-40"
           >
             등록
           </button>
         </form>
+      </div>
+
+      {/* 좋아요·댓글 수 — 시안은 맨 아래 별도 바. 숫자를 누르면 좋아요 누른 사람 목록. */}
+      <div className="border-line bg-surface-muted flex flex-none items-center gap-1 border-t px-3.5 py-[9px]">
+        <button
+          type="button"
+          onClick={() => toggleLike(post.post_id)}
+          disabled={isToggling}
+          aria-pressed={post.is_liked}
+          aria-label={post.is_liked ? '좋아요 취소' : '좋아요'}
+          className={[
+            'rounded-lg py-1.5 pr-1.5 pl-2.5 text-[15px] transition-colors',
+            post.is_liked ? 'text-danger' : 'text-ink/[.6] hover:text-danger',
+          ].join(' ')}
+        >
+          {post.is_liked ? '♥' : '♡'}
+        </button>
+        <button
+          type="button"
+          onClick={() => setLikesOpen(true)}
+          aria-label={`좋아요 ${post.like_count}명 보기`}
+          className={[
+            'hover:text-ink rounded-lg px-2 py-1.5 text-[13.5px] tabular-nums transition-colors',
+            post.is_liked ? 'text-danger' : 'text-ink/[.6]',
+          ].join(' ')}
+        >
+          {post.like_count}
+        </button>
+        <span className="text-ink/[.6] inline-flex items-center gap-[7px] px-2.5 py-1.5 text-[13.5px] tabular-nums">
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+          </svg>
+          {post.comment_count}
+        </span>
       </div>
 
       {isLikesOpen && (
@@ -267,8 +329,15 @@ export default function CommentPanel({ post }: { post: PostDetailResponse }) {
  * summary(서버 posts.ai_summary) 있음 → '요약 펼치기/접기' 토글 (생성 API 호출 없음)
  * 없음 → 'AI 요약' 클릭 시 생성 → 성공하면 상세 캐시에 저장돼 곧바로 '있음' 상태가 된다.
  */
+/**
+ * 내용 보기 — 작성자가 게시물을 올릴 때 적은 요약(posts.ai_summary)을 주황 상자에 펼쳐 보인다.
+ * 요약이 아직 없으면 같은 버튼이 생성 API를 부른다(그래서 라벨은 두 경우 모두 '내용 보기'다 —
+ * 사용자에게는 "내용을 본다"는 한 가지 행동이고, 그게 만들어져 있느냐는 우리 사정이다).
+ *
+ * 기본은 접힘이다. 펼쳐 둔 채로 시작하면 본문을 걷어낸 의미가 없어진다.
+ */
 function AiSummarySection({ post }: { post: PostDetailResponse }) {
-  const [isOpen, setOpen] = useState(true)
+  const [isOpen, setOpen] = useState(false)
   const {
     mutate: generate,
     isPending: isGenerating,
@@ -278,17 +347,18 @@ function AiSummarySection({ post }: { post: PostDetailResponse }) {
   const summary = post.summary
 
   return (
-    <div className="mt-3">
+    <div>
       <button
         type="button"
         onClick={() => (summary ? setOpen((open) => !open) : generate())}
         disabled={isGenerating}
+        aria-expanded={summary ? isOpen : undefined}
         className="border-brand text-brand hover:bg-brand-subtle inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[13px] font-semibold transition-colors disabled:opacity-60"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
         </svg>
-        {isGenerating ? '요약 생성 중...' : summary ? (isOpen ? '요약 접기' : '요약 펼치기') : 'AI 요약'}
+        {isGenerating ? '요약 생성 중...' : summary && isOpen ? '내용 접기' : '내용 보기'}
       </button>
 
       {isGenerateError && (
