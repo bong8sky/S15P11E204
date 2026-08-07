@@ -153,21 +153,21 @@ public class PostSummaryService {
     }
 
     /**
-     * 이미 저장된 게시물에 AI 요약을 붙인다. (POST /api/posts/{postId}/ai-summary)
+     * 게시물의 AI 요약을 돌려준다. 없으면 만들어 저장한 뒤 돌려준다.
+     * (POST /api/posts/{postId}/ai-summary)
      *
-     * <p>작성 폼의 {@link #analyze}와 재료는 같지만 쓰임이 다르다. 여기서는 게시물이 이미
-     * 존재하므로 만든 요약을 <b>바로 {@code posts.ai_summary}에 저장</b>한다.
-     * 캐시에 들고 있다가 저장 시점에 꺼내는 절차가 필요 없다.
+     * <p><b>요약은 게시물의 속성이지 작성자의 것이 아니다.</b> 프로젝트가 무엇을 하는 물건인지
+     * 알려주는 정보라 보는 사람이 누구든 같은 값을 봐야 한다. 그래서 소유자를 따지지 않는다.
      *
-     * <p><b>본인 글만 허용한다.</b> 남의 게시물에 요약을 붙이면 그 사람 글의 내용이 바뀐다.
-     * 게다가 호출 한 번마다 과금되므로, 열어두면 남의 글로 비용을 태울 수 있다.
+     * <p><b>이미 있으면 LLM을 부르지 않는다.</b> 이것이 비용의 상한을 만든다 —
+     * 게시물 하나당 생성은 평생 한 번뿐이고, 두 번째 사람부터는 저장된 값을 읽는다.
+     * 소유자 검증 없이도 아무나 비용을 반복해서 태울 수 없는 이유가 여기 있다.
      *
      * <p>GitHub 주소가 없는 게시물(카드뉴스 등)은 요약할 재료가 없어 400으로 막는다 —
      * 조용히 빈 값을 주면 사용자는 버튼이 고장 난 줄 안다.
      *
      * <p>README가 없거나 LLM이 실패하면 <b>빈 문자열</b>을 돌려주고 저장은 하지 않는다.
-     * 오류가 아니라 "만들 수 없었다"는 정상적인 결과다. 기존 요약이 있었다면 그대로 둔다 —
-     * 실패를 이유로 멀쩡한 값을 지울 이유가 없다.
+     * 오류가 아니라 "만들 수 없었다"는 정상적인 결과다.
      *
      * <p><b>트랜잭션으로 감싸지 않는다.</b> LLM 호출이 5~15초 걸리는데 그 시간 내내 DB 커넥션을
      * 쥐고 있으면 동시 요청 몇 건에 풀이 마른다. 쓰기는 UPDATE 한 문장뿐이라 그 자체로 원자적이고,
@@ -179,8 +179,9 @@ public class PostSummaryService {
         Post post = postMapper.selectById(postId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.POST_NOT_FOUND));
 
-        if (!post.getUserId().equals(userId)) {
-            throw new BusinessException(ErrorCode.POST_FORBIDDEN);
+        if (StringUtils.hasText(post.getAiSummary())) {
+            // 이미 만들어 둔 값이 정본이다. 다시 만들면 같은 게시물이 볼 때마다 달라진다.
+            return post.getAiSummary();
         }
         if (!StringUtils.hasText(post.getGithubUrl())) {
             throw new BusinessException(ErrorCode.COMMON_INVALID_PARAM);

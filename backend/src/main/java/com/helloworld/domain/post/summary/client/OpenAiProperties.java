@@ -28,7 +28,7 @@ public class OpenAiProperties {
      * 모델 이름. 게시물마다 호출되므로 비용이 누적된다 —
      * 품질을 확인한 뒤 더 저렴한 모델로 내릴 수 있게 설정으로 뺐다.
      */
-    private String model = "gpt-5.5-pro";
+    private String model = "gpt-5.5";
 
     /**
      * README를 이 길이까지만 보낸다(문자 수).
