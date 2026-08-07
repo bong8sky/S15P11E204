@@ -16,8 +16,6 @@ interface ToastState {
 const AUTO_DISMISS_MS = 3500
 
 let nextId = 0
-/** 자동 소멸 타이머. 새 토스트가 이전 것을 밀어낼 때 같이 갈아끼운다. */
-let timer: ReturnType<typeof setTimeout> | null = null
 
 /**
  * 화면 어디서든(사이드바 셸 안팎 상관없이) 띄우는 짧은 알림.
@@ -35,23 +33,34 @@ let timer: ReturnType<typeof setTimeout> | null = null
  * (배포·업로드 대시보드 등)을 전제로 한 방식이라 우리와 맞지 않는다.
  * 결정적으로 **디자인 시안(handoff lib/useToast)이 단일 슬롯 교체 방식**이라 거기 맞춘다.
  */
-export const useToastStore = create<ToastState>((set) => ({
-  toast: null,
-  show: (type, message) => {
-    if (timer) clearTimeout(timer)
-    // id는 화면 갱신용 key다 — 같은 문구가 연달아 떠도 다른 요소로 갈리게 해서
-    // "새로 떴다"가 보이게 한다.
-    set({ toast: { id: nextId++, type, message } })
-    timer = setTimeout(() => {
-      timer = null
+export const useToastStore = create<ToastState>((set) => {
+  /**
+   * 자동 소멸 타이머. 새 토스트가 이전 것을 밀어낼 때 같이 갈아끼운다.
+   *
+   * 모듈 스코프가 아니라 **이 스토어의 클로저**에 둔다. 값 자체는 화면에 안 그리므로
+   * 스토어 상태(set)에 넣을 이유가 없고(넣으면 불필요한 갱신만 는다), 클로저에 두면
+   * 스토어 인스턴스와 수명이 같아져 "누가 이 타이머의 주인인가"가 코드로 드러난다.
+   */
+  let timer: ReturnType<typeof setTimeout> | null = null
+
+  return {
+    toast: null,
+    show: (type, message) => {
+      if (timer) clearTimeout(timer)
+      // id는 화면 갱신용 key다 — 같은 문구가 연달아 떠도 다른 요소로 갈리게 해서
+      // "새로 떴다"가 보이게 한다.
+      set({ toast: { id: nextId++, type, message } })
+      timer = setTimeout(() => {
+        timer = null
+        set({ toast: null })
+      }, AUTO_DISMISS_MS)
+    },
+    dismiss: () => {
+      if (timer) {
+        clearTimeout(timer)
+        timer = null
+      }
       set({ toast: null })
-    }, AUTO_DISMISS_MS)
-  },
-  dismiss: () => {
-    if (timer) {
-      clearTimeout(timer)
-      timer = null
-    }
-    set({ toast: null })
-  },
-}))
+    },
+  }
+})
