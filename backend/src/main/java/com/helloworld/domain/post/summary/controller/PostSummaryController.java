@@ -98,8 +98,14 @@ public class PostSummaryController {
      *
      * <p>요약이 없으면 {@code summary}는 빈 문자열이다. 오류가 아니라 정상적인 상태이므로
      * 화면은 요약 영역을 그리지 않으면 된다.
+     *
+     * <p><b>GET이다.</b> 부수 효과가 없는 조회이므로 POST를 열어두지 않는다.
+     * 프론트가 POST로 부르고 있다면 GET으로 바꿔야 한다.
+     *
+     * <p>덧붙여, 이 값은 {@code GET /api/posts/{post_id}} 응답의 {@code summary}와 같다.
+     * 프론트가 상세 응답을 그대로 쓰게 되면 이 엔드포인트 자체가 필요 없어진다.
      */
-    @PostMapping("/api/posts/{post_id}/ai-summary")
+    @GetMapping("/api/posts/{post_id}/ai-summary")
     public ResponseEntity<ApiResponse<AiSummaryResponse>> getAiSummary(
             @PathVariable("post_id") Long postId) {
 
