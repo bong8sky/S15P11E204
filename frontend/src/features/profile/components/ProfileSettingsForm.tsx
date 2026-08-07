@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import { IMAGE_ACCEPT, uploadFile, validateImageFile } from '@/api/files'
+import Modal from '@/components/Modal'
 import {
   useCreateProfile,
   useDisconnectGithub,
@@ -96,6 +97,13 @@ function ProfileSettingsForm() {
    * 곧바로 서버에 반영되므로 dirty가 아니다.
    */
   const [isDirty, setDirty] = useState(false)
+/**
+   * 저장 안 한 입력이 있는 채로 GitHub 연동/해제를 눌러 확인을 기다리는 중.
+   * 두 동작 다 이 화면을 떠나므로(연동은 GitHub 인증으로, 해제는 프로필로) 같은 처리를 받는다.
+   */
+  const [pendingGithubAction, setPendingGithubAction] = useState<'connect' | 'disconnect' | null>(
+    null,
+  )
   const navigate = useNavigate()
   const { mutate, isPending } = useCreateProfile()
   const { mutate: disconnect, isPending: isDisconnecting } = useDisconnectGithub()
@@ -255,7 +263,44 @@ function ProfileSettingsForm() {
     addTagById(matched.tag_id)
   }
 
-  async function handleConnectGithub() {
+  /**
+   * 연동 시작 — GitHub 인증 화면으로 **페이지를 떠난다**(OAuth 리다이렉트).
+   * 그래서 저장 안 한 입력이 있으면 한 번 확인을 받는다. 특히 가입 직후 온보딩에서
+   * 닉네임을 채워 두고 연동부터 누르면, 돌아와도 입력은 사라지고 프로필은 여전히
+   * 미생성 상태다 — 되돌릴 방법이 없는 유일한 자리라 여기만 막는다.
+   */
+  /**
+   * 연동/해제 버튼의 진입점. 저장 안 한 입력이 있으면 확인을 거친다 —
+   * 두 동작 다 끝나면 이 화면을 떠나므로 그대로 두면 입력이 사라진다.
+   * 특히 가입 직후 온보딩에서 닉네임만 채워 두고 연동부터 누르면, 돌아와도 입력은 없고
+   * 프로필은 여전히 미생성 상태다.
+   */
+  function requestGithubAction(action: 'connect' | 'disconnect') {
+    if (isDirty) {
+      setPendingGithubAction(action)
+      return
+    }
+    runGithubAction(action)
+  }
+
+  function runGithubAction(action: 'connect' | 'disconnect') {
+    if (action === 'connect') void startGithubAuthorize()
+    else disconnectGithubNow()
+  }
+
+  /**
+   * 확인 모달의 실행 버튼. "그래도 갈래?"를 묻고 그대로 보내면 입력은 똑같이 사라진다 —
+   * 물어보는 대신 **저장을 먼저 끝내고** 넘긴다. 저장이 실패하면(닉네임 중복 등)
+   * 모달만 닫히고 화면에 남아 오류를 보여준다 — 이때는 이동하지 않는다.
+   */
+  function handleSaveAndRun() {
+    const action = pendingGithubAction
+    setPendingGithubAction(null)
+    if (!action) return
+    void saveProfile(() => runGithubAction(action))
+  }
+
+  async function startGithubAuthorize() {
     try {
       await redirectToGithubAuthorize()
     } catch (error) {
@@ -264,13 +309,22 @@ function ProfileSettingsForm() {
   }
 
   /**
-   * 연동 해제 — 시안처럼 확인 단계 없이 바로 처리하고 토스트로 알린다.
+   * 연동 해제 — 즉시 서버에 반영하고 프로필로 돌려보낸다. 연동하기가 OAuth를 마치고
+   * 프로필로 복귀하는 것과 같은 자리다. 잔디가 사라진 결과도 거기서 바로 보인다.
+   *
+   * 이 폼의 "변경사항 저장"과는 아무 관계가 없는 동작이다 — 다른 엔드포인트라 저장
+   * payload에 GitHub 필드 자체가 없다. 그래서 해제만으로는 dirty가 되지 않는다.
+   *
    * 서버가 잔디까지 지우지만 다시 연동하면 스케줄러가 1년치를 새로 받아오므로
-   * 되돌릴 수 있는 동작이라 한 단계를 더 끼우지 않는다.
+   * 되돌릴 수 있는 동작이다. 그래서 "정말 해제할까요" 확인은 두지 않는다(시안도 없다).
+   * 확인이 붙는 건 저장 안 한 입력이 있을 때뿐이고, 그건 해제가 아니라 이동 때문이다.
    */
-  function handleDisconnectGithub() {
+  function disconnectGithubNow() {
     disconnect(undefined, {
-      onSuccess: () => showToast('success', 'GitHub 연동을 해제했어요.'),
+      onSuccess: () => {
+        showToast('success', 'GitHub 연동을 해제했어요.')
+        navigate('/users/me', { replace: true })
+      },
       onError: (error) =>
         showToast('error', getErrorMessage(error, 'GitHub 연동 해제에 실패했습니다.')),
     })
@@ -278,6 +332,14 @@ function ProfileSettingsForm() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    await saveProfile()
+  }
+
+  /**
+   * 프로필 저장. 성공 후 갈 곳을 호출자가 정한다 —
+   * 기본은 내 프로필, "저장하고 연동하기"는 GitHub 인증 화면이다.
+   */
+  async function saveProfile(afterSave?: () => void) {
     setErrorMessage('')
     setNicknameError('')
 
@@ -320,6 +382,11 @@ function ProfileSettingsForm() {
         // 가입 직후에 강제로 거치게 할 만큼 중요한 단계가 아니라 뺐다 — 연동은 선택이고,
         // 미연동이면 프로필의 잔디 자리에 안내와 연동 버튼이 그대로 뜬다(GithubSummary).
         onSuccess: () => {
+          if (afterSave) {
+            // 이어서 화면을 떠나는 경우(GitHub 인증) — 토스트는 리다이렉트에 묻히므로 생략한다.
+            afterSave()
+            return
+          }
           showToast('success', '프로필을 저장했어요.')
           navigate('/users/me', { replace: true })
         },
@@ -500,7 +567,7 @@ function ProfileSettingsForm() {
             {selectedTags.map((tag) => (
               <span
                 key={tag.tag_id}
-                className="border-line bg-surface-muted text-ink font-mono hw-chipin inline-flex items-center gap-[7px] rounded-full border py-1.5 pr-2.5 pl-3 text-[12px]"
+                className="border-line bg-surface-muted text-ink hw-chipin inline-flex items-center gap-[7px] rounded-full border py-1.5 pr-2.5 pl-3 text-[12px]"
               >
                 {tag.tag_name}
                 <button
@@ -540,7 +607,7 @@ function ProfileSettingsForm() {
                 disabled={selectedTagIds.length >= MAX_TAGS}
                 placeholder="스택 이름을 입력하고 Enter"
                 aria-label="기술 스택 입력"
-                className="border-line focus:border-brand font-mono min-h-[42px] w-full rounded-lg border px-3 text-[13.5px] transition-colors outline-none disabled:opacity-50"
+                className="border-line focus:border-brand min-h-[42px] w-full rounded-lg border px-3 text-[13.5px] transition-colors outline-none disabled:opacity-50"
               />
               {/* 등록된 스택만 저장할 수 있어서, 입력 중 고를 수 있는 것을 바로 보여준다. */}
               {tagSuggestions.length > 0 && (
@@ -550,7 +617,7 @@ function ProfileSettingsForm() {
                       <button
                         type="button"
                         onClick={() => addTagById(tag.tag_id)}
-                        className="hover:bg-surface-muted text-ink font-mono block w-full px-3 py-2 text-left text-[13px] transition-colors"
+                        className="hover:bg-surface-muted text-ink block w-full px-3 py-2 text-left text-[13px] transition-colors"
                       >
                         {tag.tag_name}
                       </button>
@@ -631,7 +698,7 @@ function ProfileSettingsForm() {
             {/* 시안의 알약 버튼 — 연동됨이면 흐린 테두리 '연동 해제', 아니면 주황 테두리 '연동하기'. */}
             <button
               type="button"
-              onClick={github ? handleDisconnectGithub : handleConnectGithub}
+              onClick={() => requestGithubAction(github ? 'disconnect' : 'connect')}
               disabled={isDisconnecting}
               className={[
                 'min-h-9 flex-none rounded-full border px-[15px] text-[13px] transition-colors disabled:opacity-45',
@@ -682,6 +749,50 @@ function ProfileSettingsForm() {
           </button>
         </div>
       </div>
+
+      {/* 연동하기로 화면을 떠나기 전 확인. "무엇이 사라지는지"를 먼저 말한다 —
+          되돌릴 수 없는 건 연동이 아니라 입력이다. */}
+      {pendingGithubAction && (
+        <Modal
+          onClose={() => setPendingGithubAction(null)}
+          label="저장하지 않은 변경"
+          className="max-w-[420px]"
+        >
+          <h2 className="text-ink text-[19px] leading-[1.35] font-bold tracking-[-0.015em]">
+            저장하지 않은 변경이 있어요
+          </h2>
+          <p className="text-ink/[.78] mt-3 text-sm leading-[1.7] break-keep">
+            {pendingGithubAction === 'connect'
+              ? '연동을 시작하면 GitHub 인증 화면으로 이동해요.'
+              : '연동을 해제하면 프로필 화면으로 이동해요.'}{' '}
+            표시 이름·한 줄 소개·기술 스택에 방금 고친 내용을 먼저 저장하고 넘어갈게요.
+          </p>
+          {!canSubmit && (
+            <p className="text-danger mt-2.5 text-[12.5px] break-keep">
+              저장하려면 표시 이름이 필요해요. 채운 뒤에 다시 눌러주세요.
+            </p>
+          )}
+          <div className="mt-[26px] flex justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setPendingGithubAction(null)}
+              className="border-line-strong hover:bg-surface-muted rounded-lg border px-5 py-2.5 text-sm transition-colors"
+            >
+              계속 편집
+            </button>
+            {/* "그래도 갈래?"가 아니라 저장까지 끝내고 보낸다 — 그냥 보내면 확인을 받은
+                의미 없이 입력이 똑같이 사라진다. */}
+            <button
+              type="button"
+              onClick={handleSaveAndRun}
+              disabled={!canSubmit || isSubmitting}
+              className="bg-brand-subtle text-brand-strong border-brand-hover rounded-lg border px-6 py-2.5 text-sm font-semibold transition-colors disabled:opacity-45"
+            >
+              {pendingGithubAction === 'connect' ? '저장하고 연동하기' : '저장하고 해제하기'}
+            </button>
+          </div>
+        </Modal>
+      )}
     </form>
   )
 }

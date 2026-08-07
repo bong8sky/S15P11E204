@@ -242,12 +242,14 @@ function ProfileView({
             </Link>
           </div>
 
-          {/* 3. 소개 */}
-          {profile.introduce && (
-            <p className="text-ink/[.72] mt-3 max-w-[520px] text-[14.5px] leading-[1.75] break-keep">
-              {profile.introduce}
-            </p>
-          )}
+          {/* 3. 소개 — 비어 있어도 **한 줄 자리는 남긴다**(min-h).
+              예전엔 소개가 없으면 이 문단을 통째로 안 그려서, 아래 기술 스택·배지가
+              37px쯤 위로 올라붙었다. 그러면 소개를 쓰는 순간 배지가 아래로 밀리고,
+              남의 프로필을 오갈 때도 같은 자리의 배지가 사람마다 다른 높이에 있었다.
+              높이 25.375px = 글자 14.5px × 행간 1.75 (아래 문단과 같은 값). */}
+          <p className="text-ink/[.72] mt-3 max-w-[520px] min-h-[25.375px] text-[14.5px] leading-[1.75] break-keep">
+            {profile.introduce}
+          </p>
 
           {/* 4. 기술 스택 — 이 박스가 폭 측정 대상이다. 태그 행과 배지 행이 같은 폭을
               봐야 두 줄의 오른쪽 끝이 맞는다(명세 4절). 기술 스택이 없어 TechStackRow가

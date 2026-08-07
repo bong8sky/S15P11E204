@@ -730,7 +730,7 @@ export default function PostComposerModal({ onClose }: { onClose: () => void }) 
                 onChange={(e) => setContent(e.target.value)}
                 // xl에서는 남는 높이를 그대로 채운다(flex-1). 좌측에 이미지를 아무리 많이
                 // 넣어도 모달 높이가 고정이라 이 입력창 크기는 변하지 않는다.
-                className={`${inputClassName} min-h-[150px] resize-none font-mono text-[12.5px] leading-relaxed xl:min-h-0 xl:flex-1`}
+                className={`${inputClassName} min-h-[150px] resize-none text-[12.5px] leading-relaxed xl:min-h-0 xl:flex-1`}
               />
             </div>
 
@@ -764,7 +764,7 @@ export default function PostComposerModal({ onClose }: { onClose: () => void }) 
                   {techStacks.map((tag) => (
                     <span
                       key={tag}
-                      className="border-line text-ink/[.72] inline-flex items-center gap-1.5 rounded-full border py-1 pr-1.5 pl-[11px] font-mono text-[11.5px]"
+                      className="border-line text-ink/[.72] inline-flex items-center gap-1.5 rounded-full border py-1 pr-1.5 pl-[11px] text-[11.5px]"
                     >
                       {tag}
                       <button

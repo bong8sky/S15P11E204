@@ -99,7 +99,7 @@ export function StackRow({
           {item.matched_stacks.map((stack) => (
             <span
               key={stack}
-              className="bg-brand-subtle text-brand-deep rounded-full px-2.5 py-[3px] font-mono text-[11px]"
+              className="bg-brand-subtle text-brand-deep rounded-full px-2.5 py-[3px] text-[11px]"
             >
               #{stack}
             </span>

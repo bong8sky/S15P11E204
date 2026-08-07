@@ -121,7 +121,6 @@ export default function MeadowSection({
       : `${model.commits.toLocaleString()} COMMITS · ${Math.round(model.actR * 371)} ACTIVE DAYS · ${model.cnt} PLANTS`
 
   const segBtn = (sel: boolean, i: number): CSSProperties => ({
-    fontFamily: 'var(--font-mono, monospace)',
     fontSize: 10,
     letterSpacing: '0.06em',
     padding: '5px 11px',

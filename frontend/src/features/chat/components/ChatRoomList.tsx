@@ -168,12 +168,12 @@ export default function ChatRoomList({ onToast }: { onToast: (message: string) =
                   <div className="flex items-baseline gap-2">
                     <p className="text-ink truncate text-sm font-semibold">{displayName}</p>
                     {isGroup && (
-                      <span className="border-line text-ink/[.58] font-mono shrink-0 rounded-[3px] border px-[5px] py-px text-[10px] tracking-[0.04em]">
+                      <span className="border-line text-ink/[.58] shrink-0 rounded-[3px] border px-[5px] py-px text-[10px] tracking-[0.04em] tabular-nums">
                         {room.counterparts.length + 1}명
                       </span>
                     )}
                     {room.last_message && (
-                      <span className="text-ink/[.56] font-mono ml-auto shrink-0 text-[10.5px] tabular-nums">
+                      <span className="text-ink/[.56] ml-auto shrink-0 text-[10.5px] tabular-nums">
                         {formatRelativeTime(room.last_message.sent_at)}
                       </span>
                     )}
