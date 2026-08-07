@@ -96,7 +96,9 @@ openai:
   # SSAFY GMS 프록시. OpenAI 공식 주소가 아니라 여기를 거쳐야 크레딧이 차감된다.
   # 경로 규칙: https://gms.ssafy.io/gmsapi/<원래 호스트>/<원래 경로>
   base-url: ${OPENAI_BASE_URL:https://gms.ssafy.io/gmsapi/api.openai.com/v1}
-  model: ${OPENAI_MODEL:gpt-5.5-pro}
+  # -pro 계열은 쓸 수 없다. Responses API 전용이라 아래 chat/completions 경로에서
+  # "This is not a chat model"로 404가 떨어진다(2026-08-07 실측).
+  model: ${OPENAI_MODEL:gpt-5.5}
   max-readme-chars: ${OPENAI_MAX_README_CHARS:12000}
 
 
