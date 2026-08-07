@@ -141,9 +141,10 @@ public class PostService {
         postMapper.increaseViewCount(postId);
         detail.setViewCount(detail.getViewCount() + 1);
 
-        // ai_summary 컬럼(JSON 문자열)을 구조화 객체로 바꿔 담는다.
-        // 파싱되지 않으면(형식 변경 이전의 평문 요약) null이 되고, 응답에서 키가 빠진다.
-        detail.setSummary(repoSummaryCodec.decode(detail.getAiSummary()).orElse(null));
+        // ai_summary 컬럼 값을 그대로 내보낸다(마크다운). 렌더링은 프론트가 맡는다.
+        // 파싱해서 구조화하지 않는 이유는 PostDetailResponse.summary 주석 참고 —
+        // 형식이 다른 옛 값이 통째로 사라지는 문제가 있었다.
+        detail.setSummary(detail.getAiSummary());
 
         // DB/Redis에서 오는 파생 값들을 채운다
         detail.setTechStacks(postMapper.selectPostTechStacks(postId));

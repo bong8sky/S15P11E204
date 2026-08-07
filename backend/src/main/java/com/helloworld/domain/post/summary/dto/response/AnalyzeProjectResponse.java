@@ -1,6 +1,5 @@
 package com.helloworld.domain.post.summary.dto.response;
 
-import com.helloworld.domain.post.summary.entity.RepoSummary;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -12,15 +11,16 @@ import java.util.List;
  * <p>작성 폼에서 저장소를 고른 직후 부른다. 한 번의 응답으로 두 가지를 준다.
  * <ul>
  *   <li>{@link #techStacks} — 기술스택 태그를 자동 입력한다</li>
- *   <li>{@link #summary} — <b>AI 요약 패널</b>을 폼 아래에 바로 그린다</li>
+ *   <li>{@link #readme} — 본문 입력칸에 채울 요약 초안(마크다운)</li>
  * </ul>
- *
- * <p><b>README 원문도, 본문 초안도 돌려주지 않는다.</b> 요약 패널이 프로젝트 설명을
- * 이미 담고 있어서, 본문까지 자동으로 채우면 한 화면에서 같은 이야기를 두 번 읽게 된다.
- * 본문은 작성자가 하고 싶은 말을 쓰는 자리로 비워 둔다.
  *
  * <p><b>왜 하나로 합쳤나</b> — 둘 다 "저장소를 고른 순간" 필요한 값이고, 재료(README·언어 통계)도
  * 같다. 나눠 두면 프론트가 두 번 부르고 GitHub도 두 번 왕복한다.
+ *
+ * <p><b>구조화 요약({@code RepoSummary})은 응답에 싣지 않는다.</b> 화면이 읽는 것은
+ * {@code readme} 뿐이고, 저장은 서버가 캐시에서 직접 꺼내 처리한다 —
+ * 프론트가 받아뒀다가 되돌려보낼 필요가 없다. 요약 항목을 따로 그리는 패널이 생기면
+ * 그때 다시 실으면 된다.
  */
 @Getter
 @Builder
@@ -35,11 +35,22 @@ public class AnalyzeProjectResponse {
     private List<String> techStacks;
 
     /**
-     * AI 요약. 화면의 요약 패널이 이 값을 그린다.
+     * 본문 입력칸에 채울 요약 초안(마크다운).
      *
-     * <p>만들지 못하면 <b>null이고 응답에서 키가 빠진다</b>(전역 {@code non_null} 직렬화).
-     * README가 없거나 너무 짧은 저장소, LLM 실패가 여기 해당한다.
-     * 오류가 아니므로 화면은 요약 영역만 접으면 된다.
+     * <p>한 줄 소개 · 프로젝트 목적 · 핵심 기능 · 프로젝트 특징을 한 덩어리 문서로 조립한 값이다.
+     * 작성 폼이 이 값을 본문에 그대로 넣고, 작성자는 거기서부터 고쳐 쓴다 —
+     * 빈 칸에서 시작하는 것보다 부담이 적다.
+     *
+     * <p>필드 이름이 {@code readme}인 것은 프론트 계약을 그대로 따르기 때문이다.
+     * <b>README 원문이 아니다.</b> 원문을 그대로 넣으면 배지·설치법·라이선스까지 본문에
+     * 들어와 읽을거리가 되지 못한다.
+     *
+     * <p>기술 스택은 넣지 않는다 — {@link #techStacks}로 태그 입력칸에 이미 들어가므로
+     * 본문에 또 쓰면 같은 목록을 한 화면에서 두 번 읽게 된다.
+     *
+     * <p>요약을 만들지 못하면 <b>빈 문자열</b>이다. 프론트가 이 값을 본문 상태에 그대로 넣기
+     * 때문에 null을 주면 화면이 깨진다(키가 생략되면 {@code undefined}가 들어간다).
      */
-    private RepoSummary summary;
+    @Builder.Default
+    private String readme = "";
 }
