@@ -142,8 +142,20 @@
 }
 .hw-pop { animation: hw-pop 0.12s ease-out both; }
 
+/*
+ * 펼침 등장 — 위에서 아래로 내려오며 나타난다(hw-pop의 반대 방향).
+ * 접혀 있던 내용이 열릴 때 쓴다. 방향이 중요하다: 펼치기는 "위에 있는 버튼에서 아래로
+ * 내용이 흘러나오는" 동작이라, 아래에서 떠오르면 어디서 나온 건지 어긋나 보인다.
+ * 0.18s로 hw-pop(.12s)보다 길게 잡는다 — 읽을거리가 자리를 잡는 동작이라 급하면 튄다.
+ */
+@keyframes hw-drop {
+  from { opacity: 0; transform: translateY(-7px); }
+  to { opacity: 1; transform: none; }
+}
+.hw-drop { animation: hw-drop 0.18s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+
 @media (prefers-reduced-motion: reduce) {
-  .hw-mfade, .hw-mrise, .hw-cell, .hw-swap-right, .hw-swap-left, .hw-nrow, .hw-lrow, .hw-pop, .hw-chipin { animation: none; }
+  .hw-mfade, .hw-mrise, .hw-cell, .hw-swap-right, .hw-swap-left, .hw-nrow, .hw-lrow, .hw-pop, .hw-chipin, .hw-drop { animation: none; }
 }
 
 /* 다크 모드는 시안 확정 후 추가한다. @theme 값을 미디어쿼리로 재정의하는 방식. */

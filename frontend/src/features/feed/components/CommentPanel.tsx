@@ -363,7 +363,7 @@ function AiSummarySection({ post }: { post: PostDetailResponse }) {
 
       {isGenerateError && (
         <p className="text-danger mt-2 text-xs">
-          {getErrorMessage(generateError, 'AI 요약 생성에 실패했습니다.')}{' '}
+          {getErrorMessage(generateError, '내용을 불러오지 못했습니다.')}{' '}
           <button type="button" onClick={() => generate()} className="underline">
             다시 시도
           </button>
@@ -371,7 +371,19 @@ function AiSummarySection({ post }: { post: PostDetailResponse }) {
       )}
 
       {summary && isOpen && (
-        <div className="bg-brand-subtle mt-2 rounded-lg p-3">
+        /*
+          시안(PostQuickView)의 요약 상자 — 테두리 + 브랜드색 5% 배경.
+          기존의 bg-brand-subtle(불투명 베이지)보다 옅어서, 패널 안에서 "본문을 대신하는
+          영역"으로만 읽히고 버튼·태그보다 앞으로 튀어나오지 않는다.
+
+          시안에 있던 'AI SUMMARY' 라벨과 상자 안 '접기' 버튼은 두지 않는다 —
+          내용은 작성자가 쓴 글이라 AI 딱지가 사실과 다르고, 접기는 바로 위 버튼이
+          같은 일을 한다(같은 동작을 두 곳에 두면 어느 쪽이 무엇을 접는지 헷갈린다).
+
+          펼칠 때는 hw-drop — 위에서 아래로 내려온다. 버튼이 위에 있으니 내용도 그 아래로
+          흘러나와야 어디서 나온 건지 눈이 따라간다(아래에서 떠오르면 방향이 어긋난다).
+        */
+        <div className="border-line bg-brand/[5%] hw-drop mt-3 rounded-lg border px-[15px] py-3.5">
           <MarkdownContent>{summary}</MarkdownContent>
         </div>
       )}
