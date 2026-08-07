@@ -76,4 +76,18 @@ class UserResponseTest {
         // 값이 있는 필드는 정상적으로 나온다(전체가 빠진 게 아님을 확인).
         assertThat(json.get("user_id").asLong()).isEqualTo(32L);
     }
+
+    @Test
+    @DisplayName("소개글이 빈 문자열이면 non_null 정책과 무관하게 키가 유지된다 (null만 생략)")
+    void introduceEmptyString_keepsKey() throws Exception {
+        // non_null은 '값이 null'일 때만 키를 뺀다. ""는 엄연히 값이라 키가 남아야 한다.
+        // (프론트가 "소개 없음"과 "빈 소개"를 구분하거나, 빈 문자열을 그대로 렌더할 수 있게.)
+        UserResponse response = UserResponse.from(user(32L, ""));
+
+        assertThat(response.getIntroduce()).isEmpty();
+
+        JsonNode json = serialize(response);
+        assertThat(json.has("introduce")).isTrue();
+        assertThat(json.get("introduce").asText()).isEmpty();
+    }
 }

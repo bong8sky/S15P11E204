@@ -121,4 +121,17 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.data").isArray())
                 .andExpect(jsonPath("$.data.length()").value(0));
     }
+
+    @Test
+    @DisplayName("GET /{id}/interests: 존재하지 않는 사용자면 404가 아니라 빈 배열이다 (스펙상 존재 검사 안 함)")
+    void getUserInterests_unknownUser_returnsEmptyArrayNot404() throws Exception {
+        // 조인 조회라 없는 userId는 결과 0건 → 컨트롤러는 404를 내지 않고 빈 배열로 응답한다.
+        // (프론트 스펙: "본인 여부는 보지 않는다 / 항목이 없으면 빈 배열 — 오류가 아니다")
+        given(profileService.getInterests(999_999L)).willReturn(List.of());
+
+        mockMvc.perform(get("/api/users/{id}/interests", 999_999L))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isArray())
+                .andExpect(jsonPath("$.data.length()").value(0));
+    }
 }
