@@ -829,6 +829,27 @@ const MOCK_BADGE_CODES = [
   threshold: number
 }>
 
+/**
+ * 사용자별로 고른 관심 태그 id — 저장(POST /api/profiles)에서 쓰고
+ * 조회(GET /api/users/{id}/interests)에서 읽는다. 실서버 user_interests 테이블 역할.
+ *
+ * mockProfiles와 같은 이유로 sessionStorage에 남긴다: 새로고침이나 재로그인으로 페이지가
+ * 통째로 다시 로드돼도 저장한 값이 살아 있어야 "저장 → 재진입 복원"을 확인할 수 있다.
+ * 메모리에만 두면 리로드마다 지워져 실서버와 다르게 동작한다.
+ */
+const INTERESTS_STORAGE_KEY = 'msw:mockUserInterests'
+
+const mockUserInterests = new Map<number, number[]>(
+  loadJSON<[number, number[]][]>(INTERESTS_STORAGE_KEY, []),
+)
+
+function saveInterests() {
+  sessionStorage.setItem(
+    INTERESTS_STORAGE_KEY,
+    JSON.stringify([...mockUserInterests.entries()]),
+  )
+}
+
 /** 관심 태그 마스터(GET /api/tags). tag_id는 목 안에서만 유효한 임의 값이다. */
 const MOCK_TAGS: Array<{ tag_id: number; tag_type: 'TECH' | 'POSITION' | 'DOMAIN'; tag_name: string }> = [
   'React', 'TypeScript', 'Vue', 'Next.js', 'Java', 'Spring Boot',
@@ -1389,6 +1410,20 @@ export const handlers = [
   }),
 
   // 관심 태그 마스터. type 파라미터로 종류를 거를 수 있다(프로필 설정은 TECH만 쓴다).
+  /*
+   * 사용자가 고른 관심 태그 — 편집 화면 복원용.
+   * 저장(POST /api/profiles)에서 넣은 값을 그대로 돌려줘야 복원이 의미가 있으므로
+   * mockUserInterests에 담아 두고 여기서 읽는다. 없으면 빈 배열이 정상이다.
+   */
+  http.get('/api/users/:userId/interests', ({ params }) => {
+    const ids = mockUserInterests.get(Number(params.userId)) ?? []
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청에 성공하였습니다.',
+      data: MOCK_TAGS.filter((tag) => ids.includes(tag.tag_id)),
+    })
+  }),
+
   http.get('/api/tags', ({ request }) => {
     const type = new URL(request.url).searchParams.get('type')
     const list = type ? MOCK_TAGS.filter((t) => t.tag_type === type) : MOCK_TAGS
@@ -1952,7 +1987,14 @@ export const handlers = [
       nickname?: string
       introduce?: string
       profile_image_url?: string
+      interest_tag_ids?: number[]
     } | null
+    // 관심 태그는 배열이 오면 통째로 교체, 안 오면 유지 — 실서버 saveInterests와 같은 규칙이다.
+    // 빈 배열도 "전부 해제"라는 뜻이라 그대로 반영해야 한다.
+    if (body?.interest_tag_ids) {
+      mockUserInterests.set(viewerId, body.interest_tag_ids)
+      saveInterests()
+    }
     // 명세상 부분 갱신 — 안 보낸 필드는 기존 값을 유지한다.
     const existing = mockProfiles.get(viewerId)
     mockProfiles.set(viewerId, {
