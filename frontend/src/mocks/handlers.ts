@@ -5,6 +5,10 @@ import type {
   PostCreateRequest,
   PostSummary,
 } from '@/features/feed/types'
+// 잔디 날짜 창을 프론트와 "같은 함수"로 만든다 — 목이 날짜를 따로 계산하면 하루만 어긋나도
+// mapToWindow가 매칭에 실패해 초원/잔디가 전부 0으로 그려진다.
+import { window53 } from '@/features/profile/contributions'
+import type { GithubBadge, UserGithubResponse } from '@/features/profile/types'
 import { getFile, putFile } from './fileStore'
 
 /**
@@ -582,6 +586,31 @@ function saveProfiles() {
   sessionStorage.setItem(PROFILES_STORAGE_KEY, JSON.stringify([...mockProfiles.entries()]))
 }
 
+/**
+ * 피드 작성자(MOCK_USERS 101~104)의 프로필.
+ *
+ * 이게 없으면 GET /api/users/:userId가 passthrough()로 실서버에 넘어가고, 목 로그인은
+ * 가짜 JWT를 들고 있어서 401이 난다 — 즉 **피드에서 작성자를 클릭해 프로필로 들어가는
+ * 흐름 자체가 목 모드에서 깨져 있었다.** 게시글(mockPostsFor)·좋아요·잔디는 이미 이 ID로
+ * 답하고 있었는데 정작 프로필만 빠져 있어서, 업적 배지도 GitHub 축 하나만 떴다.
+ * 한줄소개는 프로필 화면에서 그 자리가 비어 보이지 않게 넣어둔 표시용 문구다.
+ */
+const MOCK_AUTHOR_INTRODUCES: Record<number, string> = {
+  101: '싸피 11기 · 프론트엔드를 파고 있습니다.',
+  102: 'React와 TypeScript로 먹고삽니다. 사이드프로젝트 좋아해요.',
+  103: 'Spring Boot 공부 중입니다. 피드백 환영합니다!',
+  104: '게임 서버에 관심 많은 백엔드 개발자.',
+}
+for (const author of MOCK_USERS) {
+  if (mockProfiles.has(author.user_id)) continue
+  mockProfiles.set(author.user_id, {
+    user_id: author.user_id,
+    nickname: author.nickname,
+    introduce: MOCK_AUTHOR_INTRODUCES[author.user_id] ?? null,
+    profile_image_url: author.profile_image_url,
+  })
+}
+
 // 팔로우 목록 UI(한줄소개·아바타 클릭·빈 상태 등) 확인용 목 전용 유저.
 // 실제 가입 계정(권영민 등)과 안 섞이게 9000번대로 분리 — 이 ID로 팔로우하면
 // GET /api/users/:userId도 이 목이 답해서(위 mockProfiles), 실서버로 안 새어나간다.
@@ -757,22 +786,59 @@ function mockPostsFor(userId: number) {
 }
 
 // ── github: 프로필 기술스택·잔디 ──────────────────────────────────
-// 실제 명세는 GET /api/github(내 계정 전용, camelCase 응답)뿐이라 다른 사람 프로필에
-// 상시 노출하는 용도로는 못 쓴다. 그 공개 조회 엔드포인트가 스펙에 없는 걸 백엔드팀에
-// 보고할 때까지, 프론트는 GET /api/users/:userId/github로 임시 대체한다.
-// 응답 필드는 실제 스펙(githubLogin/lastSyncedAt/developerType/activitySummary/
-// techStacks[].{name,percentage})을 그대로 따르되, contributions(잔디 원본 데이터)는
-// 스펙에 없어서 프론트가 지어낸 필드다 — features/profile/types.ts 주석 참고.
+// 실제 명세는 GET /api/github(내 계정 전용)뿐이라 다른 사람 프로필에 상시 노출하는
+// 용도로는 못 쓴다. 그 공개 조회 엔드포인트가 스펙에 없는 걸 백엔드팀에 보고할 때까지,
+// 프론트는 GET /api/users/:userId/github로 임시 대체한다.
+// 응답 스키마는 features/profile/types.ts의 UserGithubResponse(공통 규약대로 snake_case)를
+// 그대로 따른다. 이전 버전은 camelCase(githubLogin/techStacks)에 developerType·
+// activitySummary까지 담고 있었는데, 그 둘은 실제 응답에 없는 필드로 확인돼 삭제됐다.
 // 9003(닉네임 미설정 테스트 유저)은 GitHub 미연동 케이스도 겸해서, 실제 에러 코드와
 // 동일하게 404 GITHUB_NOT_CONNECTED로 응답한다.
 const GITHUB_NOT_CONNECTED_USER_IDS = new Set([9003])
+
+/**
+ * 배지 12종 정의 — 실서버 BadgeCode enum(be-badge)의 label·threshold를 그대로 옮겼다.
+ * **티어 오름차순으로 둔다** — 위 핸들러가 축별 최고 등급을 고를 때 뒤가 이기는 규칙이라
+ * 순서가 바뀌면 브론즈가 골드를 덮는다.
+ */
+const MOCK_BADGE_AXIS_LABELS = {
+  POST: '게시',
+  LIKE: '받은 좋아요',
+  COMMENT: '댓글 활동',
+  GITHUB: 'GitHub',
+} as const
+
+const MOCK_BADGE_CODES = [
+  { code: 'POST_BRONZE', label: '첫 발자국', axis: 'POST', tier: 'BRONZE', threshold: 1 },
+  { code: 'POST_SILVER', label: '꾸준한 기록', axis: 'POST', tier: 'SILVER', threshold: 10 },
+  { code: 'POST_GOLD', label: '기록 장인', axis: 'POST', tier: 'GOLD', threshold: 30 },
+  { code: 'LIKE_BRONZE', label: '관심의 시작', axis: 'LIKE', tier: 'BRONZE', threshold: 10 },
+  { code: 'LIKE_SILVER', label: '인기 프로젝트', axis: 'LIKE', tier: 'SILVER', threshold: 50 },
+  { code: 'LIKE_GOLD', label: '커뮤니티 등대', axis: 'LIKE', tier: 'GOLD', threshold: 200 },
+  { code: 'COMMENT_BRONZE', label: '첫 마디', axis: 'COMMENT', tier: 'BRONZE', threshold: 10 },
+  { code: 'COMMENT_SILVER', label: '번개 답변', axis: 'COMMENT', tier: 'SILVER', threshold: 50 },
+  { code: 'COMMENT_GOLD', label: '멘토', axis: 'COMMENT', tier: 'GOLD', threshold: 200 },
+  { code: 'GITHUB_BRONZE', label: '잔디 심기', axis: 'GITHUB', tier: 'BRONZE', threshold: 1 },
+  { code: 'GITHUB_SILVER', label: '열정 커밋', axis: 'GITHUB', tier: 'SILVER', threshold: 30 },
+  { code: 'GITHUB_GOLD', label: '오픈소스 기여자', axis: 'GITHUB', tier: 'GOLD', threshold: 100 },
+] as const satisfies ReadonlyArray<{
+  code: string
+  label: string
+  axis: keyof typeof MOCK_BADGE_AXIS_LABELS
+  tier: 'BRONZE' | 'SILVER' | 'GOLD'
+  threshold: number
+}>
+
+/** 관심 태그 마스터(GET /api/tags). tag_id는 목 안에서만 유효한 임의 값이다. */
+const MOCK_TAGS: Array<{ tag_id: number; tag_type: 'TECH' | 'POSITION' | 'DOMAIN'; tag_name: string }> = [
+  'React', 'TypeScript', 'Vue', 'Next.js', 'Java', 'Spring Boot',
+  'Python', 'Node.js', 'Go', 'Kotlin', 'MySQL', 'Redis', 'Docker', 'AWS',
+].map((tag_name, i) => ({ tag_id: i + 1, tag_type: 'TECH', tag_name }))
 
 const TECH_STACK_POOL = [
   'React', 'TypeScript', 'Vue', 'Java', 'Spring Boot',
   'Python', 'Node.js', 'Go', 'MySQL', 'Redis', 'Docker', 'AWS',
 ]
-
-const DEVELOPER_TYPE_POOL = ['꾸준 성장형', '몰입 스퍼트형', '균형 잡힌 협업형', '새벽형 사이드프로젝트러']
 
 function mockTechStacksFor(userId: number): { name: string; percentage: number }[] {
   const count = (userId % 3) + 2
@@ -801,14 +867,24 @@ function seededCount(seed: number): number {
   return Math.floor((x - Math.floor(x)) * 11) // 0~10
 }
 
+// 53주 x 7일 = 371칸. 날짜는 window53()이 만든 것을 그대로 쓴다(from은 일요일, to는 토요일).
+// 직접 toISOString()으로 만들면 KST 새벽에 UTC 기준으로 하루 밀려 전부 0이 되는 함정이 있다.
 function mockContributionsFor(userId: number) {
-  const days = 371 // GitHub 잔디와 동일하게 53주 x 7일
-  const today = new Date()
-  return Array.from({ length: days }, (_, i) => {
-    const date = new Date(today)
-    date.setDate(date.getDate() - (days - 1 - i))
-    return { date: date.toISOString().slice(0, 10), count: seededCount(userId * 1000 + i) }
-  })
+  return window53().map((date, i) => ({ date, count: seededCount(userId * 1000 + i) }))
+}
+
+/**
+ * 활동일수(최근 1년간 커밋한 날 수) 기반 커밋 배지.
+ * 임계값·라벨·색상은 백엔드 enum(feature/be-github의 domain/github/entity/CommitBadge.java)
+ * 실제 값이다. NONE(활동일 0)은 응답에서 키 자체가 생략된다(non_null 직렬화).
+ */
+function mockGithubBadge(activeDays: number): GithubBadge | undefined {
+  const tiers = [
+    { tier: 'GOLD', label: '골드', color: '#FFD700', min_active_days: 100 },
+    { tier: 'SILVER', label: '실버', color: '#C0C0C0', min_active_days: 30 },
+    { tier: 'BRONZE', label: '브론즈', color: '#CD7F32', min_active_days: 1 },
+  ] as const satisfies readonly GithubBadge[]
+  return tiers.find((b) => activeDays >= b.min_active_days)
 }
 
 // ── search: 통합 검색·최근 검색어 (백엔드 domain/search 미구현 — msw 목 대상 임시 계약) ──
@@ -932,6 +1008,38 @@ function fakeJwt(userId: number): string {
   return `${header}.${payload}.mock-signature`
 }
 
+/**
+ * 목 모드용 Refresh 쿠키 대역.
+ *
+ * 실서버는 로그인 응답에 HttpOnly Refresh 쿠키를 심고, 새로고침하면 앱이 그 쿠키로
+ * silent refresh(POST /api/auth/reissue)를 해서 세션을 되살린다(api/client.ts).
+ * 목은 요청이 서버까지 가지 않으니 그 쿠키가 생길 수가 없어서, 목 로그인 = 새로고침 즉시
+ * 로그아웃이었다. 그래서 평범한 세션 쿠키로 흉내낸다.
+ *
+ * HttpOnly가 아닌 이유: msw 핸들러는 페이지 컨텍스트에서 돌고 JS로는 HttpOnly를 만들 수 없다.
+ * 담는 값이 user_id뿐인 이유: 액세스 토큰을 스토리지/쿠키에 두지 않는다는 규칙(CLAUDE.md
+ * 절대규칙 1)을 목에서도 깨지 않는다. 토큰은 여기서도 메모리(Zustand)에만 남는다.
+ * Max-Age를 안 주므로 탭을 닫으면 사라진다 — 실서버 Refresh 만료와 비슷하게 움직인다.
+ */
+const MOCK_REFRESH_COOKIE = 'hw_mock_refresh'
+
+function readMockRefresh(): number | null {
+  const hit = document.cookie
+    .split('; ')
+    .find((chunk) => chunk.startsWith(`${MOCK_REFRESH_COOKIE}=`))
+  if (!hit) return null
+  const userId = Number(hit.slice(MOCK_REFRESH_COOKIE.length + 1))
+  return Number.isInteger(userId) && userId > 0 ? userId : null
+}
+
+function writeMockRefresh(userId: number): void {
+  document.cookie = `${MOCK_REFRESH_COOKIE}=${userId}; path=/; SameSite=Lax`
+}
+
+function clearMockRefresh(): void {
+  document.cookie = `${MOCK_REFRESH_COOKIE}=; path=/; Max-Age=0; SameSite=Lax`
+}
+
 // ── DM: 유저 검색·채팅방 생성/재사용 (백엔드 미구현 — msw 목 대상 임시 계약) ──
 // 실제 명세 문서는 ApiResponse 래퍼 없이 camelCase였지만, 이 프로젝트는 모든 API가
 // ApiResponse+snake_case라 그 컨벤션으로 맞췄다(features/chat/types.ts 주석 참고).
@@ -1034,6 +1142,8 @@ export const handlers = [
     }
     const isNew = body?.code?.includes('new') ?? false
     const userId = isNew ? 9101 : 9001
+    // 실서버가 HttpOnly Refresh 쿠키를 심는 자리 — 목도 심어야 새로고침이 살아남는다.
+    writeMockRefresh(userId)
     return HttpResponse.json({
       status: 'SUCCESS',
       message: '소셜 로그인에 성공하였습니다.',
@@ -1045,6 +1155,33 @@ export const handlers = [
         is_new: isNew,
       },
     })
+  }),
+
+  /**
+   * 액세스 토큰 재발급 (silent refresh) — api/client.ts가 앱 부팅 시 1회, 그리고 401마다 부른다.
+   *
+   * 목 로그인으로 생긴 세션일 때만 응답하고, 아니면 passthrough()로 실서버에 넘긴다.
+   * 이 분기가 중요하다: 목 모드에서도 일반 로그인(POST /api/auth/login)은 목이 없어 실서버로
+   * 가고 백엔드가 진짜 Refresh 쿠키를 심는다. 여기서 무조건 401을 뱉으면 그렇게 로그인한
+   * 실계정이 새로고침마다 튕긴다.
+   */
+  http.post('/api/auth/reissue', async () => {
+    const userId = readMockRefresh()
+    if (userId === null) return passthrough()
+    await delay(200)
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '토큰이 재발급되었습니다.',
+      data: { access_token: fakeJwt(userId) },
+    })
+  }),
+
+  /** 로그아웃 — 목 세션이면 흉내낸 Refresh 쿠키를 지운다(안 지우면 목 모드에서 로그아웃이 안 된다). */
+  http.post('/api/auth/logout', async () => {
+    if (readMockRefresh() === null) return passthrough()
+    clearMockRefresh()
+    await delay(150)
+    return HttpResponse.json({ status: 'SUCCESS', message: '로그아웃되었습니다.', data: null })
   }),
 
   // ── DM: 채팅방 생성/재사용 ──
@@ -1224,6 +1361,41 @@ export const handlers = [
           next_cursor_room_id: tail ? tail.room_id : null,
         },
       },
+    })
+  }),
+
+  /*
+   * 알림 안읽음 수 (사이드바 뱃지 초기값) · 관심 태그 마스터 목록.
+   *
+   * 둘 다 화면에서 직접 쓰이진 않지만 **목이 없으면 목 모드 전체가 못 쓰게 된다.**
+   * 앱이 로그인 직후 이 둘을 부르는데(main.tsx의 resyncNotificationBadge,
+   * 프로필 설정의 useTags), 핸들러가 없으면 passthrough로 실서버에 가고 목 로그인의
+   * 가짜 JWT는 거기서 401을 맞는다 → client.ts 인터셉터가 재발급·재시도까지 실패로 보고
+   * clearAuth()를 호출 → 로그인 1초 만에 /login으로 튕긴다.
+   */
+  http.get('/api/notifications/unread-count', ({ request }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청이 처리되었습니다.',
+      data: { unread_count: 0 },
+    })
+  }),
+
+  // 관심 태그 마스터. type 파라미터로 종류를 거를 수 있다(프로필 설정은 TECH만 쓴다).
+  http.get('/api/tags', ({ request }) => {
+    const type = new URL(request.url).searchParams.get('type')
+    const list = type ? MOCK_TAGS.filter((t) => t.tag_type === type) : MOCK_TAGS
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청에 성공하였습니다.',
+      data: list,
     })
   }),
 
@@ -1949,6 +2121,42 @@ export const handlers = [
     })
   }),
 
+  /*
+   * 업적 배지 — 4축 × 3티어 12종 중 **축별 최고 등급 하나씩**만 내려준다(최대 4개).
+   * 실서버(be-badge BadgeService)가 조회 시점에 계산하는 규칙을 그대로 흉내낸다.
+   * 활동이 없으면 빈 배열이 정상이다.
+   */
+  http.get('/api/users/:userId/badges', ({ params }) => {
+    const userId = Number(params.userId)
+    // 유저마다 다른 조합이 나오도록 id로 지표를 흔든다 — 배지 0개·1개·4개를 다 보려면
+    // 서로 다른 프로필을 열어보면 된다.
+    const metrics = {
+      POST: (userId * 7) % 40,
+      LIKE: (userId * 23) % 260,
+      COMMENT: (userId * 13) % 240,
+      GITHUB: (userId * 11) % 130,
+    }
+    const badges = MOCK_BADGE_CODES.filter((b) => metrics[b.axis] >= b.threshold)
+      // 축별 최고 등급 하나만 남긴다(MOCK_BADGE_CODES가 티어 오름차순이라 뒤가 이긴다).
+      .reduce<Record<string, (typeof MOCK_BADGE_CODES)[number]>>((acc, b) => {
+        acc[b.axis] = b
+        return acc
+      }, {})
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청에 성공하였습니다.',
+      data: Object.values(badges).map((b) => ({
+        code: b.code,
+        label: b.label,
+        axis: b.axis,
+        axis_label: MOCK_BADGE_AXIS_LABELS[b.axis],
+        tier: b.tier,
+        threshold: b.threshold,
+        current_value: metrics[b.axis],
+      })),
+    })
+  }),
+
   // ── 프로필 기술스택·잔디 ──
   http.get('/api/users/:userId/github', ({ params }) => {
     const userId = Number(params.userId)
@@ -1964,17 +2172,30 @@ export const handlers = [
     }
     const now = new Date()
     now.setHours(3, 0, 0, 0) // 실제 동기화 배치 시각(매일 새벽 3시)을 흉내낸다.
+    const contributions = mockContributionsFor(userId)
+    const totalCommits = contributions.reduce((sum, d) => sum + d.count, 0)
+    const activeDays = contributions.filter((d) => d.count > 0).length
+    // 비공개 커밋은 전체의 약 1/4로 잡는다 — 합이 total과 어긋나면 상단 통계가 안 맞는다.
+    const privateCommits = Math.round(totalCommits * 0.24)
+    const badge = mockGithubBadge(activeDays)
+    const data: UserGithubResponse = {
+      github_login: `mock-gh-${userId}`,
+      last_synced_at: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T03:00:00`,
+      from: contributions[0].date,
+      to: contributions[contributions.length - 1].date,
+      total_commits: totalCommits,
+      public_commits: totalCommits - privateCommits,
+      private_commits: privateCommits,
+      active_days: activeDays,
+      // 등급이 없으면 키를 아예 생략한다(non_null) — undefined를 넣으면 JSON에서 빠지므로 동일하다.
+      ...(badge ? { badge } : {}),
+      tech_stacks: mockTechStacksFor(userId),
+      contributions,
+    }
     return HttpResponse.json({
       status: 'SUCCESS',
       message: '요청이 처리되었습니다.',
-      data: {
-        githubLogin: `mock-gh-${userId}`,
-        lastSyncedAt: now.toISOString().slice(0, 19),
-        developerType: DEVELOPER_TYPE_POOL[userId % DEVELOPER_TYPE_POOL.length],
-        activitySummary: '최근 3개월 동안 꾸준한 커밋과 프로젝트 활동을 유지하고 있습니다.',
-        techStacks: mockTechStacksFor(userId),
-        contributions: mockContributionsFor(userId),
-      },
+      data,
     })
   }),
 

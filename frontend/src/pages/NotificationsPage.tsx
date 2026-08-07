@@ -1,12 +1,11 @@
-import PageStub from '@/components/PageStub'
+import NotificationView from '@/features/notification/components/NotificationView'
 
+/**
+ * 알림 — /notifications.
+ *
+ * 좋아요·댓글·팔로우 3종(백엔드 notifications.type이 이 셋뿐이다).
+ * 목록·읽음 처리는 REST, 실시간 수신은 개인 큐 push가 담당할 자리다(아직 미연결).
+ */
 export default function NotificationsPage() {
-  return (
-    <PageStub
-      title="알림"
-      route="/notifications"
-      apis={['(API 명세 없음 — 백엔드 작성 필요)']}
-      note="좋아요·댓글·팔로우 3종. 안 읽은 알림은 배경색 구분, '모두 읽음' 버튼. 실시간 수신은 개인 큐 push → 토스트. NOTIFICATIONS 테이블은 있으나 API 명세가 통째로 없다."
-    />
-  )
+  return <NotificationView />
 }

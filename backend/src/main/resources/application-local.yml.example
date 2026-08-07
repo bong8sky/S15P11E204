@@ -15,6 +15,17 @@ spring:
 jwt:
   secret: local-dev-secret-please-change-this-to-a-long-random-string
 
+# 비밀번호 재설정 메일(Gmail SMTP).
+#  - 로컬 개발은 보통 발송 없이(app.mail.enabled=false, 기본) 링크를 로그로 확인하면 된다.
+#  - 실제 발송을 테스트하려면 아래를 채우고 app.mail.enabled=true 로.
+#    username=Gmail 주소, password=앱 비밀번호 16자리(2FA 켠 뒤 발급, 공백 제거).
+spring.mail:
+  username: your-demo@gmail.com
+  password: your-16-char-app-password
+app:
+  mail:
+    enabled: false
+
 # AWS SQS
 # 로컬은 ElasticMQ 사용(무료, SQS 호환):
 #   docker run -d --name helloworld-elasticmq -p 9324:9324 -p 9325:9325 softwaremill/elasticmq-native
@@ -43,6 +54,10 @@ app:
   sqs:
     enabled: true
     follow-queue: helloworld-follow-events
+    # ⚠️ 좋아요는 기본 꺼짐(false)이 맞다. 위 경고를 실제로 지키는 값이다.
+    #    ElasticMQ를 띄우고 helloworld-post-like-events 큐가 준비된 다음에만 true로 바꾼다.
+    #    (elasticmq.conf에 미리 선언돼 있으니 compose로 띄웠다면 이미 존재한다)
+    #    꺼도 좋아요는 완전히 동작한다 — RDB는 동기 폴백으로 반영된다.
     post-like:
         enabled: true
         queue: helloworld-post-like-events
@@ -65,6 +80,29 @@ oauth:
     client-secret: your-google-client-secret
     token-uri: https://oauth2.googleapis.com/token
     userinfo-uri: https://www.googleapis.com/oauth2/v3/userinfo
+
+  # GitHub 연동(잔디). GitHub > Settings > Developer settings > OAuth Apps 에서 발급.
+  # Authorization callback URL은 프론트 개발 서버 주소로 맞춘다(예: http://localhost:5173/oauth/github).
+  # token-encryption-key 생성: openssl rand -base64 32
+  github:
+    client-id: your-github-client-id
+    client-secret: your-github-client-secret
+    authorize-uri: https://github.com/login/oauth/authorize
+    token-uri: https://github.com/login/oauth/access_token
+    graphql-uri: https://api.github.com/graphql
+    token-encryption-key: your-base64-encoded-32-byte-key
+    # 로컬용 OAuth App의 Authorization callback URL에 이 값을 그대로 등록한다.
+    # 3000(프론트)인 이유: vite dev 서버가 /api 를 8080으로 프록시하므로 배포와 같은 구조가 된다.
+    redirect-uri: http://localhost:3000/api/github/callback
+    scope: read:user repo
+    # 연동 후 돌아갈 프론트 주소. vite는 strictPort로 3000 고정이다(5173 아님).
+    front-base-url: http://localhost:3000
+
+# 로컬에서 새벽 3시 배치가 도는 게 거슬리면 false로 끈다.
+app:
+  github:
+    sync:
+      enabled: true
 
 # Refresh 쿠키: 로컬은 http라서 Secure=true면 브라우저가 쿠키를 저장하지 않는다.
 # (Swagger/브라우저에서 /api/auth/reissue·/logout 테스트가 401 나는 원인)

@@ -101,6 +101,49 @@ CREATE TABLE follows (
     CONSTRAINT fk_follows_following FOREIGN KEY (following_id) REFERENCES users (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- GitHub 연동 계정 (users 1 : 1). access_token은 암호화해서 저장한다(평문 금지).
+CREATE TABLE github_accounts (
+    github_account_id BIGINT       NOT NULL AUTO_INCREMENT,
+    user_id           BIGINT       NOT NULL,
+    github_id         BIGINT       NOT NULL COMMENT 'GitHub 사용자 고유 ID (login 변경에도 불변)',
+    github_login      VARCHAR(100) NOT NULL COMMENT 'GitHub 사용자명. 변경될 수 있어 동기화 때마다 갱신',
+    access_token      VARCHAR(500) NOT NULL COMMENT 'GitHub OAuth access token (AES-GCM 암호화 저장)',
+    last_synced_at    DATETIME     NULL COMMENT '마지막 잔디 동기화 완료 시각',
+    created_at        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (github_account_id),
+    UNIQUE KEY uk_github_accounts_user (user_id),
+    UNIQUE KEY uk_github_accounts_github_id (github_id),
+    CONSTRAINT fk_github_accounts_user FOREIGN KEY (user_id) REFERENCES users (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- GitHub 통계 (사용자당 1행 — 잔디 + 기술스택).
+-- daily_commits = { "2026-08-03": [공개커밋수, 비공개커밋수], ... } — 커밋한 날만 담는다.
+-- languages     = { "TypeScript": 812340, "Java": 455210 } — 언어별 코드 바이트 수.
+--                 본인 소유·포크 제외 저장소만 합산한다.
+-- 잔디와 언어를 한 테이블에 두는 이유: 같은 GraphQL 요청으로 받고 같은 배치가 같은 주기로
+-- 갱신하며 둘 다 사용자당 1행이다. 나누면 조회 때 조인만 늘어난다.
+-- 비율이 아니라 원본 바이트를 저장한다 — 상위 N개·최소 비율 같은 표시 규칙은 조회 시 계산해야
+-- 기준을 바꿀 때 전 사용자 재동기화가 필요 없다.
+-- 읽기는 항상 "한 사람의 1년 전체", 쓰기는 "매일 밤 통째로 교체"라 부분 조회·부분 갱신이 없다.
+-- 날짜당 1행으로 쪼개면 매일 커밋하는 사용자당 366행이 회원 수만큼 곱해지는데,
+-- 그렇게 늘린 행으로 할 수 있는 일이 지금 요구에는 없다.
+-- 배열이 아니라 날짜 키 객체인 이유: 구간이 롤링이라 매일 밀려서, 배열이면 "몇 번째가 며칠인지"를
+-- 계속 계산해야 하고 그게 어긋나면 잔디가 아무 오류 없이 한 칸씩 밀린 채 그려진다.
+CREATE TABLE github_stats (
+    user_id       BIGINT   NOT NULL,
+    daily_commits JSON     NOT NULL COMMENT '{"YYYY-MM-DD":[공개,비공개]} — 커밋한 날만',
+    languages     JSON     NOT NULL COMMENT '{"언어명":바이트수} — 본인 소유·포크 제외',
+    active_days   INT      NOT NULL DEFAULT 0 COMMENT '커밋한 날 수. 배지 기준',
+    total_commits INT      NOT NULL DEFAULT 0 COMMENT '구간 전체 커밋 합계',
+    period_from   DATE     NOT NULL COMMENT '구간 시작(일요일로 맞춤)',
+    period_to     DATE     NOT NULL COMMENT '구간 끝(동기화 당일)',
+    updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id),
+    KEY idx_github_stats_active_days (active_days),
+    CONSTRAINT fk_github_stats_user FOREIGN KEY (user_id) REFERENCES users (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- =========================================================
 -- 2. 콘텐츠 · 피드 도메인
 -- =========================================================
@@ -299,6 +342,6 @@ CREATE TABLE dm_members (
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- =====================================================================
--- 끝. 총 18개 테이블.
+-- 끝. 총 20개 테이블.
 -- 스토리(STORIES)는 부가 기능 확정 시 추가.
 -- =====================================================================

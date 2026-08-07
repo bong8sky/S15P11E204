@@ -25,6 +25,10 @@
   /* 표면 */
   --color-surface: #ffffff;
   --color-surface-muted: #f6f6f8;
+  /* 시안 neutral-200 — 페이지 배경(surface-muted)보다 한 단계 진한 채움색.
+     아바타 이니셜 폴백처럼 "배경 위에 얹힌 면"에 쓴다. surface-muted로 칠하면
+     페이지 배경과 같은 색이라 아바타가 통째로 사라져 보인다. */
+  --color-surface-sunken: #eeeff2;
 
   /* 선 */
   --color-line: #d9dade;
@@ -75,6 +79,13 @@
 .hw-mfade { animation: hw-mfade 0.15s ease both; }
 .hw-mrise { animation: hw-mrise 0.2s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
 
+/* 기술 스택 칩 추가 — 시안 hw-chipin. 방금 넣은 칩이 눈에 걸리게 살짝 튀어오른다. */
+@keyframes hw-chipin {
+  from { opacity: 0; transform: scale(0.86); }
+  to { opacity: 1; transform: none; }
+}
+.hw-chipin { animation: hw-chipin 0.18s cubic-bezier(0.24, 1.45, 0.4, 1) both; }
+
 /* 좋아요 목록 타일 등장 — 시안 hw-cell (중심에서 퍼지는 스태거, delay는 컴포넌트가 계산) */
 @keyframes hw-cell {
   from { opacity: 0; transform: scale(0.86); }
@@ -98,8 +109,41 @@
 .hw-swap-right { animation: hw-swap-right 0.24s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
 .hw-swap-left { animation: hw-swap-left 0.24s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
 
+/* 알림 행 등장 — 시안 hw-nrow (위에서 내려오는 스태거, delay는 컴포넌트가 계산) */
+@keyframes hw-nrow {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+.hw-nrow { animation: hw-nrow 0.5s cubic-bezier(0.2, 0.85, 0.28, 1) both; }
+
+/*
+ * 대화 목록 행 등장 — 알림 목록(hw-nrow)의 가로 버전. 왼쪽에서 밀려들어온다.
+ * 시안에는 없는 연출이라 수치는 hw-nrow(0.5s/12px)를 가로로 옮겨 맞췄다.
+ * transform만 쓴다 — 목록 높이가 변하지 않아야 스크롤 위치 계산에 끼어들지 않는다.
+ */
+@keyframes hw-lrow {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: none; }
+}
+.hw-lrow { animation: hw-lrow 0.42s cubic-bezier(0.2, 0.85, 0.28, 1) both; }
+
+/*
+ * 팝 등장 — 시안 keyframes.css의 hw-pop 그대로(아래 8px에서 떠오르며 미세한 스케일).
+ * 채팅 메시지 우클릭 메뉴가 쓴다. 시안은 지속시간을 쓰는 곳마다 다르게 준다
+ * (메뉴 .12s / 확인 다이얼로그 .16s) — 그래서 클래스에는 메뉴 값을 두고,
+ * 다른 값이 필요한 곳은 animation-duration만 덮어쓴다.
+ *
+ * scale이 .985로 거의 티가 안 나는 건 의도다. 커서 옆에 뜨는 메뉴가 크게 부풀면
+ * 눌러야 할 항목이 움직여서 손이 따라가야 한다. 위치는 거의 고정한 채 떠오르기만 한다.
+ */
+@keyframes hw-pop {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+.hw-pop { animation: hw-pop 0.12s ease-out both; }
+
 @media (prefers-reduced-motion: reduce) {
-  .hw-mfade, .hw-mrise, .hw-cell, .hw-swap-right, .hw-swap-left { animation: none; }
+  .hw-mfade, .hw-mrise, .hw-cell, .hw-swap-right, .hw-swap-left, .hw-nrow, .hw-lrow, .hw-pop, .hw-chipin { animation: none; }
 }
 
 /* 다크 모드는 시안 확정 후 추가한다. @theme 값을 미디어쿼리로 재정의하는 방식. */

@@ -29,6 +29,47 @@ export interface CreateProfileRequest {
   nickname?: string
   introduce?: string
   profile_image_url?: string
+  /**
+   * 관심 태그(기술스택·포지션·도메인) 마스터 ID 목록. GET /api/tags로 후보를 받는다.
+   *
+   * ⚠️ 저장만 되고 되읽을 수 없다 — ProfileResponse에 태그 필드가 없어서
+   * 편집 화면이 기존 선택을 복원하지 못한다. 그래서 이 값을 보낼 때는 "이번에 고른 것"만
+   * 담기게 되고, 과거 선택은 덮어써진다. 백엔드에 조회 응답 확장을 요청해 둔 상태다
+   * (docs/api-request-profile-tags.md).
+   */
+  interest_tag_ids?: number[]
+}
+
+/**
+ * GET /api/users/{user_id}/badges 항목 (백엔드 be-badge, BadgeResponse.java).
+ *
+ * 4축(게시·받은 좋아요·댓글·GitHub) × 3티어 = 12종이고, 응답에는 **축별 최고 등급 하나씩**
+ * 달성분만 담겨 최대 4개다. 활동이 없으면 빈 배열이며 오류가 아니다.
+ *
+ * 예전엔 프론트가 이 계산을 직접 했다 — 게시글 목록을 훑으며 좋아요를 합산하느라 N+1이 났고,
+ * 골드 기준까지만 세고 멈춰서 수치가 하한값이었다. 지금은 서버가 집계 한 번으로 정확히 준다.
+ */
+export interface BadgeResponse {
+  /** BadgeCode enum 이름(POST_GOLD 등). **아이콘을 고르는 키다** — label은 바뀔 수 있다. */
+  code: string
+  /** 표시명("기록 장인"). 툴팁 제목. */
+  label: string
+  /** 축 식별자. 분기는 label이 아니라 이 값으로 한다. */
+  axis: 'POST' | 'LIKE' | 'COMMENT' | 'GITHUB'
+  /** 축 표시명("게시", "받은 좋아요" …). */
+  axis_label: string
+  tier: 'BRONZE' | 'SILVER' | 'GOLD'
+  /** 이 등급 달성에 필요한 값. */
+  threshold: number
+  /** 현재 수치. "42편 · 골드 기준 30편" 진행 표시에 쓴다. */
+  current_value: number
+}
+
+/** GET /api/tags 항목 */
+export interface TagResponse {
+  tag_id: number
+  tag_type: 'TECH' | 'POSITION' | 'DOMAIN'
+  tag_name: string
 }
 
 export interface CreateProfileResponse {
@@ -100,36 +141,48 @@ export interface ProfilePostListResponse {
 }
 
 /**
- * GET /api/github 의 data — 실제 API 명세 기준.
- * 이 API만 응답 필드가 camelCase다(프로젝트 관례는 snake_case). 임의로 변환하지 않고
- * 스펙 그대로 받는다(CLAUDE.md 규칙: 임의 camelCase 변환 레이어 금지).
+ * GET /api/users/{user_id}/github 의 data — 실제 백엔드(feature/be-github,
+ * GithubContributionResponse.java)로 확인 완료한 진짜 계약.
  *
- * 주의: 실제 스펙의 GET /api/github는 URL에 user_id가 없다 — JWT로 "나"만 조회하는
- * API라 다른 사람의 GitHub 정보는 이 API로 가져올 방법이 없다. 그런데 프로필 화면은
- * 다른 사람 프로필에서도 이 정보를 상시 노출해야 해서, 공개 조회용 엔드포인트가
- * 스펙에 빠져 있다 — 백엔드팀에 보고 필요. 그 전까지 프론트는
- * GET /api/users/{user_id}/github 로 임시 대체한다(features/profile/api.ts 참고).
+ * 예전엔 "GET /api/github(JWT로 나만 조회) 명세서 문서 기준, 이 API만 camelCase"로
+ * 적혀 있었는데 실제 구현은 다른 도메인들과 똑같이 snake_case이고, 애초에
+ * 공개 조회용으로 요청했던 /api/users/{user_id}/github 경로로 이미 만들어져 있었다
+ * (developerType/activitySummary 필드는 실제 응답에 없다 — 삭제).
  *
- * contributions(날짜별 커밋 수·잔디 그리드용)도 스펙 응답에 없는 필드다.
- * 실제 일별 활동 데이터가 없어 프론트가 임시로 채워 넣은 것 — 백엔드가 관련 데이터를
- * 내려주기 시작하면 이 필드를 실제 계약으로 교체해야 한다.
+ * 미연동이면 404 GITHUB_NOT_CONNECTED — api.ts의 getUserGithub가 이 경우 null로 바꿔 돌려준다.
  */
 export interface GithubTechStack {
   name: string
   percentage: number
 }
 
+export interface GithubBadge {
+  tier: 'BRONZE' | 'SILVER' | 'GOLD'
+  label: string
+  color: string
+  min_active_days: number
+}
+
+/** count는 공개+비공개 합계. */
 export interface GithubContributionDay {
   date: string
   count: number
 }
 
 export interface UserGithubResponse {
-  githubLogin: string
-  lastSyncedAt: string
-  developerType: string
-  activitySummary: string
-  techStacks: GithubTechStack[]
-  /** 스펙에 없는 프론트 임시 필드 — 위 설명 참고. */
+  github_login: string
+  /** 한 번도 동기화된 적 없으면 키가 생략된다(non_null). */
+  last_synced_at?: string
+  /** 조회 구간(포함). from은 항상 일요일. */
+  from: string
+  to: string
+  total_commits: number
+  public_commits: number
+  private_commits: number
+  active_days: number
+  /** 등급이 없으면(NONE) 키가 생략된다(non_null). */
+  badge?: GithubBadge
+  tech_stacks: GithubTechStack[]
+  /** from~to 전 구간이 빠짐없이 채워져 온다(커밋 없는 날은 count 0). */
   contributions: GithubContributionDay[]
 }

@@ -30,4 +30,7 @@ public interface UserMapper {
 
     // 등록
     int insertUser(User user);
+
+    // 비밀번호 재설정: 해시된 새 비밀번호로 갱신
+    int updatePassword(@Param("userId") Long userId, @Param("password") String password);
 }

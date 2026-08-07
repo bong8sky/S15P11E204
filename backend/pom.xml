@@ -40,6 +40,12 @@
             <artifactId>spring-boot-starter-websocket</artifactId>
         </dependency>
 
+        <!-- Mail (비밀번호 재설정 링크 발송, SMTP). JavaMailSender 자동 구성. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
+
         <!--
           MinIO (파일 저장). S3 호환 스토리지지만 AWS SDK 대신 공식 MinIO SDK를 쓴다 —
           리전·자격증명 체인 같은 AWS 설정 부담이 없고 엔드포인트만 지정하면 된다.

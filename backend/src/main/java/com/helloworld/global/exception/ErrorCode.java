@@ -5,7 +5,7 @@ import org.springframework.http.HttpStatus;
 
 /**
  * 전역 에러 코드. (HTTP status, code 문자열, 기본 메시지)
- * 접두어 규약: AUTH_, USER_, POST_, COMMENT_, SEARCH_, COMMON_
+ * 접두어 규약: AUTH_, USER_, POST_, COMMENT_, SEARCH_, GITHUB_, COMMON_
  * 새 에러가 필요하면 여기에 추가한다. Controller/Service에서 문자열 코드를 직접 만들지 않는다.
  */
 @Getter
@@ -22,6 +22,7 @@ public enum ErrorCode {
     AUTH_INVALID_SOCIAL_CODE(HttpStatus.UNAUTHORIZED, "AUTH_004", "소셜 인가 코드가 만료되었거나 유효하지 않습니다."),
     AUTH_SOCIAL_SERVER_ERROR(HttpStatus.BAD_GATEWAY, "AUTH_005", "소셜 로그인 서버 통신에 실패했습니다. 잠시 후 다시 시도해주세요."),
     AUTH_SOCIAL_EMAIL_CONFLICT(HttpStatus.CONFLICT, "AUTH_006", "이미 가입된 이메일입니다."),
+    AUTH_RESET_TOKEN_INVALID(HttpStatus.BAD_REQUEST, "AUTH_007", "유효하지 않거나 만료된 링크입니다."),
 
     /* 유저 */
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "사용자를 찾을 수 없습니다."),
@@ -45,6 +46,16 @@ public enum ErrorCode {
     CHAT_CANNOT_INVITE_SELF(HttpStatus.BAD_REQUEST, "CHAT_CANNOT_INVITE_SELF", "자기 자신과는 대화할 수 없습니다."),
     CHAT_MESSAGE_NOT_FOUND(HttpStatus.NOT_FOUND, "CHAT_MESSAGE_NOT_FOUND", "존재하지 않는 메시지입니다."),
     CHAT_CANNOT_DELETE_OTHERS(HttpStatus.FORBIDDEN, "CHAT_CANNOT_DELETE_OTHERS", "본인이 보낸 메시지만 삭제할 수 있습니다."),
+
+    /* GitHub 연동 */
+    // 프론트는 이 코드(GITHUB_NOT_CONNECTED)를 "오류"가 아니라 "아직 연동 안 함"으로 취급해
+    // 잔디 영역을 조용히 숨긴다. 코드 문자열을 바꾸면 프로필 화면이 에러 토스트를 띄우게 된다.
+    GITHUB_NOT_CONNECTED(HttpStatus.NOT_FOUND, "GITHUB_NOT_CONNECTED", "GitHub 계정이 연동되어 있지 않습니다."),
+    GITHUB_ALREADY_CONNECTED(HttpStatus.CONFLICT, "GITHUB_ALREADY_CONNECTED", "이미 다른 회원과 연동된 GitHub 계정입니다."),
+    GITHUB_INVALID_CODE(HttpStatus.UNAUTHORIZED, "GITHUB_INVALID_CODE", "GitHub 인가 코드가 만료되었거나 유효하지 않습니다."),
+    GITHUB_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED, "GITHUB_TOKEN_EXPIRED", "GitHub 접근 권한이 만료되었습니다. 다시 연동해주세요."),
+    GITHUB_USER_NOT_FOUND(HttpStatus.NOT_FOUND, "GITHUB_USER_NOT_FOUND", "GitHub 사용자를 찾을 수 없습니다."),
+    GITHUB_SERVER_ERROR(HttpStatus.BAD_GATEWAY, "GITHUB_SERVER_ERROR", "GitHub 통신에 실패했습니다. 잠시 후 다시 시도해주세요."),
 
     /* 검색 */
     SEARCH_EMPTY_KEYWORD(HttpStatus.BAD_REQUEST, "SEARCH_EMPTY_KEYWORD", "검색어를 입력해주세요."),

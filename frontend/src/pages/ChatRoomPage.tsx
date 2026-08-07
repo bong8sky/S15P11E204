@@ -51,6 +51,18 @@ const BUBBLE_BASE =
 const BUBBLE_CAP = 'max-w-[88%] md:max-w-[min(66%,460px)]'
 
 /**
+ * 우클릭 메뉴 크기의 상한(px)과 화면 가장자리 여백.
+ *
+ * 메뉴는 폭을 고정하지 않고 글자에 맞춰 줄어든다(w-max). 항목이 '메시지 삭제' 하나뿐이라
+ * 실제 폭은 140px 안쪽이고, 여기 값은 **화면 밖으로 나가지 않게 당길 때만** 쓰는 상한이다.
+ * 넉넉하면 가장자리에서 조금 더 당겨질 뿐이지만, 모자라면 메뉴가 잘린다.
+ * 항목이 늘거나 문구가 길어지면 이 값도 같이 올린다.
+ */
+const MENU_MAX_W = 150
+const MENU_MAX_H = 56
+const EDGE_GAP = 8
+
+/**
  * 채팅방 — 메시지 조회·전송·삭제·방 topic 실시간 구독까지 구현.
  * 레이아웃·말풍선·삭제 UX(우클릭 메뉴 → 확인 다이얼로그)는 시안 Chat.dc.html과 1:1.
  *
@@ -134,8 +146,10 @@ export default function ChatRoomPage() {
   function openMessageMenu(e: React.MouseEvent, messageId: number) {
     e.preventDefault()
     setMenu({
-      x: Math.min(e.clientX, window.innerWidth - 200),
-      y: Math.min(e.clientY, window.innerHeight - 90),
+      // 화면 밖으로 나가지 않게 눌린 지점을 당겨 온다. 상한값이라 실제 메뉴보다 넉넉해도
+      // 가장자리에서만 조금 더 당겨질 뿐 위치가 어긋나지 않는다 — 반대로 모자라면 잘린다.
+      x: Math.min(e.clientX, window.innerWidth - MENU_MAX_W - EDGE_GAP),
+      y: Math.min(e.clientY, window.innerHeight - MENU_MAX_H - EDGE_GAP),
       id: messageId,
     })
   }
@@ -335,9 +349,11 @@ export default function ChatRoomPage() {
                         />
                       )}
                       <div className={`flex min-w-0 flex-col ${BUBBLE_CAP} ${isMine ? 'items-end' : 'items-start'}`}>
-                        {/* 그룹방 — 이름은 말풍선 안이 아니라 위에 (카카오톡 스타일).
-                            1:1은 헤더에 상대가 이미 나와 있어 생략. */}
-                        {!isMine && room?.room_type === 'GROUP' && (
+                        {/* 보낸 사람 이름 — 말풍선 안이 아니라 위에 (카카오톡 스타일).
+                            1:1도 그룹방과 똑같이 띄운다(2026-08-07 결정). 전에는 "헤더에 상대가
+                            이미 나와 있다"는 이유로 1:1에서 생략했는데, 방 종류에 따라 말풍선
+                            구성이 달라지는 쪽이 더 어색하다는 판단. */}
+                        {!isMine && (
                           <p className="text-ink/[.6] mb-1 text-[11.5px]">
                             {senderById.get(message.sender_id)?.nickname ?? '알 수 없음'}
                           </p>
@@ -477,7 +493,7 @@ export default function ChatRoomPage() {
           ref={menuRef}
           role="menu"
           aria-label="메시지 메뉴"
-          className="border-line bg-surface fixed z-[130] min-w-[176px] rounded-[10px] border p-1.5 shadow-lg"
+          className="border-line bg-surface hw-pop fixed z-[130] w-max rounded-[10px] border p-1.5 whitespace-nowrap shadow-lg"
           style={{ left: menu.x, top: menu.y }}
         >
           <button
@@ -487,7 +503,7 @@ export default function ChatRoomPage() {
               setConfirmDeleteId(menu.id)
               setMenu(null)
             }}
-            className="text-ink hover:bg-surface-muted flex min-h-10 w-full items-center gap-2.5 rounded-[6px] px-[11px] text-left text-[13.5px]"
+            className="text-ink hover:bg-surface-muted flex min-h-10 w-full items-center gap-2.5 rounded-[6px] px-[11px] text-left text-[13.5px] transition-colors duration-100"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" strokeWidth="1.75" {...ICON_PROPS} aria-hidden>
               <path d="M3 6h18" />
