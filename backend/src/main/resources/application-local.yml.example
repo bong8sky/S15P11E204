@@ -130,3 +130,16 @@ app:
     secret-key: minioadmin
     bucket: helloworld
     public-base-url: http://localhost:9000/helloworld
+
+# 프로젝트 요약(게시물의 GitHub README → 구조화 요약).
+# 키가 없어도 앱은 정상 기동하고, 게시물 작성도 된다 — ai_summary 만 비어 있게 된다.
+# 요약 기능을 실제로 만져볼 때만 채우면 된다.
+openai:
+  # SSAFY GMS 키. base-url 기본값이 이미 GMS 프록시라 따로 안 적어도 된다.
+  api-key: <GMS 키>
+  model: gpt-5.5
+
+# 저장소 정보 조회용 서버 GitHub 토큰(public repo 읽기 권한만 필요).
+# 없으면 익명 호출이라 시간당 60회 제한에 걸린다 — 로컬에서 여러 번 시험하면 금방 막힌다.
+github:
+  api-token: ghp_...

@@ -29,6 +29,47 @@ export interface CreateProfileRequest {
   nickname?: string
   introduce?: string
   profile_image_url?: string
+  /**
+   * 관심 태그(기술스택·포지션·도메인) 마스터 ID 목록. GET /api/tags로 후보를 받는다.
+   *
+   * ⚠️ 저장만 되고 되읽을 수 없다 — ProfileResponse에 태그 필드가 없어서
+   * 편집 화면이 기존 선택을 복원하지 못한다. 그래서 이 값을 보낼 때는 "이번에 고른 것"만
+   * 담기게 되고, 과거 선택은 덮어써진다. 백엔드에 조회 응답 확장을 요청해 둔 상태다
+   * (docs/api-request-profile-tags.md).
+   */
+  interest_tag_ids?: number[]
+}
+
+/**
+ * GET /api/users/{user_id}/badges 항목 (백엔드 be-badge, BadgeResponse.java).
+ *
+ * 4축(게시·받은 좋아요·댓글·GitHub) × 3티어 = 12종이고, 응답에는 **축별 최고 등급 하나씩**
+ * 달성분만 담겨 최대 4개다. 활동이 없으면 빈 배열이며 오류가 아니다.
+ *
+ * 예전엔 프론트가 이 계산을 직접 했다 — 게시글 목록을 훑으며 좋아요를 합산하느라 N+1이 났고,
+ * 골드 기준까지만 세고 멈춰서 수치가 하한값이었다. 지금은 서버가 집계 한 번으로 정확히 준다.
+ */
+export interface BadgeResponse {
+  /** BadgeCode enum 이름(POST_GOLD 등). **아이콘을 고르는 키다** — label은 바뀔 수 있다. */
+  code: string
+  /** 표시명("기록 장인"). 툴팁 제목. */
+  label: string
+  /** 축 식별자. 분기는 label이 아니라 이 값으로 한다. */
+  axis: 'POST' | 'LIKE' | 'COMMENT' | 'GITHUB'
+  /** 축 표시명("게시", "받은 좋아요" …). */
+  axis_label: string
+  tier: 'BRONZE' | 'SILVER' | 'GOLD'
+  /** 이 등급 달성에 필요한 값. */
+  threshold: number
+  /** 현재 수치. "42편 · 골드 기준 30편" 진행 표시에 쓴다. */
+  current_value: number
+}
+
+/** GET /api/tags 항목 */
+export interface TagResponse {
+  tag_id: number
+  tag_type: 'TECH' | 'POSITION' | 'DOMAIN'
+  tag_name: string
 }
 
 export interface CreateProfileResponse {

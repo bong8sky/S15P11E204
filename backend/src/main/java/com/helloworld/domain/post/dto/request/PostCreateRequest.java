@@ -1,6 +1,8 @@
 package com.helloworld.domain.post.dto.request;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.helloworld.domain.post.summary.dto.request.RepoSummaryRequest;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -15,7 +17,7 @@ import java.util.List;
  *
  * 필드 매핑(요청 → DB):
  *  - deploy_url → posts.project_link
- *  - summary    → posts.ai_summary
+ *  - summary    → posts.ai_summary (JSON 직렬화)
  *  - tech_stacks → tags + post_tags
  *  - image_urls  → post_medias(media_type=IMAGE)
  */
@@ -48,9 +50,26 @@ public class PostCreateRequest {
     private String thumbnailUrl;     // 프로젝트 썸네일 (선택)
     private String githubUrl;        // GitHub Repository URL (선택)
     private String deployUrl;        // 배포 URL → project_link (선택)
-    private String summary;          // 프로젝트 요약 → ai_summary (선택)
 
     private List<String> techStacks; // 기술 스택 (선택)
+
+    /**
+     * 프로젝트 요약 (선택).
+     *
+     * <p>저장소를 고르면 서버가 만들어 화면에 보여주고, <b>사용자가 고친 뒤</b> 게시물과 함께
+     * 돌아온다. 그래서 요청으로 받는다.
+     *
+     * <p>보내지 않으면 서버가 분석 때 캐시에 넣어둔 원본을 꺼내 저장한다. 요약 패널을
+     * 아직 붙이지 않은 화면이나, 저장소를 고르지 않은 게시물이 여기 해당한다.
+     *
+     * <p>{@code generatedAt}·{@code model}·{@code edited} 는 여기 없다 — 출처 정보라
+     * 서버가 채운다. {@link com.helloworld.domain.post.summary.dto.request.RepoSummaryRequest} 참고.
+     *
+     * <p>{@code @Valid} 가 있어야 중첩 객체 안쪽 제약(@Size 등)까지 검사된다.
+     * 없으면 이 필드의 존재만 확인하고 내용은 그냥 통과한다.
+     */
+    @Valid
+    private RepoSummaryRequest summary;
 
     /**
      * 카드뉴스 이미지 목록. <b>CARD_NEWS는 1장 이상 필수</b>, PROJECT는 쓰지 않는다.

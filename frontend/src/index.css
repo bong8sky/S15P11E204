@@ -79,6 +79,13 @@
 .hw-mfade { animation: hw-mfade 0.15s ease both; }
 .hw-mrise { animation: hw-mrise 0.2s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
 
+/* 기술 스택 칩 추가 — 시안 hw-chipin. 방금 넣은 칩이 눈에 걸리게 살짝 튀어오른다. */
+@keyframes hw-chipin {
+  from { opacity: 0; transform: scale(0.86); }
+  to { opacity: 1; transform: none; }
+}
+.hw-chipin { animation: hw-chipin 0.18s cubic-bezier(0.24, 1.45, 0.4, 1) both; }
+
 /* 좋아요 목록 타일 등장 — 시안 hw-cell (중심에서 퍼지는 스태거, delay는 컴포넌트가 계산) */
 @keyframes hw-cell {
   from { opacity: 0; transform: scale(0.86); }
@@ -136,7 +143,7 @@
 .hw-pop { animation: hw-pop 0.12s ease-out both; }
 
 @media (prefers-reduced-motion: reduce) {
-  .hw-mfade, .hw-mrise, .hw-cell, .hw-swap-right, .hw-swap-left, .hw-nrow, .hw-lrow, .hw-pop { animation: none; }
+  .hw-mfade, .hw-mrise, .hw-cell, .hw-swap-right, .hw-swap-left, .hw-nrow, .hw-lrow, .hw-pop, .hw-chipin { animation: none; }
 }
 
 /* 다크 모드는 시안 확정 후 추가한다. @theme 값을 미디어쿼리로 재정의하는 방식. */

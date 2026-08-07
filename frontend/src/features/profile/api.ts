@@ -2,6 +2,7 @@ import axios from 'axios'
 import { apiClient } from '@/api/client'
 import type { ApiErrorResponse, ApiResponse } from '@/api/types'
 import type {
+  BadgeResponse,
   CreateProfileRequest,
   CreateProfileResponse,
   FollowerCountResponse,
@@ -10,6 +11,7 @@ import type {
   FollowToggleResponse,
   ProfilePostListResponse,
   ProfileResponse,
+  TagResponse,
   UserGithubResponse,
 } from './types'
 
@@ -93,6 +95,17 @@ export async function getUserPosts(
 }
 
 /**
+ * 프로필 업적 배지 — 축별 최고 등급 하나씩, 최대 4개.
+ * 활동이 없으면 빈 배열이 정상이라 별도 분기가 필요 없다.
+ */
+export async function getUserBadges(userId: number) {
+  const { data } = await apiClient.get<ApiResponse<BadgeResponse[]>>(
+    `/api/users/${userId}/badges`,
+  )
+  return data.data
+}
+
+/**
  * GitHub 인증 화면 URL — client_id·scope·state(CSRF 방지)를 전부 백엔드가 만들어서
  * 내려준다(2026-08-05 백엔드 설계 변경). 프론트는 이 URL을 받아 브라우저를 통째로
  * 이동시키기만 한다 — code 교환·콜백 수신은 이제 전부 백엔드 몫이라 프론트엔 관련
@@ -124,4 +137,15 @@ export async function getUserGithub(userId: number) {
     }
     throw error
   }
+}
+
+/**
+ * 관심 태그 마스터 목록. type을 주면 그 종류만 (TECH / POSITION / DOMAIN).
+ * 사용자가 고른 값은 프로필 저장 시 interest_tag_ids로 보낸다.
+ */
+export async function getTags(type?: 'TECH' | 'POSITION' | 'DOMAIN') {
+  const { data } = await apiClient.get<ApiResponse<TagResponse[]>>('/api/tags', {
+    params: type ? { type } : undefined,
+  })
+  return data.data
 }

@@ -11,6 +11,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import java.util.Optional;
 
 /**
  * 회원 비즈니스 로직. 트랜잭션 경계는 이 계층에만 둔다.
@@ -49,6 +52,21 @@ public class UserService {
         User user = userMapper.selectById(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
         return UserResponse.from(user);
+    }
+
+    /**
+     * 프로필에 등록된 GitHub 사용자명.
+     *
+     * <p>{@code UserResponse}에는 이 값이 없다 — 프로필 응답에 노출할 이유가 없어서다.
+     * 저장소 목록처럼 이 값이 꼭 필요한 곳만 여기로 꺼내 간다.
+     *
+     * @return 등록하지 않았으면 비어 있음
+     */
+    @Transactional(readOnly = true)
+    public Optional<String> findGithubUsername(Long userId) {
+        return userMapper.selectById(userId)
+                .map(User::getGithubUsername)
+                .filter(StringUtils::hasText);
     }
 
     /** 존재하지 않으면 USER_NOT_FOUND. 엔티티/DTO 로딩 없이 존재만 검증한다(그리드 등 조회 전처리용). */

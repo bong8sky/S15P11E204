@@ -796,6 +796,45 @@ function mockPostsFor(userId: number) {
 // 동일하게 404 GITHUB_NOT_CONNECTED로 응답한다.
 const GITHUB_NOT_CONNECTED_USER_IDS = new Set([9003])
 
+/**
+ * 배지 12종 정의 — 실서버 BadgeCode enum(be-badge)의 label·threshold를 그대로 옮겼다.
+ * **티어 오름차순으로 둔다** — 위 핸들러가 축별 최고 등급을 고를 때 뒤가 이기는 규칙이라
+ * 순서가 바뀌면 브론즈가 골드를 덮는다.
+ */
+const MOCK_BADGE_AXIS_LABELS = {
+  POST: '게시',
+  LIKE: '받은 좋아요',
+  COMMENT: '댓글 활동',
+  GITHUB: 'GitHub',
+} as const
+
+const MOCK_BADGE_CODES = [
+  { code: 'POST_BRONZE', label: '첫 발자국', axis: 'POST', tier: 'BRONZE', threshold: 1 },
+  { code: 'POST_SILVER', label: '꾸준한 기록', axis: 'POST', tier: 'SILVER', threshold: 10 },
+  { code: 'POST_GOLD', label: '기록 장인', axis: 'POST', tier: 'GOLD', threshold: 30 },
+  { code: 'LIKE_BRONZE', label: '관심의 시작', axis: 'LIKE', tier: 'BRONZE', threshold: 10 },
+  { code: 'LIKE_SILVER', label: '인기 프로젝트', axis: 'LIKE', tier: 'SILVER', threshold: 50 },
+  { code: 'LIKE_GOLD', label: '커뮤니티 등대', axis: 'LIKE', tier: 'GOLD', threshold: 200 },
+  { code: 'COMMENT_BRONZE', label: '첫 마디', axis: 'COMMENT', tier: 'BRONZE', threshold: 10 },
+  { code: 'COMMENT_SILVER', label: '번개 답변', axis: 'COMMENT', tier: 'SILVER', threshold: 50 },
+  { code: 'COMMENT_GOLD', label: '멘토', axis: 'COMMENT', tier: 'GOLD', threshold: 200 },
+  { code: 'GITHUB_BRONZE', label: '잔디 심기', axis: 'GITHUB', tier: 'BRONZE', threshold: 1 },
+  { code: 'GITHUB_SILVER', label: '열정 커밋', axis: 'GITHUB', tier: 'SILVER', threshold: 30 },
+  { code: 'GITHUB_GOLD', label: '오픈소스 기여자', axis: 'GITHUB', tier: 'GOLD', threshold: 100 },
+] as const satisfies ReadonlyArray<{
+  code: string
+  label: string
+  axis: keyof typeof MOCK_BADGE_AXIS_LABELS
+  tier: 'BRONZE' | 'SILVER' | 'GOLD'
+  threshold: number
+}>
+
+/** 관심 태그 마스터(GET /api/tags). tag_id는 목 안에서만 유효한 임의 값이다. */
+const MOCK_TAGS: Array<{ tag_id: number; tag_type: 'TECH' | 'POSITION' | 'DOMAIN'; tag_name: string }> = [
+  'React', 'TypeScript', 'Vue', 'Next.js', 'Java', 'Spring Boot',
+  'Python', 'Node.js', 'Go', 'Kotlin', 'MySQL', 'Redis', 'Docker', 'AWS',
+].map((tag_name, i) => ({ tag_id: i + 1, tag_type: 'TECH', tag_name }))
+
 const TECH_STACK_POOL = [
   'React', 'TypeScript', 'Vue', 'Java', 'Spring Boot',
   'Python', 'Node.js', 'Go', 'MySQL', 'Redis', 'Docker', 'AWS',
@@ -1322,6 +1361,41 @@ export const handlers = [
           next_cursor_room_id: tail ? tail.room_id : null,
         },
       },
+    })
+  }),
+
+  /*
+   * 알림 안읽음 수 (사이드바 뱃지 초기값) · 관심 태그 마스터 목록.
+   *
+   * 둘 다 화면에서 직접 쓰이진 않지만 **목이 없으면 목 모드 전체가 못 쓰게 된다.**
+   * 앱이 로그인 직후 이 둘을 부르는데(main.tsx의 resyncNotificationBadge,
+   * 프로필 설정의 useTags), 핸들러가 없으면 passthrough로 실서버에 가고 목 로그인의
+   * 가짜 JWT는 거기서 401을 맞는다 → client.ts 인터셉터가 재발급·재시도까지 실패로 보고
+   * clearAuth()를 호출 → 로그인 1초 만에 /login으로 튕긴다.
+   */
+  http.get('/api/notifications/unread-count', ({ request }) => {
+    const viewerId = getViewerId(request)
+    if (viewerId === null) {
+      return HttpResponse.json(
+        { status: 'ERROR', code: 'AUTH_001', message: '인증 정보가 유효하지 않거나 만료되었습니다.' },
+        { status: 401 },
+      )
+    }
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청이 처리되었습니다.',
+      data: { unread_count: 0 },
+    })
+  }),
+
+  // 관심 태그 마스터. type 파라미터로 종류를 거를 수 있다(프로필 설정은 TECH만 쓴다).
+  http.get('/api/tags', ({ request }) => {
+    const type = new URL(request.url).searchParams.get('type')
+    const list = type ? MOCK_TAGS.filter((t) => t.tag_type === type) : MOCK_TAGS
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청에 성공하였습니다.',
+      data: list,
     })
   }),
 
@@ -2044,6 +2118,42 @@ export const handlers = [
         next_cursor: items.length > 0 ? items[items.length - 1].post_id : null,
         has_next: filtered.length > size,
       },
+    })
+  }),
+
+  /*
+   * 업적 배지 — 4축 × 3티어 12종 중 **축별 최고 등급 하나씩**만 내려준다(최대 4개).
+   * 실서버(be-badge BadgeService)가 조회 시점에 계산하는 규칙을 그대로 흉내낸다.
+   * 활동이 없으면 빈 배열이 정상이다.
+   */
+  http.get('/api/users/:userId/badges', ({ params }) => {
+    const userId = Number(params.userId)
+    // 유저마다 다른 조합이 나오도록 id로 지표를 흔든다 — 배지 0개·1개·4개를 다 보려면
+    // 서로 다른 프로필을 열어보면 된다.
+    const metrics = {
+      POST: (userId * 7) % 40,
+      LIKE: (userId * 23) % 260,
+      COMMENT: (userId * 13) % 240,
+      GITHUB: (userId * 11) % 130,
+    }
+    const badges = MOCK_BADGE_CODES.filter((b) => metrics[b.axis] >= b.threshold)
+      // 축별 최고 등급 하나만 남긴다(MOCK_BADGE_CODES가 티어 오름차순이라 뒤가 이긴다).
+      .reduce<Record<string, (typeof MOCK_BADGE_CODES)[number]>>((acc, b) => {
+        acc[b.axis] = b
+        return acc
+      }, {})
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '요청에 성공하였습니다.',
+      data: Object.values(badges).map((b) => ({
+        code: b.code,
+        label: b.label,
+        axis: b.axis,
+        axis_label: MOCK_BADGE_AXIS_LABELS[b.axis],
+        tier: b.tier,
+        threshold: b.threshold,
+        current_value: metrics[b.axis],
+      })),
     })
   }),
 

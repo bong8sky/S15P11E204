@@ -11,15 +11,26 @@ import {
 import FollowButton from './FollowButton'
 
 /**
- * 팔로워/팔로잉 목록 모달.
+ * 팔로워/팔로잉 목록 모달. 생김새는 시안 PeopleModal 그대로다 —
+ * 밑줄 탭 · 닫기 X · 40px 아바타 행 · 행 끝 팔로우 토글.
  *
  * 라우트로 열린다(`/users/:userId/followers`) — ProfilePage가 마운트된 채로 그 위에 얹힌다.
- * URL이 바뀌므로 뒤로가기로 닫히고, 링크 공유·새로고침도 동작한다.
+ * 시안은 부모의 useState로 여닫지만 우리는 자식 라우트를 유지한다: URL이 바뀌므로
+ * 뒤로가기로 닫히고, 링크 공유·새로고침도 동작한다.
  * ESC·외부 클릭 닫기·포커스 트랩은 공통 Modal이 처리한다.
  *
  * 명세: 탭 전환 · 20명씩 무한 스크롤 · ESC/외부 클릭 닫기
  *       빈 상태 "아직 팔로워가 없어요" / "아직 팔로우한 사용자가 없어요"
  */
+
+/** 밑줄 탭 (시안 PeopleModal `tab()`). */
+function tabClass(on: boolean) {
+  return [
+    'min-h-10 border-b-2 px-0.5 pb-[11px] text-[14px] font-semibold tabular-nums transition-colors',
+    on ? 'border-brand text-ink' : 'text-ink/50 hover:text-ink border-transparent',
+  ].join(' ')
+}
+
 export default function FollowListModal({ tab }: { tab: 'followers' | 'following' }) {
   const { userId: rawUserId } = useParams()
   const myUserId = useAuthStore((state) => state.userId)
@@ -45,52 +56,66 @@ export default function FollowListModal({ tab }: { tab: 'followers' | 'following
   })
 
   return (
-    <Modal onClose={close} label={title} className="flex max-w-md flex-col">
-      <div className="border-line mb-3 flex gap-4 border-b">
-        <Link
-          to={`/users/${rawUserId}/followers`}
-          replace
-          className={
-            tab === 'followers'
-              ? 'border-brand text-ink -mb-px border-b-2 pb-2 text-sm font-semibold'
-              : 'text-ink-muted hover:text-ink pb-2 text-sm'
-          }
+    <Modal
+      onClose={close}
+      label={`${title} 목록`}
+      bare
+      className="flex max-h-[min(600px,84vh)] max-w-[440px] flex-col overflow-hidden"
+    >
+      <div className="flex flex-none items-center justify-between gap-3 pt-3.5 pr-2 pl-5">
+        <div className="flex items-center gap-5">
+          <Link to={`/users/${rawUserId}/followers`} replace className={tabClass(tab === 'followers')}>
+            팔로워 {(followerCount ?? 0).toLocaleString()}
+          </Link>
+          <Link to={`/users/${rawUserId}/following`} replace className={tabClass(tab === 'following')}>
+            팔로잉 {(followingCount ?? 0).toLocaleString()}
+          </Link>
+        </div>
+        <button
+          type="button"
+          onClick={close}
+          aria-label="닫기"
+          className="text-ink/55 hover:text-ink mb-[5px] flex h-11 w-11 flex-none items-center justify-center rounded-md transition-colors"
         >
-          팔로워 {followerCount ?? 0}
-        </Link>
-        <Link
-          to={`/users/${rawUserId}/following`}
-          replace
-          className={
-            tab === 'following'
-              ? 'border-brand text-ink -mb-px border-b-2 pb-2 text-sm font-semibold'
-              : 'text-ink-muted hover:text-ink pb-2 text-sm'
-          }
-        >
-          팔로잉 {followingCount ?? 0}
-        </Link>
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
       </div>
 
-      <div className="flex max-h-96 flex-col gap-1 overflow-y-auto">
-        {isPending && <p className="text-ink-muted text-sm">불러오는 중...</p>}
+      <div className="bg-line h-px" />
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-1.5 pb-4">
+        {isPending && <p className="text-ink-muted py-3 text-sm">불러오는 중...</p>}
 
         {!isPending && users.length === 0 && (
-          <p className="text-ink-muted text-sm">
+          <p className="text-ink-muted py-3 text-sm">
             {tab === 'followers' ? '아직 팔로워가 없어요' : '아직 팔로우한 사용자가 없어요'}
           </p>
         )}
 
         {users.map((user) => (
-          <div key={user.user_id} className="flex items-center gap-3 py-2">
-            <Link to={`/users/${user.user_id}`} onClick={close} className="shrink-0">
+          <div key={user.user_id} className="border-line flex items-center gap-3 border-b py-3">
+            <Link to={`/users/${user.user_id}`} onClick={close} className="flex-none">
               {user.profile_image_url ? (
                 <img
                   src={user.profile_image_url}
                   alt={user.nickname ?? '프로필 이미지'}
-                  className="h-10 w-10 rounded-full object-cover"
+                  className="border-line h-10 w-10 rounded-full border object-cover"
                 />
               ) : (
-                <div className="border-line bg-surface-muted text-ink-muted flex h-10 w-10 items-center justify-center rounded-full border text-sm font-semibold">
+                <div className="border-line bg-surface-sunken text-ink flex h-10 w-10 items-center justify-center rounded-full border text-[17px] font-semibold">
                   {(user.nickname ?? '?').charAt(0)}
                 </div>
               )}
@@ -99,19 +124,18 @@ export default function FollowListModal({ tab }: { tab: 'followers' | 'following
               <Link
                 to={`/users/${user.user_id}`}
                 onClick={close}
-                className="text-ink block text-sm font-medium hover:underline"
+                className="text-ink block truncate text-[14px] font-semibold hover:underline"
               >
                 {user.nickname ?? '닉네임 미설정'}
               </Link>
               {user.introduce && (
-                <p className="text-ink-muted truncate text-xs">{user.introduce}</p>
+                <p className="text-ink/[.58] mt-0.5 truncate text-[12.5px] break-keep">
+                  {user.introduce}
+                </p>
               )}
             </div>
             {myUserId !== user.user_id && (
-              <FollowButton
-                userId={user.user_id}
-                initialIsFollowing={user.is_following}
-              />
+              <FollowButton userId={user.user_id} initialIsFollowing={user.is_following} />
             )}
           </div>
         ))}
@@ -122,14 +146,6 @@ export default function FollowListModal({ tab }: { tab: 'followers' | 'following
           <p className="text-ink-muted py-2 text-center text-sm">불러오는 중...</p>
         )}
       </div>
-
-      <button
-        type="button"
-        onClick={close}
-        className="text-ink-muted hover:text-ink mt-4 text-sm"
-      >
-        닫기
-      </button>
     </Modal>
   )
 }

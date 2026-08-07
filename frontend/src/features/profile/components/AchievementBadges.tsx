@@ -1,34 +1,26 @@
-import { useMemo, useState, type CSSProperties } from 'react'
-import { useAchievementStats, useUserGithub } from '../hooks'
+import { useState, type CSSProperties } from 'react'
 import { useThemeAttr } from '../../../hooks/useThemeAttr'
 import { ACHIEVEMENT_ICONS } from '../achievement-icons'
-import {
-  githubAchievement,
-  likeAchievement,
-  postAchievement,
-  type Achievement,
-  type AchievementTier,
-} from '../achievements'
-// 툴팁·타일 키프레임(hw-bpop / hw-tip-in / hw-tip-gold / hw-tip-pop / hw-conf)이 여기 있다.
+import { badgeSplit } from '../row-fit'
+import type { Achievement, AchievementTier } from '../achievements'
+// 타일·툴팁·카운터 키프레임(hw-bpop / hw-tip-* / hw-conf / hw-cpopA·B / hw-ringA·B /
+// hw-cshiver / hw-cfinal)이 전부 여기 있다.
 import '../profile.css'
 
 /**
- * 업적 배지 — 48×48 3D 타일 + 티어별 툴팁. handoff 시안
- * (`handoff/src/features/profile/components/AchievementBadges.tsx`)을 옮기되 두 가지를 뺐다:
+ * 업적 배지 — 48×48 3D 타일 + 티어별 툴팁 + `+N` 인트로 카운트업.
+ * handoff 시안(`handoff/src/features/profile/components/AchievementBadges.tsx`) 이식본.
  *
- *  - **"+N" 오버플로우 타일과 인트로 카운트업 전체.** 시안의 `badgeSplit`은 한 줄에 9개까지
- *    담으므로(B_MAX = max(3, ⌊(520+10)/58⌋)) 축이 3개인 지금은 절대 넘치지 않는다. 카운트업
- *    상태·링 펄스까지 약 100줄이 실행될 수 없는 코드가 되어 제거했다. 축이 늘어나면 시안
- *    파일에서 다시 가져오면 된다(handoff 폴더에 그대로 있다).
- *  - **dark/reduce prop.** 시안은 페이지가 내려줬지만 이 프로젝트엔 그 상위 상태가 없어
- *    MeadowSection과 같은 방식으로 직접 조달한다.
+ * **보유한 배지를 전부** 보여주고, 순서는 축과 무관하게 **티어 내림차순**이다
+ * (골드 → 실버 → 브론즈). 정렬은 achievements.ts의 sortAchievements가 맡는다.
  *
- * 4축×3티어 초안 중 프론트에서 계산 가능한 3축만 구현했다. "댓글 활동"은 뺐다 — 배지
- * 이름("첫 마디"·"멘토")으로 보면 내가 쓴 댓글 개수가 조건인데, 댓글은 게시글 단위로만
- * 조회되고 작성자 기준으로 모아보는 API가 없어서 프론트만으로는 계산할 방법이 없다.
+ * 한 줄에 안 들어가면 명세 4절 `badgeSplit`대로 접는다 — B_MAX = max(3, ⌊(rowW+10)/58⌋)
+ * 개까지 타일로 두고 나머지는 `+N` 타일 하나로 모은 뒤, 호버하면 목록을 펼친다.
+ * 축 3개 × 티어 3단 = 최대 9개까지 나올 수 있어 모바일 폭에서는 실제로 접힌다.
  *
- * 각 축은 달성한 가장 높은 티어 하나만 보여준다(하위 티어는 안 보임 — GitHub 커밋 배지와
- * 같은 관례). 하나도 달성 못 했으면 그 축의 배지 자체를 안 그린다.
+ * 목록·폭·인트로 상태는 전부 **페이지가 내려 준다**. 접힌 개수(`bRest`)가 곧 카운트업의
+ * 목표치라서 페이지의 타임라인(useProfileIntro)과 같은 수를 봐야 하고, 폭은 태그 행과
+ * 공유해야 두 줄의 오른쪽 끝이 맞기 때문이다(row-fit.ts 주석).
  */
 
 /** 티어별 타일 팔레트 — [라이트, 다크]. off/on은 호버 전후. 시안 PAL 그대로. */
@@ -49,6 +41,14 @@ const PAL: Record<AchievementTier, [Record<string, string>, Record<string, strin
 
 const HIT: CSSProperties = { position: 'relative', width: 48, height: 48, flex: 'none', borderRadius: 13, cursor: 'pointer', display: 'inline-block', WebkitTapHighlightColor: 'transparent' }
 const TILE_BOX: CSSProperties = { position: 'relative', display: 'flex', lineHeight: 0, flex: 'none', width: 48, height: 48 }
+
+/** 명세 5.1 — 업적 타일 i번째는 210 + i×105 ms에 등장한다. */
+const B_BASE = 210
+const tileIn = (i: number) =>
+  `hw-bpop .52s cubic-bezier(.24,1.45,.4,1) ${B_BASE + i * 105}ms both`
+
+/** 인트로가 끝난 뒤의 `+N` 숫자 색 (명세 5.3). 램프의 도착점이기도 하다. */
+const REST_NUM_COLOR = 'color-mix(in srgb, var(--color-ink) 55%, var(--color-surface-muted))'
 
 /** 타일 배경/그림자 + 아이콘 fill·stroke. 호버 시 3px 떠오르고 아이콘 속이 채워진다. */
 function tileStyle(tier: AchievementTier, dark: boolean, on: boolean): { st: CSSProperties; ic: CSSProperties } {
@@ -145,34 +145,156 @@ function Tooltip({ a, dark, reduce }: { a: Achievement; dark: boolean; reduce: b
   )
 }
 
-export default function AchievementBadges({ userId }: { userId: number }) {
-  const { data: stats } = useAchievementStats(userId)
-  const { data: github } = useUserGithub(userId)
+/** `+N` 패널의 티어 점 색 (명세 9절 TDOT). */
+const TIER_DOT: Record<AchievementTier, string> = {
+  GOLD: '#cf9c2c',
+  SILVER: '#8d939d',
+  BRONZE: '#b3814e',
+}
+
+export default function AchievementBadges({
+  ach,
+  rowW,
+  intro,
+  moreN,
+  reduce,
+}: {
+  ach: Achievement[]
+  /** 태그 행과 공유하는 실측 폭 — 접을 개수를 정한다. */
+  rowW: number
+  /** 페이지 인트로 진행 중 여부 (명세 5절). */
+  intro: boolean
+  /** `+N` 카운터의 현재 값. 인트로가 굴리는 값이라 페이지가 소유한다. */
+  moreN: number
+  reduce: boolean
+}) {
   const [hover, setHover] = useState(-1)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [restHover, setRestHover] = useState(-1)
+  /** `+N` 패널이 헤더 아래 여유 공간에 맞춰 보여줄 행 수 (명세 4절). */
+  const [moreRows, setMoreRows] = useState(8)
+  /** 우측 공간이 부족하면 설명 툴팁을 왼쪽으로 뒤집는다. */
+  const [moreFlip, setMoreFlip] = useState(false)
   const dark = useThemeAttr()
-  const reduce = useMemo(
-    () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
-    [],
-  )
 
-  const achievements = [
-    stats && postAchievement(stats.postCount, stats.truncated),
-    stats && likeAchievement(stats.receivedLikes, stats.truncated),
-    githubAchievement(github),
-  ].filter((a): a is Achievement => Boolean(a))
+  const { rest } = badgeSplit(ach.length, rowW)
+  const visible = ach.slice(0, ach.length - rest)
+  const hidden = ach.slice(ach.length - rest)
+  const hiddenRows = hidden.slice(0, moreRows)
 
-  if (achievements.length === 0) return null
+  // 카운트업이 실제로 돌았는가. 업적이 1350ms 뒤에 도착하면 인트로는 카운트업을 건너뛰므로
+  // (useProfileIntro 주석) 그때는 연출 없이 최종 "+N"을 바로 그린다.
+  const counted = moreN >= 2
+  const moreShown = counted ? Math.max(1, Math.min(moreN, rest)) : rest
+  // 인트로 연출(색 램프·링·팝)을 적용할지 — 인트로가 끝나면 상시 스타일로 넘어간다(명세 5.3).
+  const counting = intro && counted && !reduce
+
+  const cProg = rest > 1 ? Math.min(1, (moreShown - 1) / (rest - 1)) : 1
+  const cRamp = Math.pow(cProg, 1.15)
+  const cDone = counted && rest > 0 && moreN >= rest
+  const cHold = counted && rest > 2 && moreN === rest - 1
+  const moreOnHover = moreOpen
+
+  // `+N` 타일 (dashed). 인트로 중에는 카운트 진행에 따라 액센트가 차오른다.
+  let moreSt: CSSProperties = {
+    position: 'absolute', inset: 0, borderRadius: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none',
+    transition: 'transform .22s cubic-bezier(.22,.9,.3,1), box-shadow .22s ease, border-color .22s ease, background .28s ease',
+    transform: moreOnHover ? 'translateY(-3px)' : 'translateY(0)',
+    border: '1px dashed ' + (moreOnHover ? 'var(--color-brand)' : dark ? '#4a4438' : '#d8cfc2'),
+    background: moreOnHover ? (dark ? 'rgba(242,130,36,.14)' : 'var(--color-brand-subtle)') : 'transparent',
+    fontFamily: 'var(--font-mono)', fontSize: 12,
+    color: moreOnHover ? 'var(--color-brand-strong)' : REST_NUM_COLOR,
+    boxShadow: moreOnHover ? (dark ? '0 6px 16px rgba(0,0,0,.4)' : '0 6px 16px rgba(180,110,30,.18)') : 'none',
+  }
+  if (counting && rest > 0 && !moreOnHover) {
+    moreSt = {
+      ...moreSt,
+      border: `1px dashed color-mix(in srgb, var(--color-brand) ${Math.round(8 + 84 * cRamp)}%, ${dark ? '#4a4438' : '#d8cfc2'})`,
+      background: `color-mix(in srgb, var(--color-brand) ${(1.5 + 11 * cRamp).toFixed(1)}%, transparent)`,
+      transition: 'transform .22s cubic-bezier(.22,.9,.3,1)',
+      boxShadow: cRamp > 0.06 ? `0 0 ${(4 + 15 * cRamp).toFixed(1)}px color-mix(in srgb, var(--color-brand) ${Math.round(6 + 32 * cRamp)}%, transparent)` : 'none',
+    }
+  }
+
+  // 래퍼 애니메이션은 인트로 플래그가 아니라 `counted`로 가른다 — intro가 false로 뒤집힐 때
+  // 애니메이션 문자열이 바뀌면 브라우저가 그걸 새 애니메이션으로 보고 타일을 한 번 더
+  // 튀게 만든다. counted는 카운트업이 끝난 뒤에도 값이 유지돼 문자열이 그대로 남는다.
+  const moreWrapSt: CSSProperties = {
+    ...TILE_BOX,
+    ...(reduce
+      ? {}
+      : cDone
+        ? { willChange: 'transform', animation: 'hw-cfinal .78s cubic-bezier(.22,1.45,.36,1) both' }
+        : counted
+          ? {} // 카운트업 중 — 숫자와 링이 연출을 맡는다
+          : { animation: tileIn(visible.length) }),
+  }
+
+  // 링 펄스 — 카운트가 오를 때마다 A/B를 교대로 걸어 같은 애니메이션 재시작 문제를 피한다.
+  const moreRingSt: CSSProperties = counting
+    ? ({
+        position: 'absolute', left: 0, top: 0, width: 48, height: 48, boxSizing: 'border-box', borderRadius: 13,
+        border: `${(1.5 + 0.9 * cRamp).toFixed(2)}px solid color-mix(in srgb, var(--color-brand) ${Math.round(62 + 38 * cRamp)}%, transparent)`,
+        pointerEvents: 'none', transformOrigin: '50% 50%', willChange: 'transform, opacity',
+        '--ro': (0.2 + 0.62 * cProg).toFixed(2), '--rs': (1.08 + 0.74 * Math.pow(cProg, 1.5)).toFixed(2),
+        animation: `${moreN % 2 ? 'hw-ringA' : 'hw-ringB'} ${(0.4 + 0.5 * cProg).toFixed(2)}s cubic-bezier(.2,.7,.3,1) both`,
+      } as CSSProperties)
+    : { display: 'none' }
+
+  // 숫자 — 인트로 중에는 키프레임으로 튀고(트랜지션 아님), 끝나면 상시 색으로 천천히 내려앉는다.
+  const moreNumSt: CSSProperties = counting
+    ? ({
+        display: 'inline-block', transformOrigin: '50% 50%', willChange: 'transform', transition: 'none',
+        color: `color-mix(in srgb, var(--color-brand) ${Math.round(16 + 84 * cRamp)}%, ${REST_NUM_COLOR})`,
+        fontWeight: Math.round(500 + 100 * cRamp),
+        '--cw0': String(Math.round(500 + 100 * cRamp)),
+        '--cwp': String(Math.round(700 + 100 * cRamp)),
+        '--cpk': (1.14 + 0.74 * Math.pow(cProg, 1.6)).toFixed(3),
+        animation: cDone
+          ? `${moreN % 2 ? 'hw-cpopA' : 'hw-cpopB'} .68s cubic-bezier(.16,1.9,.34,1) both`
+          : cHold
+            ? `${moreN % 2 ? 'hw-cpopA' : 'hw-cpopB'} .42s cubic-bezier(.2,1.7,.4,1) both, hw-cshiver .42s ease-in-out .44s 2 forwards`
+            : `${moreN % 2 ? 'hw-cpopA' : 'hw-cpopB'} ${Math.min(0.56, Math.max(0.3, ((240 + 900 * Math.pow(cProg, 2.2)) * 0.72) / 1000)).toFixed(2)}s cubic-bezier(.2,1.75,.4,1) both`,
+      } as CSSProperties)
+    : {
+        display: 'inline-block',
+        fontWeight: 500,
+        color: moreOnHover ? 'var(--color-brand-strong)' : REST_NUM_COLOR,
+        transition: reduce
+          ? 'none'
+          : 'color .7s cubic-bezier(.3,.7,.3,1) .12s, font-weight .7s cubic-bezier(.3,.7,.3,1) .12s',
+      }
+
+  // `+N` 패널이 헤더를 뚫지 않도록 여유 공간을 재서 행 수를 정한다 (명세 4절).
+  const openMore = (e: { currentTarget: Element }) => {
+    const box = e.currentTarget.getBoundingClientRect()
+    const header = document.querySelector('header')
+    const headerBottom = header ? header.getBoundingClientRect().bottom : 0
+    const room = Math.max(70, Math.round(box.top - headerBottom - 12))
+    setMoreRows(Math.max(1, Math.min(8, Math.floor((room - 56) / 31.5))))
+    setMoreFlip(window.innerWidth - box.right < 232)
+    setMoreOpen(true)
+  }
+  const closeMore = () => {
+    setMoreOpen(false)
+    setRestHover(-1)
+  }
+
+  // ⚠️ 훅보다 뒤에 둬야 훅 순서가 어긋나지 않는다.
+  if (ach.length === 0) return null
 
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2.5">
-      {achievements.map((a, i) => {
+    <div className="mt-[22px] flex max-w-[520px] flex-wrap items-center gap-2.5">
+      {visible.map((a, i) => {
         const on = hover === i
         const t = tileStyle(a.tier, dark, on)
         return (
           <div
-            key={a.axis}
-            // 데이터가 늦게 도착해 타일이 마운트되는 순간을 등장 애니메이션으로 쓴다(시안 hw-bpop).
-            style={reduce ? TILE_BOX : { ...TILE_BOX, animation: `hw-bpop .52s cubic-bezier(.24,1.45,.4,1) ${i * 105}ms both` }}
+            // 한 축이 여러 티어를 보유할 수 있어 axis만으로는 키가 겹친다.
+            key={`${a.axis}-${a.tier}`}
+            // 시안은 이 딜레이를 인트로에 묶지만 우리 업적은 API로 늦게 올 수 있다 —
+            // 그래서 TechStackRow와 같은 규칙으로 "타일이 처음 그려지는 순간"을 기준 삼는다.
+            style={reduce ? TILE_BOX : { ...TILE_BOX, animation: tileIn(i) }}
           >
             <div
               role="button"
@@ -197,6 +319,83 @@ export default function AchievementBadges({ userId }: { userId: number }) {
           </div>
         )
       })}
+
+      {rest > 0 && (
+        <div style={moreWrapSt} onMouseEnter={openMore} onMouseLeave={closeMore}>
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label={`업적 ${rest}개 더 보기`}
+            onFocus={openMore}
+            onBlur={closeMore}
+            onClick={openMore}
+            style={{ ...HIT, pointerEvents: 'auto' }}
+          >
+            <div style={moreSt}>
+              <span style={moreNumSt}>+{moreShown}</span>
+            </div>
+          </div>
+          <span aria-hidden style={moreRingSt} />
+
+          {moreOpen && (
+            <div style={{ position: 'absolute', bottom: '100%', left: '50%', transform: 'translateX(-50%)', zIndex: 70, paddingBottom: 10, pointerEvents: 'auto' }}>
+              <div
+                role="tooltip"
+                style={{
+                  display: 'flex', flexDirection: 'column', gap: 3, width: 'max-content', maxWidth: 210,
+                  padding: '11px 13px', borderRadius: 8,
+                  background: dark ? '#f28224' : '#ea700f',
+                  border: '1px solid ' + (dark ? '#ffb066' : '#c25a06'),
+                  boxShadow: '0 6px 18px rgba(180,90,10,.35)', color: '#fff', textAlign: 'left',
+                  ...(reduce ? {} : { animation: 'hw-tip-rise .16s cubic-bezier(.2,.85,.3,1) both' }),
+                }}
+              >
+                {hiddenRows.map((a, ri) => (
+                  <div
+                    key={`${a.axis}-${a.tier}`}
+                    onMouseEnter={() => setRestHover(ri)}
+                    onMouseLeave={() => setRestHover(-1)}
+                    style={{
+                      position: 'relative', display: 'flex', alignItems: 'center', gap: 8,
+                      fontFamily: 'var(--font-sans)', fontSize: 12.5, lineHeight: 1.65, whiteSpace: 'nowrap',
+                      color: restHover === ri ? '#fff' : 'rgba(255,255,255,.94)', cursor: 'default',
+                      margin: '0 -7px', padding: '4px 7px', borderRadius: 6,
+                      background: restHover === ri ? 'rgba(255,255,255,.2)' : 'transparent',
+                      transition: 'background .15s ease',
+                    }}
+                  >
+                    <span aria-hidden style={{ flex: 'none', width: 6, height: 6, borderRadius: '50%', background: TIER_DOT[a.tier] }} />
+                    {a.name}
+                    {restHover === ri && (
+                      <div
+                        role="tooltip"
+                        style={{
+                          position: 'absolute', top: '50%', transform: 'translateY(-50%)', zIndex: 45,
+                          left: moreFlip ? 'auto' : 'calc(100% + 12px)',
+                          right: moreFlip ? 'calc(100% + 12px)' : 'auto',
+                          minWidth: 132, maxWidth: 196, whiteSpace: 'normal', wordBreak: 'keep-all', pointerEvents: 'none',
+                          fontFamily: 'var(--font-sans)', fontSize: 11.5, lineHeight: 1.6, textAlign: 'left',
+                          padding: '8px 11px', borderRadius: 8,
+                          background: '#fff', border: '1px solid ' + (dark ? '#ffb066' : '#c25a06'),
+                          boxShadow: '0 6px 16px rgba(90,44,4,.28)', color: dark ? '#3a2408' : '#4a2c06',
+                          ...(reduce ? {} : { animation: 'hw-tip-side .14s cubic-bezier(.2,.85,.3,1) both' }),
+                        }}
+                      >
+                        {a.detail}
+                      </div>
+                    )}
+                  </div>
+                ))}
+                {hidden.length > hiddenRows.length && (
+                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10.5, lineHeight: 1.5, letterSpacing: '0.06em', marginTop: 5, paddingTop: 7, borderTop: '1px solid rgba(255,255,255,.22)', color: 'rgba(255,255,255,.68)' }}>
+                    +{hidden.length - hiddenRows.length}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }

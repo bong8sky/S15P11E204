@@ -14,6 +14,8 @@ import com.helloworld.domain.post.entity.Post;
 import com.helloworld.domain.post.entity.PostMedia;
 import com.helloworld.domain.post.mapper.PostMapper;
 import com.helloworld.domain.post.mapper.PostTagRow;
+import com.helloworld.domain.post.summary.service.PostSummaryService;
+import com.helloworld.domain.post.summary.support.RepoSummaryCodec;
 import com.helloworld.domain.user.service.UserService;
 import com.helloworld.global.common.CursorResponse;
 import com.helloworld.global.common.PageSize;
@@ -52,6 +54,8 @@ public class PostService {
     private final FollowService followService;              // 팔로잉 user_id 목록 (Redis 정본, 피드 기준)
     private final PostLikeQueryService postLikeQueryService; // 좋아요 배치 읽기 (Redis 정본)
     private final UserService userService;                  // 대상 유저 존재 확인 (그리드 조회 시 USER_NOT_FOUND)
+    private final RepoSummaryCodec repoSummaryCodec;        // ai_summary JSON ↔ 객체 변환
+    private final PostSummaryService postSummaryService;    // 미리보기 때 만들어둔 요약을 꺼내온다
 
     /**
      * 메인 피드 조회 — 전체 공개 게시물을 보여주되, 팔로우한 유저의 최근 30분 글을 상단에 고정한다(본인 글 제외).
@@ -137,6 +141,10 @@ public class PostService {
         postMapper.increaseViewCount(postId);
         detail.setViewCount(detail.getViewCount() + 1);
 
+        // ai_summary 컬럼(JSON 문자열)을 구조화 객체로 바꿔 담는다.
+        // 파싱되지 않으면(형식 변경 이전의 평문 요약) null이 되고, 응답에서 키가 빠진다.
+        detail.setSummary(repoSummaryCodec.decode(detail.getAiSummary()).orElse(null));
+
         // DB/Redis에서 오는 파생 값들을 채운다
         detail.setTechStacks(postMapper.selectPostTechStacks(postId));
         detail.setImageUrls(postMapper.selectPostImages(List.of(postId)).stream()
@@ -220,7 +228,15 @@ public class PostService {
      */
     @Transactional
     public PostCreateResponse createPost(Long userId, PostCreateRequest request) {
-        // 1) 게시물 본문 저장 (deploy_url→project_link, summary→ai_summary 매핑)
+        // 1) 게시물 본문 저장 (deploy_url→project_link)
+        //
+        // ai_summary 에는 GitHub 주소가 있을 때만 자리표시자를 넣는다.
+        // 이 INSERT에 함께 실려 나가므로 추가 쿼리가 없고, 조회 시 status=PENDING 이 보여
+        // 화면이 "요약 생성 중"을 표시할 수 있다. 없으면 몇 초 동안 빈 화면이라
+        // 사용자에게는 고장으로 읽힌다.
+        //
+        // 요청의 summary(사용자 작성 요약)는 더 이상 쓰지 않는다 — 이 컬럼은 이제
+        // AI가 만든 구조화 JSON 전용이다.
         Post post = Post.builder()
                 .userId(userId)
                 .postType(request.getPostType())
@@ -228,7 +244,7 @@ public class PostService {
                 .thumbnailUrl(request.getThumbnailUrl())
                 .githubUrl(request.getGithubUrl())
                 .projectLink(request.getDeployUrl())
-                .aiSummary(request.getSummary())
+                .aiSummary(summaryJson(userId, request))
                 .build();
         // [학습 포인트] INSERT 후 자동 생성된 PK(post_id) 회수
         //  - MyBatis의 useGeneratedKeys 설정(XML 참고)이 DB의 AUTO_INCREMENT 값을
@@ -245,6 +261,7 @@ public class PostService {
 
         return PostCreateResponse.of(postId);
     }
+
 
     /**
      * 게시물 단건 조회 (없으면 예외).
@@ -309,5 +326,23 @@ public class PostService {
         if (!tagIds.isEmpty()) {
             postMapper.insertPostTags(postId, tagIds);
         }
+    }
+
+    /**
+     * 저장할 요약을 확정해 JSON 문자열로 돌려준다.
+     *
+     * <p>사용자가 작성 폼에서 고친 요약이 요청에 실려 온다. 그대로 쓰되 출처 정보
+     * (생성 시각·모델·수정 여부)는 서버가 채운다 — 판단은
+     * {@link com.helloworld.domain.post.summary.service.PostSummaryService#resolveForSave} 가 한다.
+     *
+     * <p>여기서 <b>요약을 다시 만들지 않는다.</b> 만들면 게시물 작성이 5~15초 멈추고
+     * 비용도 한 번 더 든다. 분석을 거치지 않았으면 요약 없이 저장한다 —
+     * 요약은 게시물의 부가 정보다.
+     */
+    private String summaryJson(Long userId, PostCreateRequest request) {
+        return postSummaryService
+                .resolveForSave(userId, request.getGithubUrl(), request.getSummary())
+                .map(repoSummaryCodec::encode)
+                .orElse(null);
     }
 }
