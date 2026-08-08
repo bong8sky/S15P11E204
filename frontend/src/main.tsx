@@ -21,6 +21,7 @@ import {
   resyncNotificationBadge,
 } from '@/features/notification/hooks'
 import { getUserProfile } from '@/features/profile/api'
+import LandingGate from '@/features/landing/LandingGate'
 import ToastContainer from '@/components/ToastContainer'
 import './index.css'
 
@@ -137,7 +138,9 @@ void enableMocking()
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
+        <LandingGate>
+          <RouterProvider router={router} />
+        </LandingGate>
         <ToastContainer />
         {/* 개발 모드에서만 렌더되고 프로덕션 번들에서는 패키지가 알아서 빠진다. */}
         <ReactQueryDevtools initialIsOpen={false} />
