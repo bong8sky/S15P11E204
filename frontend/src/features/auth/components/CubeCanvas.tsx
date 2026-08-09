@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { useThemeAttr } from '@/hooks/useThemeAttr'
-import { createCubeStage, isWebGL2Available, type CubeStage } from '../cube'
+import { createCubeStage, isWebGL2Available, LOOK, type CubeStage } from '../cube'
 
 /**
  * 3D 큐브 한 개를 컨테이너에 채운다.
@@ -17,6 +17,42 @@ import { createCubeStage, isWebGL2Available, type CubeStage } from '../cube'
  * 있으므로 큐브는 그 위에 알파로 합성만 한다 — 테마를 바꾸면 카드 색이 바뀌고 큐브는
  * 그 위에 그대로 얹힌다.
  */
+/*
+ * 글로우 세기. 다크에서만 낮춘다.
+ *
+ * 엔진의 테마 전환은 배경과 dayAmount만 바꾸고 `bloomStrength`는 두 모드가 같다
+ * (theme.ts의 applyCubeTheme 주석 참고). 그런데 다크는 배경이 #08070A라 같은 양의
+ * 글로우가 훨씬 세게 읽히고, 큐브가 돌면서 발광하는 심이 카메라를 향하는 순간
+ * 눈이 아플 정도로 번진다는 피드백을 받았다(디자인).
+ *
+ * `cube/`는 외부 반입이라 못 고치지만, `LOOK`은 index.ts가 "의도적으로 읽고 조정하라"고
+ * export한 가변 객체다. 그래서 엔진을 건드리지 않고 여기서 덮어쓴다 — 다음 복사에도
+ * 안 날아간다.
+ *
+ * 라이트 값 0.7은 `story/look.ts`의 원본 값이다. 원본이 나중에 바뀌면 이 상수가 계속
+ * 이기므로, 조명이 이상해 보이면 여기부터 의심할 것.
+ */
+const DARK_BLOOM_GAIN = 0.55
+const LIGHT_BLOOM_GAIN = 0.7
+
+/*
+ * 글로우가 시작되는 밝기. 다크에서만 올린다.
+ *
+ * 게인을 내려서 가만히 있을 때는 잡혔는데, **회전할 때만** 여전히 눈이 아프다는 피드백이
+ * 남았다. 이건 게인으로 풀 문제가 아니다 — 게인은 볼륨이라 정적·회전을 같은 비율로
+ * 줄이므로, 스파이크를 잡으려면 정적까지 흐리멍덩해질 때까지 내려야 한다. 그 끝은
+ * 심이 안 빛나는 회색 돌덩이고, 그건 이 오브젝트의 정체성을 깎는 것이다(postfx 주석).
+ *
+ * 튀는 이유는 각도다. 큐브가 돌다가 발광하는 심이 카메라를 정면으로 향하는 순간 그
+ * 픽셀들의 광도가 확 뛴다. 임계값을 올리면 어중간하게 밝은 면들은 아예 번지지 않고
+ * 정말 밝은 심만 남아서, 가만히 있을 때는 거의 안 변하고 그 순간만 깎인다.
+ *
+ * 단위는 선형 광도이고 1.0이 흰색이다(look.ts). 원본 1.7 → 2.2.
+ * 정적 상태가 너무 죽으면 임계값은 두고 DARK_BLOOM_GAIN을 0.6~0.65로 올릴 것.
+ */
+const DARK_BLOOM_THRESHOLD = 2.2
+const LIGHT_BLOOM_THRESHOLD = 1.7
+
 export default function CubeCanvas({ className = '' }: { className?: string }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<CubeStage | null>(null)
@@ -170,6 +206,12 @@ export default function CubeCanvas({ className = '' }: { className?: string }) {
   }, [isDesktop])
 
   useEffect(() => {
+    // 엔진이 매 프레임 LOOK을 다시 읽으므로(stage.ts의 applyLook) 값만 바꿔 두면 다음
+    // 프레임에 반영된다. 스테이지 생성이 아직 안 끝났어도 순서를 신경 쓸 필요가 없다.
+    LOOK.bloomGain = isDark ? DARK_BLOOM_GAIN : LIGHT_BLOOM_GAIN
+    LOOK.bloomThreshold = isDark
+      ? DARK_BLOOM_THRESHOLD
+      : LIGHT_BLOOM_THRESHOLD
     stageRef.current?.setTheme(isDark ? 'dark' : 'light')
   }, [isDark])
 
