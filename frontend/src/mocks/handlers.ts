@@ -1148,6 +1148,41 @@ function mockMessagesFor(roomId: number, viewerId: number, partnerId: number) {
 }
 
 export const handlers = [
+  /**
+   * 백엔드 없이 화면을 확인하기 위한 로컬 디자인 계정.
+   * 이 계정만 목으로 처리하고, 다른 이메일은 실서버로 통과시켜 혼합 개발 흐름을 유지한다.
+   */
+  http.post('/api/auth/login', async ({ request }) => {
+    const body = (await request.clone().json()) as {
+      email?: string
+      password?: string
+    } | null
+
+    if (
+      body?.email !== 'designer@local.dev' ||
+      body.password !== 'design1234!'
+    ) {
+      return passthrough()
+    }
+
+    const userId = 9001
+    await delay(250)
+    writeMockRefresh(userId)
+    return HttpResponse.json({
+      status: 'SUCCESS',
+      message: '로컬 디자인 계정으로 로그인했습니다.',
+      data: {
+        access_token: fakeJwt(userId),
+        token_type: 'Bearer',
+        expires_in: 1800,
+        user: {
+          user_id: userId,
+          email: body.email,
+        },
+      },
+    })
+  }),
+
   http.post('/api/auth/social/google', async ({ request }) => {
     await delay(400)
     const body = (await request.json()) as { code?: string } | null

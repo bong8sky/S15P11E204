@@ -1,6 +1,24 @@
+import { Suspense, lazy } from 'react'
+
+/**
+ * 큐브만 따로 내려받는다.
+ *
+ * `three`가 큐브 엔진을 통해 여기로 딸려 들어오는데, 정적 import면 그게 진입 청크에
+ * 합쳐져서 **모든 라우트가** 받는다 — 로그인한 사용자가 피드로 바로 가도 한 번도 안 쓸
+ * 500 kB를 받는다. 동적 import로 끊으면 `/login`을 실제로 그릴 때만 받는다.
+ * (`features/profile`의 MeadowSection이 같은 이유로 이미 쪼개져 있다.)
+ *
+ * `BrandPanel`을 쓰는 화면은 로그인 하나뿐이라, 이 경계 하나로 끝난다.
+ */
+const CubeCanvas = lazy(() => import('./CubeCanvas'))
+
+/** 큐브가 앉는 칸. Suspense fallback도 같은 걸 써야 로딩 중 레이아웃이 안 흔들린다. */
+const CUBE_SLOT =
+  'relative mx-auto mt-5 aspect-[460/560] w-full max-w-[320px] flex-none md:-mx-14 md:-mb-10 md:mt-4 md:aspect-auto md:w-auto md:min-h-0 md:max-w-none md:flex-1'
+
 /**
  * 인증 화면 좌측 브랜드 패널 (시안 Login.dc.html 좌측 컬럼).
- * 로고 + 헤드라인 + 프로젝트 큐브 일러스트.
+ * 로고 + 헤드라인 + 프로젝트 큐브.
  * 색은 전부 index.css의 토큰(var(--color-*))을 쓴다 — 리터럴 색 금지.
  */
 
@@ -51,68 +69,32 @@ function BrandPanel() {
         완성한 프로젝트를 다시 세상에 소개하세요.
       </p>
 
-      {/* 프로젝트 큐브 일러스트 — 시안 SVG를 토큰 색으로 이식 */}
-      <div className="relative mx-auto mt-5 w-full max-w-[320px] flex-none md:mt-4 md:min-h-0 md:max-w-none md:flex-1">
-        <svg
-          viewBox="0 0 460 560"
-          role="img"
-          aria-label="hello, world 프로젝트 큐브 일러스트"
-          className="mx-auto block h-full max-h-[560px] w-full"
-        >
-          <defs>
-            <radialGradient id="hwGlow-login" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="var(--color-brand)" stopOpacity="0.32" />
-              <stop offset="100%" stopColor="var(--color-brand)" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-          <ellipse
-            cx="230"
-            cy="502"
-            rx="205"
-            ry="36"
-            fill="none"
-            stroke="var(--color-line)"
-            strokeDasharray="2 9"
-          />
-          <circle cx="326" cy="337" r="98" fill="url(#hwGlow-login)" />
-          <path d="M230 60 L422.2 171 L230 282 L37.8 171 Z" fill="var(--color-surface)" fillOpacity="0.85" />
-          <path d="M37.8 171 L230 282 L230 504 L37.8 393 Z" fill="var(--color-line)" fillOpacity="0.38" />
-          <path d="M230 282 L422.2 171 L422.2 393 L230 504 Z" fill="var(--color-surface-muted)" fillOpacity="0.55" />
-          <g stroke="var(--color-line)" strokeWidth="1" fill="none">
-            <path d="M294.08 97 L101.88 208" />
-            <path d="M358.15 134 L165.95 245" />
-            <path d="M165.92 97 L358.12 208" />
-            <path d="M101.85 134 L294.05 245" />
-            <path d="M101.88 208 L101.88 430" />
-            <path d="M165.95 245 L165.95 467" />
-            <path d="M37.8 245 L230 356" />
-            <path d="M37.8 319 L230 430" />
-            <path d="M294.07 245 L294.07 467" />
-            <path d="M358.13 208 L358.13 430" />
-            <path d="M230 356 L422.2 245" />
-            <path d="M230 430 L422.2 319" />
-          </g>
-          <g stroke="var(--color-ink-subtle)" strokeWidth="1.6" fill="none" strokeLinejoin="round">
-            <path d="M230 60 L422.2 171 L422.2 393 L230 504 L37.8 393 L37.8 171 Z" />
-            <path d="M422.2 171 L230 282 L37.8 171" />
-            <path d="M230 282 L230 504" />
-          </g>
-          <path
-            d="M294.07 319 L358.14 282 L358.14 356 L294.07 393 Z"
-            fill="var(--color-brand)"
-            fillOpacity="0.18"
-            stroke="var(--color-brand)"
-            strokeWidth="1.6"
-            strokeLinejoin="round"
-          />
-          <path d="M318 326 L339 337.5 L318 350 Z" fill="var(--color-brand-hover)" />
-          <circle cx="64" cy="118" r="3" fill="var(--color-brand)" />
-          <circle cx="418" cy="94" r="2.5" fill="var(--color-brand)" fillOpacity="0.7" />
-          <circle cx="398" cy="474" r="3" fill="var(--color-brand)" />
-          <circle cx="50" cy="452" r="2" fill="var(--color-line-strong)" />
-        </svg>
-      </div>
+      {/*
+        프로젝트 큐브 — 시안의 정적 SVG 일러스트를 실제 3D 오브젝트로 교체.
 
+        **흐름 안에 둔다.** 한 번 카피 뒤로 절대 배치해 봤는데, 그게 화면 높이를 전혀 안
+        봐서 실패했다: `aspect-square`라 높이가 폭을 따라가는데(1920에서 733px) 패널은
+        뷰포트를 따라가므로(1440×780에서 716px) 캔버스가 패널보다 커지고, 큐브가 본문
+        위에 그대로 얹혀서 글자를 덮었다. `flex-1`은 카피가 쓰고 남은 만큼만 가져가므로
+        정의상 겹칠 수가 없고, 화면이 낮아지면 큐브도 같이 작아진다.
+
+        `md:-mx-14`로 칼럼 좌우 패딩을 되돌려 폭은 칼럼 전체를 쓰고, `md:-mb-10`으로 아래
+        패딩까지 잠식한다 — 둘 다 큐브 주변 여백일 뿐이라 내줄 이유가 없다.
+
+        모바일은 원래 SVG의 viewBox 비율(460:560)을 aspect로 준다 — 캔버스는 SVG와 달리
+        고유 비율이 없어서 높이를 안 주면 `h-full`이 0으로 떨어진다.
+
+        엘리먼트는 **하나**다. 모바일/데스크톱을 각각 두면 WebGL 컨텍스트가 두 개 생기고,
+        그중 하나는 `display:none`인 0크기 캔버스에 계속 그린다.
+      */}
+      {/*
+        fallback은 **같은 클래스의 빈 div**다. 청크를 받는 동안 자리를 그대로 잡고 있어야
+        카피가 아래로 내려왔다 다시 올라가는 일이 없다. 큐브는 어차피 등장 연출이 2.2초라
+        몇백 ms 늦게 채워지는 건 눈에 띄지 않는다.
+      */}
+      <Suspense fallback={<div className={CUBE_SLOT} />}>
+        <CubeCanvas className={CUBE_SLOT} />
+      </Suspense>
     </>
   )
 }

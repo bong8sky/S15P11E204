@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuthStore } from '@/stores/useAuthStore'
+import { isIntroDone } from '@/features/landing/session'
 
 /**
  * 로그인이 필요한 화면을 감싼다. 미인증이면 /login으로 보내되,
@@ -14,6 +15,17 @@ export function ProtectedRoute() {
   if (isBootstrapping) return null
 
   if (!accessToken) {
+    /*
+     * 메인으로 들어온 비로그인 방문자는 인트로(/welcome)를 먼저 본다. 딥링크(/chat 등)로
+     * 온 사람에게는 강제하지 않는다 — 가려던 곳이 분명하므로 곧장 로그인으로 보낸다.
+     *
+     * isIntroDone()이 걸러 주는 쪽이 더 중요하다. 이 탭에서 이미 인트로를 지났거나 로그인한
+     * 적이 있으면 여기로 오지 않는다. 이 조건이 없으면 쿠키로 자동 복구된 사용자가 피드를
+     * 보다 세션이 끊기는 순간, 로그인 화면 대신 4씬짜리 인트로 연출이 튀어나온다.
+     */
+    if (location.pathname === '/' && !isIntroDone()) {
+      return <Navigate to="/welcome" replace />
+    }
     return <Navigate to="/login" replace state={{ from: location }} />
   }
 

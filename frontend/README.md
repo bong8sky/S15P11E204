@@ -1,7 +1,7 @@
 # Hello World Frontend
 
 개발자 SNS "Hello World" 프론트엔드.
-React 19 · TypeScript · Vite · react-router-dom v7 · TanStack Query v5 · Zustand · axios · @stomp/stompjs
+React 19 · TypeScript · Vite · react-router-dom v7 · TanStack Query v5 · Zustand · axios · @stomp/stompjs · three(로그인 3D 큐브)
 
 ---
 
@@ -77,7 +77,23 @@ npm run preview    # 빌드 결과물 로컬 확인
 > **수정 금지**입니다. 시드 난수 호출 순서와 애니메이션 상수가 시안과 어긋나면 결과가
 > 달라집니다. 시안 원본과 바이트 단위로 동일하게 유지하세요.
 
-### 5. 🔴 코드 작성 전 필독 문서
+### 5. 3D 큐브 (`features/auth/cube/`)
+
+로그인 좌측의 큐브는 three.js 오브젝트이고, 엔진 폴더(`cube/`)는 **디자인 쪽에서 관리하는
+별도 저장소에서 통째로 복사해 온 것**입니다. meadow와 같은 성격이라 **여기서 직접 고치지
+마세요** — 원본에서 조정한 뒤 다시 복사해 옵니다. 여기서 고치면 다음 복사 때 날아갑니다.
+
+엔진 안(조명·구도·재질)을 바꿔야 하면 원본 담당자(디자인, 김재성)에게 요청하세요.
+화면에 앉는 방식(크기·위치·성능·로딩)은 `CubeCanvas.tsx` 옵션으로 이 저장소 안에서
+해결됩니다.
+
+- 화면에 보이는 것(크기·구도·그림자·글로우)은 `features/auth/components/CubeCanvas.tsx`의
+  옵션으로 조정합니다. 값마다 근거가 주석에 있습니다.
+- 옵션 전체 목록과 함정(왜 `lazy()`로 끊었는지, 왜 캔버스를 이펙트 안에서 만드는지)은
+  `features/auth/cube/README.md`에 있습니다.
+- 에셋은 0개입니다. 텍스처와 환경광까지 런타임에 생성하므로 `public/`에 넣을 것이 없습니다.
+
+### 6. 🔴 코드 작성 전 필독 문서
 - 이 폴더의 **`CLAUDE.md`** — AI/사람 공통 필수 규칙 (토큰 저장 위치, axios 인스턴스, 전역 WebSocket, 폴더 구조). AI 코딩 툴을 쓸 때도 이 파일을 먼저 읽게 하세요.
 - 팀 노션의 **기능명세서 · 시퀀스 다이어그램 · API 명세** — 화면 동작과 API 규약의 정본
 
@@ -91,6 +107,8 @@ src/
 ├── socket/         # 전역 STOMP 클라이언트, 구독 관리
 ├── stores/         # Zustand (accessToken, 뱃지 등 클라이언트 전역 상태)
 ├── features/       # 도메인별 구현 — auth / feed / chat / profile / notification / search
+│   ├── auth/cube/       # 로그인 3D 큐브 엔진 (외부 반입 — 위 5번)
+│   └── profile/meadow/  # 프로필 초원 엔진 (외부 반입 — 위 4번)
 ├── components/     # 2개 이상 feature가 쓰는 공용 컴포넌트
 ├── hooks/          # 공용 훅
 ├── pages/          # 라우트 단위 페이지 (조립만 담당)

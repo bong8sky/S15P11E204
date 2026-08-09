@@ -7,7 +7,14 @@ export default function LoginPage() {
   return (
     <div className="bg-surface-muted flex min-h-dvh items-stretch justify-center md:items-center md:p-8">
       <div className="bg-surface border-line flex w-full max-w-[1240px] flex-col overflow-hidden md:h-[calc(100dvh-4rem)] md:min-h-[560px] md:rounded-2xl md:border md:shadow-[0_10px_30px_rgba(22,24,32,0.07)]">
-        <div className="grid min-h-0 flex-1 md:grid-cols-[1.06fr_1fr]">
+        {/*
+          좌측 브랜드 패널이 넓어진 건 3D 큐브 때문이다. 큐브 실루엣은 회전하면 거의
+          정사각이라 패널 **폭**이 곧 상한이고, 1.06fr(637px)에서는 큐브가 가로로 먼저
+          잘렸다. 1.25fr이면 689px이 나와서 세로가 상한이 되고, 그때부터는 화면 높이에
+          따라 자연히 결정된다. 우측은 551px — 패딩 112를 빼면 439px이고 폼이
+          max-w-392px라 여유 있게 들어간다.
+        */}
+        <div className="grid min-h-0 flex-1 md:grid-cols-[1.25fr_1fr]">
           <div className="border-line order-2 flex min-h-0 flex-col overflow-hidden border-t px-6 pt-7 pb-8 md:order-1 md:border-t-0 md:px-14 md:py-10">
             <BrandPanel />
           </div>

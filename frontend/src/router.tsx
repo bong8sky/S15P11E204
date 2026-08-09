@@ -5,6 +5,7 @@ import { ProtectedRoute, PublicOnlyRoute } from '@/components/RouteGuards'
 import FollowListModal from '@/features/profile/components/FollowListModal'
 
 import ErrorPage from '@/pages/ErrorPage'
+import LandingPage from '@/pages/LandingPage'
 import LoginPage from '@/pages/LoginPage'
 import SignupPage from '@/pages/SignupPage'
 import PasswordResetPage from '@/pages/PasswordResetPage'
@@ -75,6 +76,15 @@ export const router = createBrowserRouter([
       {
         element: <PublicOnlyRoute />,
         children: [
+          /*
+           * 인트로 랜딩. 라우트로 둔 것이 요점이다 — 자기 히스토리 엔트리를 가져야
+           * 로그인 화면에서 뒤로가기를 눌렀을 때 여기로 돌아온다.
+           *
+           * 이 주소를 직접 열면 "이미 봤는지"를 따지지 않고 항상 인트로를 보여준다.
+           * 판정은 메인(/)에서 여기로 보낼지 말지를 정하는 ProtectedRoute 한 곳에만 있다.
+           * 여기서도 또 따지면 뒤로가기로 돌아왔을 때 빈 화면이 된다.
+           */
+          { path: '/welcome', element: <LandingPage /> },
           { path: '/login', element: <LoginPage /> },
           { path: '/signup', element: <SignupPage /> },
         ],
