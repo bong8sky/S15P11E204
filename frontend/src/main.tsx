@@ -21,7 +21,7 @@ import {
   resyncNotificationBadge,
 } from '@/features/notification/hooks'
 import { getUserProfile } from '@/features/profile/api'
-import LandingGate from '@/features/landing/LandingGate'
+import { markIntroDone } from '@/features/landing/session'
 import ToastContainer from '@/components/ToastContainer'
 import './index.css'
 
@@ -44,6 +44,10 @@ import './index.css'
  */
 useAuthStore.subscribe((state, prevState) => {
   if (state.accessToken && !prevState.accessToken) {
+    // 이 탭에서 로그인한 적이 있다고 기록해 둔다. 인트로는 아직 앱을 써 보지 않은
+    // 방문자를 위한 것이라, 여기를 지난 사람은 세션이 끊겨도 인트로가 아니라 로그인
+    // 화면으로 가야 한다. 로그인·소셜 로그인·새로고침(재발급)이 모두 이 경계를 지난다.
+    markIntroDone()
     connectStomp(state.accessToken)
     void getChatUnreadCount()
       .then((count) => useBadgeStore.getState().setDmUnreadCount(count))
@@ -138,9 +142,7 @@ void enableMocking()
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
-        <LandingGate>
-          <RouterProvider router={router} />
-        </LandingGate>
+        <RouterProvider router={router} />
         <ToastContainer />
         {/* 개발 모드에서만 렌더되고 프로덕션 번들에서는 패키지가 알아서 빠진다. */}
         <ReactQueryDevtools initialIsOpen={false} />
