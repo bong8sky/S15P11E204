@@ -105,8 +105,9 @@ export default function CubeCanvas({ className = '' }: { className?: string }) {
     // 없다.
     const canvas = document.createElement('canvas')
     canvas.style.display = 'block'
-    canvas.style.width = '100%'
-    canvas.style.height = '100%'
+    // 크기는 아래 ResizeObserver가 넣는다. 100%로 채우면 안 되는 이유는 그쪽 주석에.
+    canvas.style.width = '0px'
+    canvas.style.height = '0px'
     canvas.setAttribute('role', 'img')
     canvas.setAttribute('aria-label', 'hello, world 프로젝트 큐브')
     host.appendChild(canvas)
@@ -125,6 +126,36 @@ export default function CubeCanvas({ className = '' }: { className?: string }) {
      * `stop()`은 rAF만 끊고 GL 리소스는 그대로 두므로, 다시 보이면 `start()`로 즉시
      * 이어진다. 엔진의 시계는 벽시계라 등장 연출은 이미 지나가 있고 쉬는 상태로 돌아온다.
      */
+    /*
+     * 캔버스를 칸에 꽉 채우지 않고, **비율을 지키면서 칸 안에 들어가는 최대 크기**로 맞춘다
+     * (이미지의 object-fit: contain과 같은 계산).
+     *
+     * 이유는 엔진의 카메라가 세로 화각이라는 데 있다. 큐브의 픽셀 크기는 캔버스 **높이**에만
+     * 비례하고(가로 0.93 x 높이), 캔버스 폭은 큐브 옆 여백만 정한다. 그런데 이 칸은
+     * `md:flex-1`이라 높이가 화면을 따라 자라는 반면 폭은 카드의 max-w-[1240px]에 막혀
+     * 689px에서 멈춘다. 그래서 화면이 높거나 창이 좁으면 큐브만 커져서 좌우가 잘렸다 —
+     * 4K 전체화면에서 칸의 236%, 862x1000 창에서 135%였다.
+     *
+     * 비율을 고정하면 높이가 폭에 묶이므로 두 축이 같이 움직인다. 어떤 크기에서도 큐브는
+     * 상자 폭의 62%를 쓰고, 상자는 칸을 넘지 않는다. 모바일은 원래 슬롯 비율이 460/560으로
+     * 고정이라 계산 결과가 지금과 같다 — 값이 그대로 나오도록 같은 비율을 쓴다.
+     *
+     * CSS의 aspect-ratio로는 이걸 못 한다. min/max 클램프가 비율보다 우선이라 한 축이
+     * 걸리는 순간 비율이 깨진다. 그래서 계산을 여기서 한다.
+     */
+    const boxAspect = isDesktop ? 3 / 2 : 460 / 560
+    const fitCanvas = (hostWidth: number, hostHeight: number) => {
+      const width = Math.max(1, Math.min(hostWidth, hostHeight * boxAspect))
+      canvas.style.width = `${width}px`
+      canvas.style.height = `${width / boxAspect}px`
+    }
+    const fitObserver = new ResizeObserver(([entry]) => {
+      if (!entry) return
+      fitCanvas(entry.contentRect.width, entry.contentRect.height)
+    })
+    fitObserver.observe(host)
+    fitCanvas(host.clientWidth, host.clientHeight)
+
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (!entry) return
@@ -196,6 +227,7 @@ export default function CubeCanvas({ className = '' }: { className?: string }) {
 
     return () => {
       cancelled = true
+      fitObserver.disconnect()
       observer.disconnect()
       stage?.dispose()
       stageRef.current = null
