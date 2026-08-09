@@ -6,6 +6,9 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 
+// 이 컴포넌트가 lazy 경계 뒤에 있으므로, CSS도 여기서 import해야 같은 청크로 따라온다.
+import './hero-landing.css'
+
 const WHEEL_ACTIVATION_PIXELS = 8
 const WHEEL_RANGE_FRAMES = 10
 const WHEEL_GESTURE_IDLE_MS = 180
@@ -92,6 +95,17 @@ const SECTION_END_INDICES = STORY_SECTIONS.map((_, targetSectionIndex) =>
     -1,
   ),
 )
+
+/**
+ * 버튼·클릭 이동이 멈추는 자리. 시작점과 각 섹션의 끝이다.
+ *
+ * **앞뒤가 같은 목록을 써야 한다.** 예전에는 앞으로 갈 때 섹션의 끝(…131, 143)에 멈추고
+ * 뒤로 갈 때 섹션의 시작(132, 54…)으로 갔는데, 그러면 → 로 131에 와서 ← 를 눌렀을 때
+ * 131이 아니라 132로 가서 한 칸 어긋났다. 왔던 자리로 못 돌아오는 셈이다.
+ *
+ * 실제 값: [0, 23, 53, 131, 143] — 씬 프레임 수(24/31/51/29/13)에서 경계 중복을 뺀 결과다.
+ */
+const STORY_STOPS: readonly number[] = [0, ...SECTION_END_INDICES]
 
 function framePath(sceneIndex: number, frameIndex: number) {
   const scene = sceneIndex + 1
@@ -540,18 +554,40 @@ export default function HeroLanding({ onComplete }: HeroLandingProps) {
     wheelGestureResetTimerRef.current = null
   }, [moveToTimelineIndex])
 
-  const moveToSection = useCallback(
-    (targetSectionIndex: number) => {
-      if (
-        targetSectionIndex < 0 ||
-        targetSectionIndex >= STORY_SECTIONS.length
-      ) {
-        return
-      }
-      moveToTimelineIndex(SECTION_START_INDICES[targetSectionIndex])
-    },
-    [moveToTimelineIndex],
+  /**
+   * 버튼과 화면 클릭이 쓰는 이동. 규칙을 휠 제스처(moveWheelRange)와 맞춘다 —
+   * **현재 섹션을 아직 다 안 봤으면 그 끝까지 재생하고 멈추고**, 이미 끝에 와 있을 때만
+   * 다음 섹션 끝까지 간다.
+   *
+   * 예전에는 곧장 `SECTION_START_INDICES[sectionIndex + 1]`로 보냈다. 그러면 시작 화면에서
+   * → 를 처음 눌렀을 때 1번 섹션("완성했지만, 아무도 보지 못한 프로젝트")을 지나쳐 2번에서
+   * 멈춰서, 버튼으로만 보는 사용자는 첫 장을 영영 못 읽었다. 휠로 보면 멀쩡했으므로 입력
+   * 수단에 따라 이야기가 달라지는 상태였다.
+   *
+   * 기준점이 표시 중인 프레임이 아니라 **목표 프레임**인 이유는, 재생이 도는 중에 한 번 더
+   * 누르면 다음 섹션으로 넘어가야 하기 때문이다. 표시 프레임은 목표보다 뒤처져 있어서
+   * 그걸 기준으로 삼으면 같은 자리를 다시 겨냥해 아무 일도 안 일어난다.
+   */
+  const storyBaseIndex = useCallback(
+    () => pendingFinalLoopExitTargetRef.current ?? targetTimelineIndexRef.current,
+    [],
   )
+
+  const advanceStory = useCallback(() => {
+    const baseIndex = storyBaseIndex()
+    const nextStop = STORY_STOPS.find((stop) => stop > baseIndex)
+    moveToTimelineIndex(nextStop ?? FRAME_TIMELINE.length - 1)
+  }, [moveToTimelineIndex, storyBaseIndex])
+
+  const rewindStory = useCallback(() => {
+    const baseIndex = storyBaseIndex()
+    let previousStop = 0
+    for (const stop of STORY_STOPS) {
+      if (stop >= baseIndex) break
+      previousStop = stop
+    }
+    moveToTimelineIndex(previousStop)
+  }, [moveToTimelineIndex, storyBaseIndex])
 
   useEffect(() => {
     const runId = ++effectRunRef.current
@@ -615,13 +651,32 @@ export default function HeroLanding({ onComplete }: HeroLandingProps) {
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
+      /*
+       * 스페이스는 포커스된 버튼의 것이다.
+       *
+       * 이 핸들러는 window에 걸려 있어서 버튼에 포커스가 있어도 먼저 돈다. 여기서
+       * preventDefault()를 해 버리면 "스페이스로 버튼 누르기"라는 기본 동작이 취소되어,
+       * 키보드로 '전체 스킵'까지 온 사용자가 정작 그 버튼을 못 누른다. Enter는 여기서
+       * 가로채지 않으므로 원래부터 멀쩡했고, 그래서 증상이 스페이스에서만 났다.
+       *
+       * 화살표·PageUp/Down은 버튼에 기본 동작이 없어서 포커스가 어디 있든 그대로 둔다.
+       */
+      const isOnControl = Boolean(
+        (event.target as HTMLElement | null)?.closest(
+          'button, a, input, textarea, select, [contenteditable="true"]',
+        ),
+      )
+
       if (['ArrowDown', 'ArrowRight'].includes(event.key)) {
         event.preventDefault()
         moveFrames(1)
       } else if (['ArrowUp', 'ArrowLeft'].includes(event.key)) {
         event.preventDefault()
         moveFrames(-1)
-      } else if (['PageDown', ' '].includes(event.key)) {
+      } else if (
+        event.key === 'PageDown' ||
+        (event.key === ' ' && !isOnControl)
+      ) {
         event.preventDefault()
         moveFrames(6)
       } else if (event.key === 'PageUp') {
@@ -650,19 +705,11 @@ export default function HeroLanding({ onComplete }: HeroLandingProps) {
     if (target.closest('button, a')) return
 
     if (event.clientX < window.innerWidth / 2) {
-      if (sectionIndex === 0) {
-        moveToTimelineIndex(0)
-      } else {
-        moveToSection(sectionIndex - 1)
-      }
+      rewindStory()
       return
     }
 
-    if (sectionIndex === STORY_SECTIONS.length - 1) {
-      moveToTimelineIndex(FRAME_TIMELINE.length - 1)
-    } else {
-      moveToSection(sectionIndex + 1)
-    }
+    advanceStory()
   }
 
   const activeSection = STORY_SECTIONS[sectionIndex]
@@ -847,28 +894,39 @@ export default function HeroLanding({ onComplete }: HeroLandingProps) {
       )}
 
       <div className="hero-landing__footer">
+        {/*
+          시작 화면에서는 00이다. 첫 프레임은 기술적으로 1번 장면의 footage 안이지만,
+          화면은 아직 "시작 전"으로 말하고 있다 — 문구가 숨겨져 있고 "휠을 내려 이야기를
+          시작하세요"가 떠 있다. 여기서 01을 띄우면 아직 읽지도 않은 장을 읽은 것처럼 센다.
+
+          → 를 한 번 누르면 1번 장면 **끝까지** 재생하고 멈추므로(advanceStory), 시작을
+          01로 두면 첫 클릭에 카운터가 안 움직여서 버튼이 먹은 것처럼 보인다. 00에서
+          출발해야 첫 클릭이 00 → 01로 읽힌다.
+        */}
         <div
           className="hero-landing__progress"
-          aria-label={`전체 4개 중 ${sectionIndex + 1}번째 장면`}
+          aria-label={
+            hasStarted
+              ? `전체 4개 중 ${sectionIndex + 1}번째 장면`
+              : '아직 시작하지 않음, 전체 4개 장면'
+          }
         >
           {STORY_SECTIONS.map((section, index) => (
             <span
-              className={index <= sectionIndex ? 'is-active' : ''}
+              className={hasStarted && index <= sectionIndex ? 'is-active' : ''}
               key={section.eyebrow}
               aria-hidden="true"
             />
           ))}
-          <b>{String(sectionIndex + 1).padStart(2, '0')} / 04</b>
+          <b>
+            {String(hasStarted ? sectionIndex + 1 : 0).padStart(2, '0')} / 04
+          </b>
         </div>
 
         <div className="hero-landing__navigation">
           <button
             type="button"
-            onClick={() =>
-              isAtFirstSection
-                ? moveToTimelineIndex(0)
-                : moveToSection(sectionIndex - 1)
-            }
+            onClick={rewindStory}
             disabled={!isReady || !hasStarted}
             aria-label={
               isAtFirstSection ? '첫 화면으로 돌아가기' : '이전 장면으로 재생'
@@ -883,11 +941,7 @@ export default function HeroLanding({ onComplete }: HeroLandingProps) {
           </span>
           <button
             type="button"
-            onClick={() =>
-              isAtLastSection
-                ? moveToTimelineIndex(FRAME_TIMELINE.length - 1)
-                : moveToSection(sectionIndex + 1)
-            }
+            onClick={advanceStory}
             disabled={!isReady || isAtTimelineEnd}
             aria-label={
               isAtLastSection ? '마지막 프레임까지 재생' : '다음 장면으로 재생'
