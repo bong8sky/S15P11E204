@@ -12,9 +12,15 @@ import { Suspense, lazy } from 'react'
  */
 const CubeCanvas = lazy(() => import('./CubeCanvas'))
 
-/** 큐브가 앉는 칸. Suspense fallback도 같은 걸 써야 로딩 중 레이아웃이 안 흔들린다. */
+/**
+ * 큐브가 앉는 칸. Suspense fallback도 같은 걸 써야 로딩 중 레이아웃이 안 흔들린다.
+ *
+ * `flex items-center justify-center`가 붙은 건 캔버스가 이제 이 칸을 꽉 채우지 않기
+ * 때문이다. CubeCanvas가 칸 안에서 비율을 지키는 크기를 계산해 캔버스에 직접 넣고,
+ * 남는 자리는 여기서 가운데로 모은다. 자세한 이유는 CubeCanvas의 주석 참고.
+ */
 const CUBE_SLOT =
-  'relative mx-auto mt-5 aspect-[460/560] w-full max-w-[320px] flex-none md:-mx-14 md:-mb-10 md:mt-4 md:aspect-auto md:w-auto md:min-h-0 md:max-w-none md:flex-1'
+  'relative mx-auto mt-5 flex aspect-[460/560] w-full max-w-[320px] flex-none items-center justify-center md:-mx-14 md:-mb-10 md:mt-4 md:aspect-auto md:w-auto md:min-h-0 md:max-w-none md:flex-1'
 
 /**
  * 인증 화면 좌측 브랜드 패널 (시안 Login.dc.html 좌측 컬럼).
