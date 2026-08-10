@@ -17,7 +17,7 @@ public class UserResponse {
     private String email;
     private String nickname;
     private String profileImageUrl;
-    private Integer level;
+    private String introduce;
 
     public static UserResponse from(User user) {
         return UserResponse.builder()
@@ -25,7 +25,7 @@ public class UserResponse {
                 .email(user.getEmail())
                 .nickname(user.getNickname())
                 .profileImageUrl(user.getProfileImageUrl())
-                .level(user.getLevel())
+                .introduce(user.getIntroduce())
                 .build();
     }
 }

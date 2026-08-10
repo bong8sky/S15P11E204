@@ -37,7 +37,7 @@
 com.helloworld
 ├── global (common/config/exception/security/util)
 └── domain
-    └── {user|post|comment|like|follow|search|notification|auth}
+    └── {user|post|comment|like|follow|search|notification|auth|chat|file}
         ├── controller  ├── service  ├── mapper
         ├── dto (request/response)  └── domain
 ```
@@ -47,7 +47,7 @@ com.helloworld
 - 클래스 PascalCase / 메서드·변수 camelCase / 상수 UPPER_SNAKE / DB snake_case.
 - Mapper 메서드: `insert~`, `select~`, `update~`, `delete~`.
 - DTO: `~Request`(요청), `~Response`(응답). 엔티티를 Controller에 직접 노출 금지.
-- 에러 코드 접두어: `AUTH_`, `USER_`, `POST_`, `COMMENT_`, `SEARCH_`, `COMMON_`.
+- 에러 코드 접두어: `AUTH_`, `USER_`, `POST_`, `COMMENT_`, `SEARCH_`, `COMMON_`, `CHAT_`, `FILE_`.
 
 ## 코드 생성 시 체크리스트 (스스로 확인)
 - [ ] MyBatis만 썼는가 (JPA 흔적 없는가)

@@ -29,5 +29,8 @@ logs/
 .DS_Store
 Thumbs.db
 
+# 배포용 임시 압축 파일
+*.tar.gz
+
 # Claude Code 로컬 설정 (개인용, 커밋 금지)
 .claude/settings.local.json

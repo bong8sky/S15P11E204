@@ -52,6 +52,14 @@ git checkout -b feature/{도메인}
 - **프론트엔드**: [`frontend/README.md`](frontend/README.md)를 따르세요.
 - 민감정보(DB 비밀번호, JWT secret, AWS 키)는 절대 커밋하지 않습니다. 로컬 설정 파일 / 환경변수로만 주입합니다.
 
+## ERD
+
+![ERD](docs/images/erd.jpg)
+
+## 아키텍처
+
+![아키텍처](docs/images/architecture.png)
+
 ## 설계 문서
 
 기능명세서 · ERD · API 명세서는 팀 Notion 워크스페이스에서 관리합니다.
